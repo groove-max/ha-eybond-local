@@ -307,9 +307,9 @@
     {
       "key": "max_ac_charge_current",
       "title": "11 Maximum Utility Charging Current",
-      "minimum": 20,
+      "minimum": 50,
       "maximum": 800,
-      "note": "Program 11: 2–80 A (raw tenths), reported for the single-output 24 V unit in issue #88. Must not exceed total charge current."
+      "note": "Program 11 on this 24 V variant: the owner observed a 5 A LCD minimum and a rejected 2 A Modbus write (#88). The wire accepts tenths of an amp even though the LCD edits whole amps. The inverter also checks the total charge current (program 02)."
     },
     {
       "key": "battery_equalization_mode",

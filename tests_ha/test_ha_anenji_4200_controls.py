@@ -84,7 +84,8 @@ async def test_upgrade_replaces_numeric_controls_and_applies_live_conditions(has
     ids = {}
     for domain, key in (
         ("select", "output_rating_voltage"), ("select", "output_rating_frequency"),
-        ("number", "battery_equalization_time"), ("switch", "battery_equalization_mode"),
+        ("number", "max_ac_charge_current"), ("number", "battery_equalization_time"),
+        ("switch", "battery_equalization_mode"),
         ("select", "battery_type"), ("button", "equalization_activate_now"),
     ):
         entity_id = registry.async_get_entity_id(domain, DOMAIN, f"{entry.entry_id}_{domain}_{key}")
@@ -97,6 +98,8 @@ async def test_upgrade_replaces_numeric_controls_and_applies_live_conditions(has
     await hass.async_block_till_done()
     assert hass.states.get(ids["output_rating_voltage"]).state == "230 V"
     assert hass.states.get(ids["output_rating_frequency"]).state == "50 Hz"
+    attrs = hass.states.get(ids["max_ac_charge_current"]).attributes
+    assert (attrs["min"], attrs["max"], attrs["step"]) == (5, 80, 0.1)
     assert hass.states.get(ids["battery_type"]).state == "Li4"
     assert hass.states.get(ids["equalization_activate_now"]).state == "unavailable"
     assert hass.states.get(ids["battery_equalization_time"]).state == "unavailable"

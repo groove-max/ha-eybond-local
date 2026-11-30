@@ -156,10 +156,10 @@ Runtime descriptors with no specific commercial model record. These are generic 
 - Coverage: runtime device_scoped_overlay, cloud device_scoped_overlay, vendor map documented
   - Coverage notes:
     - Issue #88: the owner verified six battery-type choices (322) and LCD acceptance of immediate EQ (425) with the battery disconnected on a patched beta.5. The driver used FC16 (0x10), not the FC06 declared by the patch. A later explicit FC06 battery-type write returned no data. Successful writes were not wire-captured; these controls remain opt-in and a complete EQ cycle was not validated.
-    - Issue #88 adds a model-scoped, still-untested built-in overlay from the single-output 24 V owner's LCD/control report. It does not promote the layout-11 Anenji 4200 or all 0925 devices.
+    - On build 5a682dc the issue #88 owner verified writes across the model-specific menu, including 08/09 in Standby, and observed a 5 A minimum for 11 Maximum Utility Charging Current. This does not qualify every setting, the layout-11 Anenji 4200 or other 0925 devices.
     - The common runtime surface comes from the documented classic SMG RS232 V1 map; the observed register-184 value 1 is separate runtime identity evidence.
     - Full cloud shadow-learning correlated 77 cloud write attempts and activated eight device-scoped learned controls; writes were captured but intentionally not applied.
-- Summary: Anenji 4200 Protocol 1 variant has user support captures from an ANJ-4000W-24V device. Runtime detection resolves exactly to the SMG Protocol 1 surface, read telemetry is confirmed, and a full shadow-learning run mapped the SmartESS 0925 write surface without leaking writes to the real inverter. Treat controls as partial until specific Home Assistant writes are user-validated.
+- Summary: User captures confirm SMG Protocol 1 telemetry on the ANJ-4000W-24V. The issue #88 owner tested the built-in menu controls on build 5a682dc; a separate SmartESS 0925 learning run captured cloud writes without applying them. Control coverage remains partial.
 - Variants:
   - `layout1_model13569` — Anenji 4200 Protocol 1 variant
     - Descriptors: anenji_4200
@@ -170,10 +170,10 @@ Runtime descriptors with no specific commercial model record. These are generic 
       - Capabilities: 39 (untested 39); support tiers: conditional 27, standard 12 | Telemetry: 100 measurements, 18 binary sensors
 - Known limitations:
   - Issue #88 nominal output voltage/frequency controls are selectors and editable only in Standby; existing number entities are replaced. Equalization controls are unavailable for explicit lithium battery modes; the integration cannot infer chemistry when User is selected. Battery type and immediate EQ require Full Control and explicit entity activation.
-  - Voltage/SOC dependency formulas still need verification against the original manual. Program 46 uses the owner's observed 0-500 A LCD range, not a universal SMG limit. Unknown programs 25/42 remain unmapped.
+  - The owner checked voltage/SOC dependencies with Li4 and an active BMS. Ranges for other battery types and acceptance of intermediate Modbus values for program 46 remain unverified. Program 46 uses the owner's observed 0-500 A LCD range, not a universal SMG limit. Unknown programs 25/42 remain unmapped.
   - Runtime telemetry is confirmed by user support archives.
-  - Full shadow-learning completed and activated eight device-scoped learned controls; the learning proxy intentionally captured but did not apply cloud writes, so direct Home Assistant write/readback validation is still pending.
-- Evidence: 9 source(s)
+  - Full shadow-learning activated eight device-scoped learned controls. Its intercepted cloud writes do not independently verify those learned controls on hardware.
+- Evidence: 10 source(s)
 
 ### Anenji — ANJ-6200-48PL (`anenji_anj_6200_48pl`)
 

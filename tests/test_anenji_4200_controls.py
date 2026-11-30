@@ -126,6 +126,21 @@ class Anenji4200ControlTests(unittest.IsolatedAsyncioTestCase):
                     }).editable)
                 self.assertTrue(cap.runtime_state({"operating_mode": "Standby"}).editable)
 
+    def test_program_11_minimum_is_model_scoped_and_preserves_wire_tenths(self):
+        key = "max_ac_charge_current"
+        cap = self.profile.get_capability(key)
+        self.assertEqual((cap.register, cap.number_minimum, cap.number_maximum, cap.native_step),
+                         (333, 5, 80, 0.1))
+        for value in (2, 4.9):
+            with self.assertRaisesRegex(ValueError, "value_below_minimum:max_ac_charge_current"):
+                encode_capability_words(cap, value)
+        for value, raw in ((5, 50), (5.1, 51), (80, 800)):
+            self.assertEqual(encode_capability_words(cap, value), [raw])
+        for profile in ("protocols/classic_smg_rs232_v1", "protocols/communication_protocol_1",
+                        "models/smg_variant_4200"):
+            other = load_driver_profile(f"modbus_smg/{profile}.json").get_capability(key)
+            self.assertEqual(encode_capability_words(other, 2), [20])
+
     def test_lcd_discharge_range_does_not_invent_voltage_or_dynamic_limits(self):
         discharge = self.profile.get_capability("max_discharge_current_protection")
         self.assertEqual((discharge.minimum, discharge.maximum), (0, 500))
