@@ -35,7 +35,12 @@ from ..protocol import (
     parse_heartbeat_pn,
 )
 from .auxiliary_session import AuxiliaryReadSession
-from .diagnostic_modbus import DiagnosticModbusSession, ModbusDiagnosticClaim
+from .diagnostic_modbus import (
+    DiagnosticModbusSession,
+    FramedModbusFallbackClaim,
+    ModbusDiagnosticClaim,
+    is_valid_framed_fallback_request,
+)
 from .diagnostic_pi30 import DiagnosticPi30Session
 from .send_ownership import SocketSendOwner, finish_request_future
 from .request_trace import SocketRequestTrace
@@ -106,6 +111,10 @@ class _CollectorConnection:
         self._auxiliary_session = AuxiliaryReadSession()
         self._diagnostic_modbus = DiagnosticModbusSession()
         self._diagnostic_pi30 = DiagnosticPi30Session()
+        self._runtime_modbus = DiagnosticModbusSession(
+            strict_write_echo=False,
+            reason_prefix="raw_modbus",
+        )
 
     @property
     def connected(self) -> bool:
@@ -255,11 +264,29 @@ class _CollectorConnection:
 
             try:
                 empty_replies = self._empty_forward_replies
+                runtime_modbus = self._runtime_modbus
                 empty_replies.record(decode_header(frame), payload)
+                fallback_claim: FramedModbusFallbackClaim | None = None
+                if (
+                    fcode == FC_FORWARD_TO_DEVICE
+                    and not runtime_modbus.closed
+                    and is_valid_framed_fallback_request(payload)
+                ):
+                    fallback_claim = FramedModbusFallbackClaim(
+                        request=bytes(payload),
+                        future=future,
+                        deadline=loop.time() + request_timeout,
+                        tid=tid,
+                        devcode=devcode,
+                        devaddr=collector_addr,
+                    )
+                    runtime_modbus.framed_fallback = fallback_claim
                 try:
                     await self._async_write(frame, owner=owner, trace=trace)
                 except BaseException:
                     empty_replies.forget(tid)
+                    if fallback_claim is not None and runtime_modbus.framed_fallback is fallback_claim:
+                        runtime_modbus.framed_fallback = None
                     raise
                 logger.debug(
                     "TX collector remote=%s tid=%d fc=%d devcode=0x%04X devaddr=0x%02X payload=%s",
@@ -277,6 +304,8 @@ class _CollectorConnection:
                     trace.response_received = True
                 return response
             finally:
+                if fallback_claim is not None and runtime_modbus.framed_fallback is fallback_claim:
+                    runtime_modbus.framed_fallback = None
                 if self._pending.get(tid) is future:
                     self._pending.pop(tid, None)
                     self._pending_fcode.pop(tid, None)
@@ -419,6 +448,10 @@ class _CollectorConnection:
         self._empty_forward_replies = EmptyForwardReplyWindow()
         self._diagnostic_modbus = DiagnosticModbusSession()
         self._diagnostic_pi30 = DiagnosticPi30Session()
+        self._runtime_modbus = DiagnosticModbusSession(
+            strict_write_echo=False,
+            reason_prefix="raw_modbus",
+        )
         self._reader = reader
         self._writer = writer
         self._session_id = str(session_id or "").strip()
@@ -566,7 +599,35 @@ class _CollectorConnection:
         auxiliary = self._auxiliary_session
         diagnostic = self._diagnostic_modbus
         pi30_diagnostic = self._diagnostic_pi30
+        runtime_modbus = self._runtime_modbus
         read = auxiliary.read
+
+        def _deliver_unframed_modbus(
+            fb: FramedModbusFallbackClaim, rtu_frame: bytes,
+        ) -> None:
+            observed_at = monotonic()
+            self._last_liveness_monotonic = observed_at
+            self._empty_forward_replies.forget(fb.tid)
+            self._record_session_exchange()
+            synthetic_header = EybondHeader(
+                tid=fb.tid,
+                devcode=fb.devcode,
+                wire_len=len(rtu_frame) + 2,
+                devaddr=fb.devaddr,
+                fcode=FC_FORWARD_TO_DEVICE,
+            )
+            logger.debug(
+                "Accepted unframed Modbus RTU reply for pending FC4 "
+                "remote=%s tid=%d slave=%d fc=%d bytes=%d",
+                self._collector.remote_ip,
+                fb.tid,
+                rtu_frame[0],
+                rtu_frame[1],
+                len(rtu_frame),
+            )
+            if not fb.future.done():
+                fb.future.set_result((synthetic_header, rtu_frame))
+
         try:
             while not auxiliary.closed:
                 padding_boundary = self._empty_forward_replies.take_padding_boundary()
@@ -585,6 +646,15 @@ class _CollectorConnection:
                     continue
                 if await pi30_diagnostic.consume(
                     reader, first, auxiliary, self._record_session_exchange,
+                ):
+                    continue
+                if not auxiliary.enabled and await runtime_modbus.consume_framed_fallback(
+                    reader,
+                    first,
+                    auxiliary,
+                    header_timeout=_FRAMED_HEADER_COMPLETION_TIMEOUT,
+                    payload_timeout=_FRAMED_PAYLOAD_COMPLETION_TIMEOUT,
+                    on_delivery=_deliver_unframed_modbus,
                 ):
                     continue
                 try:
@@ -841,6 +911,7 @@ class _CollectorConnection:
         except BinaryFramingError as exc:
             reason = str(exc)
             diagnostic.close(reason)
+            runtime_modbus.close(reason)
             self._collector.last_disconnect_reason = reason
             if reason in ("binary_frame_ambiguous", "aabb_checksum_invalid"):
                 # Latch survives run() clearing last_disconnect_reason on
@@ -897,6 +968,7 @@ class _CollectorConnection:
         self._auxiliary_session.close()
         self._diagnostic_modbus.close()
         self._diagnostic_pi30.close()
+        self._runtime_modbus.close()
         self._reader = None
         self._writer = None
         self._connected.clear()
