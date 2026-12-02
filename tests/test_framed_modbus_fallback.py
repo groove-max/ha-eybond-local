@@ -451,18 +451,121 @@ class FramedModbusFallbackTests(unittest.IsolatedAsyncioTestCase):
     async def test_bare_reply_followed_by_wrapped_duplicate_allows_next_same_shape_read(self):
         bare_1 = _crc(bytes.fromhex("0103140000000000") + bytes(15))
         bare_2 = _crc(bytes.fromhex("0103140000000000") + b"\x22" * 15)
+        bare_12 = _crc(bytes((1, 3, 24)) + b"\x33" * 24)
+        bare_1_next = _crc(bytes.fromhex("0103140000000000") + b"\x44" * 15)
 
-        for next_kind in ("wrapped", "bare"):
-            with self.subTest(next_kind=next_kind):
-                c, reader, writer, _ = await self._open()
+        # 1. Wrapped follow-up to a different address (200, count 10) still succeeds by TID.
+        c, reader, writer, _ = await self._open()
+        r1, tid1 = await self._send_forward(c, writer, build_read_request(1, 100, 10))
+        reader.feed_data(bare_1 + _eybond_frame(tid1, payload=bare_1))
+        self.assertEqual(await asyncio.wait_for(r1, 1.0), bare_1)
+        self.assertTrue(c.connected)
+
+        r2, tid2 = await self._send_forward(c, writer, build_read_request(1, 200, 10))
+        reader.feed_data(_eybond_frame(tid2, payload=bare_2))
+        self.assertEqual(await asyncio.wait_for(r2, 1.0), bare_2)
+        self.assertTrue(c.connected)
+        await c.disconnect()
+
+        # 2. Bare follow-up to a distinct shape (186, count 12) succeeds.
+        c, reader, writer, _ = await self._open()
+        r1, tid1 = await self._send_forward(c, writer, build_read_request(1, 100, 10))
+        reader.feed_data(bare_1 + _eybond_frame(tid1, payload=bare_1))
+        self.assertEqual(await asyncio.wait_for(r1, 1.0), bare_1)
+
+        r_distinct, _tid_d = await self._send_forward(c, writer, build_read_request(1, 186, 12))
+        reader.feed_data(bare_12)
+        self.assertEqual(await asyncio.wait_for(r_distinct, 1.0), bare_12)
+        self.assertTrue(c.connected)
+        await c.disconnect()
+
+        # 3. Bare re-read of the exact same register range (100, count 10) succeeds.
+        c, reader, writer, _ = await self._open()
+        r1, tid1 = await self._send_forward(c, writer, build_read_request(1, 100, 10))
+        reader.feed_data(bare_1 + _eybond_frame(tid1, payload=bare_1))
+        self.assertEqual(await asyncio.wait_for(r1, 1.0), bare_1)
+
+        r_same, _tid_s = await self._send_forward(c, writer, build_read_request(1, 100, 10))
+        reader.feed_data(bare_1_next)
+        self.assertEqual(await asyncio.wait_for(r_same, 1.0), bare_1_next)
+        self.assertTrue(c.connected)
+        await c.disconnect()
+
+    async def test_delayed_bare_duplicate_after_completed_read_at_a_declined_for_same_shape_read_at_b(self):
+        rtu_a = _crc(bytes.fromhex("0103140000000000") + b"\xaa" * 15)
+        rtu_b = _crc(bytes.fromhex("0103140000000000") + b"\xbb" * 15)
+
+        for first_reply_kind in ("wrapped", "bare"):
+            with self.subTest(first_reply_kind=first_reply_kind):
+                c, reader, writer, run = await self._open()
                 r1, tid1 = await self._send_forward(c, writer, build_read_request(1, 100, 10))
-                reader.feed_data(bare_1 + _eybond_frame(tid1, payload=bare_1))
-                self.assertEqual(await asyncio.wait_for(r1, 1.0), bare_1)
+                first_wire = _eybond_frame(tid1, payload=rtu_a) if first_reply_kind == "wrapped" else rtu_a
+                reader.feed_data(first_wire)
+                self.assertEqual(await asyncio.wait_for(r1, 1.0), rtu_a)
                 self.assertTrue(c.connected)
+                self.assertFalse(c._runtime_modbus.fallback_fenced)
+
+                # Same (slave=1, fc=3, count=10) read at a different register address B=200.
+                r2, _tid2 = await self._send_forward(c, writer, build_read_request(1, 200, 10))
+                # Delayed bare duplicate of A arrives AFTER B was written.
+                reader.feed_data(rtu_a)
+
+                await asyncio.wait_for(run, 1.0)
+                with self.assertRaises(ConnectionError):
+                    await r2
+                self.assertTrue(writer.closed)
+                self.assertFalse(c.connected)
+                self.assertEqual(
+                    c.collector_info.last_disconnect_reason,
+                    "collector_frame_length_invalid",
+                )
+                await c.disconnect()
+
+        # If B receives a correctly framed EyeBond reply, it succeeds by TID, while
+        # a subsequent read R3 back at A still declines bare attribution.
+        for first_reply_kind in ("wrapped", "bare"):
+            with self.subTest(framed_b_after=first_reply_kind):
+                c, reader, writer, run = await self._open()
+                r1, tid1 = await self._send_forward(c, writer, build_read_request(1, 100, 10))
+                first_wire = _eybond_frame(tid1, payload=rtu_a) if first_reply_kind == "wrapped" else rtu_a
+                reader.feed_data(first_wire)
+                self.assertEqual(await asyncio.wait_for(r1, 1.0), rtu_a)
 
                 r2, tid2 = await self._send_forward(c, writer, build_read_request(1, 200, 10))
-                next_wire = _eybond_frame(tid2, payload=bare_2) if next_kind == "wrapped" else bare_2
-                reader.feed_data(next_wire)
-                self.assertEqual(await asyncio.wait_for(r2, 1.0), bare_2)
+                reader.feed_data(_eybond_frame(tid2, payload=rtu_b))
+                self.assertEqual(await asyncio.wait_for(r2, 1.0), rtu_b)
                 self.assertTrue(c.connected)
+
+                r3, _tid3 = await self._send_forward(c, writer, build_read_request(1, 100, 10))
+                reader.feed_data(rtu_b)
+                await asyncio.wait_for(run, 1.0)
+                with self.assertRaises(ConnectionError):
+                    await r3
+                self.assertTrue(writer.closed)
+                self.assertFalse(c.connected)
+                self.assertEqual(
+                    c.collector_info.last_disconnect_reason,
+                    "collector_frame_length_invalid",
+                )
                 await c.disconnect()
+
+        # Delayed bare exception after a completed read at A (even when B has a
+        # different count) cannot be attributed to B and fails closed.
+        with patch.object(connections_mod, "_FRAMED_HEADER_COMPLETION_TIMEOUT", 0.03):
+            c, reader, writer, run = await self._open()
+            r1, tid1 = await self._send_forward(c, writer, build_read_request(1, 100, 10))
+            reader.feed_data(_eybond_frame(tid1, payload=rtu_a))
+            self.assertEqual(await asyncio.wait_for(r1, 1.0), rtu_a)
+
+            r2, _tid2 = await self._send_forward(c, writer, build_read_request(1, 200, 1))
+            reader.feed_data(_crc(bytes((1, 0x83, 2))))
+            await asyncio.wait_for(run, 1.0)
+            with self.assertRaises(ConnectionError):
+                await r2
+            self.assertTrue(writer.closed)
+            self.assertFalse(c.connected)
+            self.assertEqual(
+                c.collector_info.last_disconnect_reason,
+                "collector_frame_header_timeout",
+            )
+            await c.disconnect()

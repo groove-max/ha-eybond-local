@@ -39,7 +39,6 @@ from .diagnostic_modbus import (
     DiagnosticModbusSession,
     FramedModbusFallbackClaim,
     ModbusDiagnosticClaim,
-    is_valid_framed_fallback_request,
 )
 from .diagnostic_pi30 import DiagnosticPi30Session
 from .send_ownership import SocketSendOwner, finish_request_future
@@ -274,28 +273,29 @@ class _CollectorConnection:
                 def _arm_before_write() -> None:
                     nonlocal written, fallback_claim
                     written = True
-                    if (
-                        fcode == FC_FORWARD_TO_DEVICE
-                        and not runtime_modbus.closed
-                        and not runtime_modbus.fallback_fenced
-                        and is_valid_framed_fallback_request(payload)
-                    ):
-                        prefixed_reader = self._prefixed_reader
-                        min_reply_pos = (
-                            prefixed_reader.buffered_end_position
-                            if prefixed_reader is not None
-                            else 0
-                        )
-                        fallback_claim = FramedModbusFallbackClaim(
-                            request=bytes(payload),
-                            future=future,
-                            deadline=loop.time() + request_timeout,
-                            tid=tid,
-                            devcode=devcode,
-                            devaddr=collector_addr,
-                            min_reply_pos=min_reply_pos,
-                        )
-                        runtime_modbus.framed_fallback = fallback_claim
+                    if fcode != FC_FORWARD_TO_DEVICE or runtime_modbus.closed:
+                        return
+                    allow_data, allow_exception = runtime_modbus.register_framed_read(payload)
+                    if runtime_modbus.fallback_fenced or not (allow_data or allow_exception):
+                        return
+                    prefixed_reader = self._prefixed_reader
+                    min_reply_pos = (
+                        prefixed_reader.buffered_end_position
+                        if prefixed_reader is not None
+                        else 0
+                    )
+                    fallback_claim = FramedModbusFallbackClaim(
+                        request=bytes(payload),
+                        future=future,
+                        deadline=loop.time() + request_timeout,
+                        tid=tid,
+                        devcode=devcode,
+                        devaddr=collector_addr,
+                        min_reply_pos=min_reply_pos,
+                        allow_data=allow_data,
+                        allow_exception=allow_exception,
+                    )
+                    runtime_modbus.framed_fallback = fallback_claim
 
                 try:
                     await self._async_write(

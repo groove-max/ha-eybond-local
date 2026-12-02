@@ -20,6 +20,9 @@ from .binary_framing import BinaryFramingError, runtime_eybond_header_error
 from .diagnostic_raw import RawDiagnosticClaim as ModbusDiagnosticClaim, RawDiagnosticSession
 
 
+_UNSEEN = object()
+
+
 @dataclass(frozen=True)
 class FramedModbusFallbackClaim:
     request: bytes
@@ -29,6 +32,8 @@ class FramedModbusFallbackClaim:
     devcode: int
     devaddr: int
     min_reply_pos: int = 0
+    allow_data: bool = True
+    allow_exception: bool = True
 
 
 def is_valid_framed_fallback_request(payload: bytes) -> bool:
@@ -67,6 +72,45 @@ class DiagnosticModbusSession(RawDiagnosticSession):
         self.reason_prefix = reason_prefix
         self.framed_fallback: FramedModbusFallbackClaim | None = None
         self.fallback_fenced: bool = False
+        self._read_address_by_shape: dict[tuple[int, int, int], int | None] = {}
+        self._read_range_by_function: dict[tuple[int, int], tuple[int, int] | None] = {}
+
+    def register_framed_read(self, payload: bytes) -> tuple[bool, bool]:
+        """Record a written FC03/FC04 read and return (allow_data, allow_exception).
+
+        A bare RTU data reply carries only (slave, fc, byte_count) and a bare
+        exception carries only (slave, fc) — neither identifies the register
+        address or TID. Allow bare attribution on this physical socket only while
+        this exact register range is the sole one ever read for that wire shape.
+        """
+        read = decode_read_request(payload)
+        if read is None or not (1 <= read.slave_id <= 247 and 1 <= read.count <= 125):
+            return (False, False)
+
+        shape = (read.slave_id, read.function_code, read.count)
+        seen_addr = self._read_address_by_shape.get(shape, _UNSEEN)
+        if seen_addr is _UNSEEN:
+            self._read_address_by_shape[shape] = read.address
+            allow_data = True
+        elif seen_addr == read.address:
+            allow_data = True
+        else:
+            self._read_address_by_shape[shape] = None
+            allow_data = False
+
+        fn_key = (read.slave_id, read.function_code)
+        read_range = (read.address, read.count)
+        seen_range = self._read_range_by_function.get(fn_key, _UNSEEN)
+        if seen_range is _UNSEEN:
+            self._read_range_by_function[fn_key] = read_range
+            allow_exception = True
+        elif seen_range == read_range:
+            allow_exception = True
+        else:
+            self._read_range_by_function[fn_key] = None
+            allow_exception = False
+
+        return (allow_data, allow_exception)
 
     def fence_framed_fallback(self) -> None:
         """Decline further unframed read fallbacks on this physical socket."""
@@ -183,7 +227,9 @@ class DiagnosticModbusSession(RawDiagnosticSession):
             return data
 
         function = await take(1, header_timeout)
-        if function[0] not in (request[1], request[1] | 0x80):
+        is_data = function[0] == request[1]
+        is_exception = function[0] == (request[1] | 0x80)
+        if not ((is_data and fb.allow_data) or (is_exception and fb.allow_exception)):
             reader.unread(function)
             return False
         third = await take(1, header_timeout)
