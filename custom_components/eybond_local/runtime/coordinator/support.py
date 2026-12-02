@@ -302,17 +302,10 @@ class CoordinatorSupportMixin:
     async def async_export_support_bundle(self) -> str:
         """Export one JSON support bundle for the current entry."""
 
-        await self._async_refresh_before_support_export()
         integration_build_values = await self.hass.async_add_executor_job(
             _integration_build_runtime_values
         )
-        collector_registry_lookup = await self._async_collector_registry_lookup()
-        recovery_diagnostics = await self._async_shadow_learning_recovery_diagnostics()
-        support_bundle_payload = self._build_support_bundle_payload(
-            integration_build_values=integration_build_values,
-            collector_registry_lookup=collector_registry_lookup,
-            shadow_learning_recovery=recovery_diagnostics,
-        )
+        support_bundle_payload = await self._async_saved_support_payload(integration_build_values)
         path = await self.hass.async_add_executor_job(
             lambda: export_support_bundle(
                 config_dir=Path(self.hass.config.config_dir),
@@ -341,7 +334,7 @@ class CoordinatorSupportMixin:
         return str(path)
 
     async def async_export_support_package(self) -> str:
-        """Export one combined support archive with raw capture and replay fixture."""
+        """Export already available evidence without requesting device or cloud traffic."""
 
         return await self.async_export_support_package_with_cloud_refresh()
 
@@ -351,6 +344,7 @@ class CoordinatorSupportMixin:
         smartess_username: str = "",
         smartess_password: str = "",
         wants_refresh: bool | None = None,
+        live_capture: bool = False,
     ) -> str:
         """Export one support archive, optionally refreshing SmartESS cloud evidence first.
 
@@ -366,6 +360,7 @@ class CoordinatorSupportMixin:
                     smartess_username=smartess_username,
                     smartess_password=smartess_password,
                     wants_refresh=wants_refresh,
+                    live_capture=live_capture,
                 )
             except Exception:
                 self._publish_tooling_values(
@@ -385,6 +380,7 @@ class CoordinatorSupportMixin:
         smartess_username: str = "",
         smartess_password: str = "",
         wants_refresh: bool | None = None,
+        live_capture: bool = False,
     ) -> str:
         """Export one support archive after the single-flight guard is acquired."""
 
@@ -414,9 +410,13 @@ class CoordinatorSupportMixin:
         integration_build_values = await self.hass.async_add_executor_job(
             _integration_build_runtime_values
         )
-        support_bundle_payload, raw_capture = await self._async_build_support_package_payloads(
-            integration_build_values=integration_build_values,
-        )
+        if live_capture is True:
+            support_bundle_payload, raw_capture = await self._async_build_support_package_payloads(
+                integration_build_values=integration_build_values,
+            )
+        else:
+            support_bundle_payload = await self._async_saved_support_payload(integration_build_values)
+            raw_capture = {"capture_kind": "not_requested", "captured_ranges": [], "range_failures": []}
         collector_payload = build_collector_support_payload(
             self.data.collector,
             self.collector_cloud_profile,
@@ -482,20 +482,13 @@ class CoordinatorSupportMixin:
             )
         return str(path)
 
-    async def _async_refresh_before_support_export(self) -> None:
-        """Best-effort refresh so support archives reflect self-healed runtime state."""
-
-        try:
-            snapshot = await self._async_update_data()
-        except Exception as exc:  # noqa: BLE001 - support export must remain available
-            logger.warning(
-                "Support archive pre-refresh failed for entry %s: %s",
-                self.config_entry.entry_id,
-                exc,
-            )
-            return
-        if snapshot is not None:
-            self.data = snapshot
+    async def _async_saved_support_payload(self, integration_build_values: dict[str, Any]) -> dict[str, Any]:
+        """Serialize the current HA snapshot and local records; never refresh the device."""
+        return self._build_support_bundle_payload(
+            integration_build_values=integration_build_values,
+            collector_registry_lookup=await self._async_collector_registry_lookup(),
+            shadow_learning_recovery=await self._async_shadow_learning_recovery_diagnostics(),
+        )
 
     async def _async_build_support_package_payloads(
         self,
@@ -521,7 +514,6 @@ class CoordinatorSupportMixin:
                         getattr(snapshot, "connected", False)
                     )
 
-            collector_registry_lookup = await self._async_collector_registry_lookup()
             capture_completed = False
             try:
                 raw_capture = await self._runtime.async_capture_support_evidence()
@@ -554,12 +546,7 @@ class CoordinatorSupportMixin:
                     if snapshot is not None:
                         self.data = snapshot
 
-            recovery_diagnostics = await self._async_shadow_learning_recovery_diagnostics()
-            support_bundle_payload = self._build_support_bundle_payload(
-                integration_build_values=integration_build_values,
-                collector_registry_lookup=collector_registry_lookup,
-                shadow_learning_recovery=recovery_diagnostics,
-            )
+            support_bundle_payload = await self._async_saved_support_payload(integration_build_values)
 
         return support_bundle_payload, raw_capture
 

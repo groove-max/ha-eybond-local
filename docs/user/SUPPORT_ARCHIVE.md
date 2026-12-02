@@ -17,7 +17,7 @@ Create a Support Archive when:
 - a developer asks for diagnostics in a GitHub issue;
 - you ran device learning and want to share the result.
 
-For unsupported or partially supported hardware, always attach a Support Archive to the issue.
+If the inverter or connected loads lost power, do not repeat the event for support. Use existing logs; do not enable live diagnostics. Earlier releases, including 0.3.0 RC1, actively polled the device when creating an archive.
 
 ## How to create it
 
@@ -29,6 +29,10 @@ For unsupported or partially supported hardware, always attach a Support Archive
 <p align="center"><img src="../images/diagnostics-service-tools.png" alt="Diagnostics and service tools menu" width="480"></p>
 
 5. Choose **Create support archive**.
+
+   By default the archive uses the last Home Assistant snapshot and saved evidence. Export does not start a poll, reconnect, run protocol detection or contact the cloud. Background polling continues independently. The **Create Support Archive** device button always uses this passive mode.
+
+   Only if fresh device data is needed, explicitly enable **Run live device diagnostics for this archive** in the configuration form. This can reconnect to the collector and repeat inverter detection. Refreshing cloud evidence is a separate choice. In passive mode, `raw_capture.json` reports `not_requested`; that is not a failed read.
 
 <p align="center"><img src="../images/support-archive-create.png" alt="Create support archive form" width="480"></p>
 

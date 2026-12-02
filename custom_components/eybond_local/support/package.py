@@ -123,7 +123,7 @@ def export_support_package(
             "recommended_artifact": destination.name,
             "note": (
                 "Send this ZIP file to the developer. It includes runtime metadata, "
-                "capture evidence, an anonymized replay fixture, and any "
+                "available evidence, a replay fixture when a live capture produced one, and any "
                 "matching cloud evidence exported into the HA config dir. Long "
                 "numeric identifiers (collector PN, serial numbers) are masked "
                 "in every member. Structured credentials and cloud account fields "
@@ -170,6 +170,8 @@ def export_support_package(
     )
     if raw_capture is not None:
         readme_lines.append("- raw_capture.json")
+        if raw_capture.get("capture_kind") == "not_requested":
+            readme_lines.append("No new device queries were requested for this archive.")
     if anonymized_fixture is not None:
         readme_lines.append("- fixture/anonymized_fixture.json")
     if fixture is not None:

@@ -177,7 +177,7 @@ async def test_must_pv3300_qualified_controls_and_bms(hass, fake_runtime, monkey
     await hass.async_block_till_done()
     assert hass.states.get(soc_id).state == "0"
     assert registry.async_get(soc_id).name == "My BMS SOC"
-    archive_path = Path(await entry.runtime_data.async_export_support_package())
+    archive_path = Path(await entry.runtime_data.async_export_support_package_with_cloud_refresh(live_capture=True))
 
     def inspect():
         with ZipFile(archive_path) as archive:

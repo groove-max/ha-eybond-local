@@ -8043,7 +8043,9 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
             smartess_username: str,
             smartess_password: str,
             wants_refresh: bool | None = None,
+            live_capture: bool = False,
         ) -> str:
+            self.assertFalse(live_capture, "cloud refresh must not imply a device capture")
             return "/config/support/support_archive.zip"
 
         options._config_entry.runtime_data = types.SimpleNamespace(
@@ -8324,6 +8326,7 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
             smartess_username: str,
             smartess_password: str,
             wants_refresh: bool | None = None,
+            live_capture: bool = False,
         ) -> str:
             captured["username"] = smartess_username
             captured["password"] = smartess_password
@@ -8379,10 +8382,12 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
             smartess_username: str,
             smartess_password: str,
             wants_refresh: bool | None = None,
+            live_capture: bool = False,
         ) -> str:
             captured["username"] = smartess_username
             captured["password"] = smartess_password
             captured["wants_refresh"] = wants_refresh
+            captured["live_capture"] = live_capture
             return "/config/support/support_archive.zip"
 
         options._config_entry.data = {
@@ -8402,9 +8407,13 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
+        form = await options.async_step_create_support_package()
+        self.assertEqual(form["step_id"], "create_support_package")
+        self.assertFalse(captured)
         result = await options.async_step_create_support_package(
             {
                 CONF_SUPPORT_ARCHIVE_SMARTESS_CLOUD_MODE: SUPPORT_ARCHIVE_SMARTESS_CLOUD_MODE_REFRESH,
+                "live_capture": True,
                 "username": "should-not-be-used",
                 "password": "should-not-be-used",
             }
@@ -8414,6 +8423,7 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(captured["username"], "")
         self.assertEqual(captured["password"], "")
         self.assertIs(captured["wants_refresh"], False)
+        self.assertIs(captured["live_capture"], True)
         self.assertIn(
             "No cloud evidence was included",
             result["description_placeholders"]["status"],

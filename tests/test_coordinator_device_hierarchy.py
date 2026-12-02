@@ -9742,34 +9742,6 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
 
         asyncio.run(_run())
 
-    def test_refresh_before_support_export_updates_snapshot_best_effort(self) -> None:
-        async def _run() -> None:
-            coordinator = object.__new__(self.coordinator_module.EybondLocalCoordinator)
-            coordinator.config_entry = types.SimpleNamespace(entry_id="entry-1")
-            refreshed = self.RuntimeSnapshot(values={"collector_resolved_session_protocol": "at_text"})
-            coordinator.data = self.RuntimeSnapshot(values={})
-            coordinator._async_update_data = AsyncMock(return_value=refreshed)
-
-            await coordinator._async_refresh_before_support_export()
-
-            self.assertIs(coordinator.data, refreshed)
-
-        asyncio.run(_run())
-
-    def test_refresh_before_support_export_is_fail_open(self) -> None:
-        async def _run() -> None:
-            coordinator = object.__new__(self.coordinator_module.EybondLocalCoordinator)
-            coordinator.config_entry = types.SimpleNamespace(entry_id="entry-1")
-            original = self.RuntimeSnapshot(values={"existing": True})
-            coordinator.data = original
-            coordinator._async_update_data = AsyncMock(side_effect=RuntimeError("boom"))
-
-            await coordinator._async_refresh_before_support_export()
-
-            self.assertIs(coordinator.data, original)
-
-        asyncio.run(_run())
-
     def test_collector_original_endpoint_values_include_registry_summary(self) -> None:
         from custom_components.eybond_local.support.collector_registry import (
             remember_collector_original_endpoint,
@@ -11347,7 +11319,7 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
 
             self.assertEqual(
                 events,
-                ["refresh:False", "registry", "capture", "refresh:True", "build"],
+                ["refresh:False", "capture", "refresh:True", "registry", "build"],
             )
             self.assertTrue(payload["runtime"]["connected"])
             self.assertEqual(

@@ -68,6 +68,18 @@ async def test_saved_cloud_credentials_removed_without_losing_probe_evidence(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     coordinator = entry.runtime_data
+    from unittest.mock import AsyncMock
+    # The button path must not start a poll (which can reconcile the endpoint),
+    # detection/capture, or a cloud request, even with an unidentified inverter.
+    forbidden = []
+    for owner, method in (
+        (coordinator, "_async_update_data_with_runtime_lock"),
+        (coordinator._runtime, "async_capture_support_evidence"),
+        (coordinator, "async_export_cloud_evidence"),
+    ):
+        spy = AsyncMock(side_effect=AssertionError(method))
+        monkeypatch.setattr(owner, method, spy)
+        forbidden.append(spy)
 
     credentials = {key: f"synthetic-private-{key}" for key in ("token", "secret", "usr", "uid")}
     cloud = {"payload": {"session": credentials, "words": [14080, 1, 6200]}}
@@ -91,6 +103,8 @@ async def test_saved_cloud_credentials_removed_without_losing_probe_evidence(
         assert downloaded == await hass.async_add_executor_job(path.read_bytes)
         with ZipFile(BytesIO(downloaded)) as archive:
             assert archive.testzip() is None
+            assert json.loads(archive.read("raw_capture.json"))["capture_kind"] == "not_requested"
+            assert "fixture/anonymized_fixture.json" not in archive.namelist()
             for name in archive.namelist():
                 text = archive.read(name).decode()
                 for marker in credentials.values():
@@ -106,5 +120,7 @@ async def test_saved_cloud_credentials_removed_without_losing_probe_evidence(
 
     assert await hass.async_add_executor_job(source.read_text) == original
     assert cloud["payload"]["session"] == credentials
+    for spy in forbidden:
+        spy.assert_not_awaited()
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()

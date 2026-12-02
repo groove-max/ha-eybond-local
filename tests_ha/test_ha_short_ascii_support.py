@@ -104,7 +104,7 @@ async def test_support_archive_preserves_read_evidence_through_ha_download(
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
     coordinator = entry.runtime_data
-    path = Path(await coordinator.async_export_support_package())
+    path = Path(await coordinator.async_export_support_package_with_cloud_refresh(live_capture=True))
     assert path.is_relative_to(Path(hass.config.config_dir) / "eybond_local/support_packages")
     assert not (Path(hass.config.config_dir) / "www/eybond_local/support_packages").exists()
     url = coordinator.data.values["support_package_download_url"]

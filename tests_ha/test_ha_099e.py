@@ -97,7 +97,7 @@ async def test_manual_099e_entities_archive_failure_and_reload(hass, fake_runtim
                 "estimated_load_energy_daily", "estimated_pv_energy_daily"):
         assert entity_id(key) is None
 
-    path = Path(await entry.runtime_data.async_export_support_package())
+    path = Path(await entry.runtime_data.async_export_support_package_with_cloud_refresh(live_capture=True))
     data = await hass.async_add_executor_job(path.read_bytes)
     with zipfile.ZipFile(BytesIO(data)) as archive:
         raw = json.loads(archive.read("raw_capture.json"))

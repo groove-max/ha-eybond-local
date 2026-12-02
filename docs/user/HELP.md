@@ -15,6 +15,8 @@ Both English and Ukrainian reports are welcome.
 - Time and time zone for an outage or screenshot.
 - A fresh **Support Archive** from **Configure → Diagnostics and service tools → Create support archive**.
 
+If the AC output or connected loads lost power, existing logs and the time of the event are enough. Do not repeat the incident to collect evidence. On 0.3.0 RC1, creating an archive itself starts device queries. On builds with the **Run live device diagnostics for this archive** option, leave it off.
+
 If setup has not completed, include its exact error and available diagnostics;
 do not invent a device entry just to create an archive. For a missing setting,
 include its cloud name and allowed choices/range. Do not guess register addresses.

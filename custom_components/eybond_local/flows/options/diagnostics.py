@@ -42,6 +42,7 @@ logger = logging.getLogger(__name__)
 
 
 CONF_SUPPORT_ARCHIVE_SMARTESS_CLOUD_MODE = "smartess_cloud_mode"
+CONF_SUPPORT_ARCHIVE_LIVE_CAPTURE = "live_capture"
 
 
 SUPPORT_ARCHIVE_SMARTESS_CLOUD_MODE_USE_SAVED = "use_saved"
@@ -231,7 +232,7 @@ class DiagnosticsOptionsMixin:
             bool(saved_cloud_evidence_path) and metadata_readiness.visible
         )
 
-        if user_input is None and can_refresh_cloud_evidence:
+        if user_input is None:
             return self._show_create_support_package_form(
                 coordinator=coordinator,
                 saved_cloud_evidence_path=saved_cloud_evidence_path,
@@ -276,6 +277,7 @@ class DiagnosticsOptionsMixin:
                 smartess_username=smartess_username,
                 smartess_password=smartess_password,
                 wants_refresh=wants_inline_refresh,
+                live_capture=user_input.get(CONF_SUPPORT_ARCHIVE_LIVE_CAPTURE) is True,
             )
         except Exception as exc:
             return await self._async_show_diagnostics_result(
@@ -316,7 +318,7 @@ class DiagnosticsOptionsMixin:
             ),
             status=self._diagnostics_result_tr(
                 "support_archive_created_status",
-                "A combined support archive with runtime data, raw capture evidence, an anonymized replay fixture, and matching cloud evidence when available was written to the Home Assistant config directory.\n\n{support_archive_cloud_detail}",
+                "The archive contains the available Home Assistant snapshot and saved evidence. A new device capture is included only if requested and successful.\n\n{support_archive_cloud_detail}",
                 {
                     "support_archive_cloud_detail": self._support_archive_cloud_result_detail(
                         archive_cloud_mode=archive_cloud_mode,
@@ -684,9 +686,9 @@ class DiagnosticsOptionsMixin:
         }
         not_available = self._tr("common.dynamic.not_available", "Not available")
         not_created_yet = self._tr("common.dynamic.not_created_yet", "Not created yet")
-        return self.async_show_form(
-            step_id="create_support_package",
-            data_schema=vol.Schema(
+        fields = {vol.Optional(CONF_SUPPORT_ARCHIVE_LIVE_CAPTURE, default=False): _BOOLEAN_SELECTOR}
+        if can_refresh_cloud_evidence:
+            fields.update(
                 {
                     vol.Required(
                         CONF_SUPPORT_ARCHIVE_SMARTESS_CLOUD_MODE,
@@ -701,7 +703,10 @@ class DiagnosticsOptionsMixin:
                         password_default=defaults["password"],
                     ),
                 }
-            ),
+            )
+        return self.async_show_form(
+            step_id="create_support_package",
+            data_schema=vol.Schema(fields),
             errors=errors or {},
             description_placeholders={
                 "collector_pn": str(

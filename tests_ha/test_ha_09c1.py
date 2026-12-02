@@ -197,7 +197,7 @@ async def test_09c1_entities_reload_and_optional_failure(
         await hass.async_block_till_done()
     for key, value in expected.items():
         assert hass.states.get(identities[key]).state == value, key
-    archive_path = Path(await entry.runtime_data.async_export_support_package())
+    archive_path = Path(await entry.runtime_data.async_export_support_package_with_cloud_refresh(live_capture=True))
 
     def inspect_archive():
         with zipfile.ZipFile(archive_path) as archive:

@@ -129,8 +129,8 @@ def build_support_workflow_state(
             level_label="Unknown support",
             summary="No supported inverter driver is matched right now.",
             next_action=(
-                "Create a support archive and send the ZIP file to the developer. "
-                "It will include collector evidence and generic raw register capture for review."
+                "Create a support archive with the saved collector and detection evidence "
+                "and send the ZIP file to the developer."
             ),
             primary_action="create_support_package",
             step_1="Create a support archive.",

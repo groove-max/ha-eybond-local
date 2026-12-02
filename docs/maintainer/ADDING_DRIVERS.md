@@ -476,8 +476,10 @@ Fixtures and tests:
 
 ### 1. Capture Or Import A Fixture
 
-Start from a Support Archive whenever possible. It already contains raw capture
-evidence and replay-compatible fixture data from the Home Assistant UI.
+Start from a Support Archive whenever possible. Archive export is passive by
+default. A replay fixture can be present when the user explicitly requested
+live device diagnostics and the device returned usable evidence. If an outage
+affected loads, use existing evidence; do not request a capture to reproduce it.
 
 If a maintainer needs a custom live capture, keep that workflow local-only and
 store the resulting fixture outside git.
