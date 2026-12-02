@@ -35,7 +35,11 @@ from ..protocol import (
     parse_heartbeat_pn,
 )
 from .auxiliary_session import AuxiliaryReadSession
-from .diagnostic_modbus import DiagnosticModbusSession, ModbusDiagnosticClaim
+from .diagnostic_modbus import (
+    DiagnosticModbusSession,
+    FramedModbusFallbackClaim,
+    ModbusDiagnosticClaim,
+)
 from .diagnostic_pi30 import DiagnosticPi30Session
 from .send_ownership import SocketSendOwner, finish_request_future
 from .request_trace import SocketRequestTrace
@@ -84,6 +88,7 @@ class _CollectorConnection:
         self._heartbeat_task: asyncio.Task[None] | None = None
         self._reader_task: asyncio.Task[None] | None = None
         self._reader: asyncio.StreamReader | None = None
+        self._prefixed_reader: _PrefixedAsyncReader | None = None
         self._writer: asyncio.StreamWriter | None = None
         self._connected = asyncio.Event()
         self._pending: dict[int, asyncio.Future[tuple[EybondHeader, bytes]]] = {}
@@ -106,6 +111,10 @@ class _CollectorConnection:
         self._auxiliary_session = AuxiliaryReadSession()
         self._diagnostic_modbus = DiagnosticModbusSession()
         self._diagnostic_pi30 = DiagnosticPi30Session()
+        self._runtime_modbus = DiagnosticModbusSession(
+            strict_write_echo=False,
+            reason_prefix="raw_modbus",
+        )
 
     @property
     def connected(self) -> bool:
@@ -255,11 +264,50 @@ class _CollectorConnection:
 
             try:
                 empty_replies = self._empty_forward_replies
+                runtime_modbus = self._runtime_modbus
                 empty_replies.record(decode_header(frame), payload)
+                fallback_claim: FramedModbusFallbackClaim | None = None
+                written = False
+                replied = False
+
+                def _arm_before_write() -> None:
+                    nonlocal written, fallback_claim
+                    written = True
+                    if fcode != FC_FORWARD_TO_DEVICE or runtime_modbus.closed:
+                        return
+                    allow_data, allow_exception = runtime_modbus.register_framed_read(payload)
+                    if runtime_modbus.fallback_fenced or not (allow_data or allow_exception):
+                        return
+                    prefixed_reader = self._prefixed_reader
+                    min_reply_pos = (
+                        prefixed_reader.buffered_end_position
+                        if prefixed_reader is not None
+                        else 0
+                    )
+                    fallback_claim = FramedModbusFallbackClaim(
+                        request=bytes(payload),
+                        future=future,
+                        deadline=loop.time() + request_timeout,
+                        tid=tid,
+                        devcode=devcode,
+                        devaddr=collector_addr,
+                        min_reply_pos=min_reply_pos,
+                        allow_data=allow_data,
+                        allow_exception=allow_exception,
+                    )
+                    runtime_modbus.framed_fallback = fallback_claim
+
                 try:
-                    await self._async_write(frame, owner=owner, trace=trace)
+                    await self._async_write(
+                        frame,
+                        owner=owner,
+                        trace=trace,
+                        before_write=_arm_before_write,
+                    )
                 except BaseException:
                     empty_replies.forget(tid)
+                    if fallback_claim is not None and runtime_modbus.framed_fallback is fallback_claim:
+                        runtime_modbus.framed_fallback = None
                     raise
                 logger.debug(
                     "TX collector remote=%s tid=%d fc=%d devcode=0x%04X devaddr=0x%02X payload=%s",
@@ -272,11 +320,16 @@ class _CollectorConnection:
                 )
                 response = await asyncio.wait_for(future, timeout=request_timeout)
                 owner.check_reply(self)
+                replied = True
                 if trace is not None:
                     trace.phase = "response_received"
                     trace.response_received = True
                 return response
             finally:
+                if fallback_claim is not None and runtime_modbus.framed_fallback is fallback_claim:
+                    runtime_modbus.framed_fallback = None
+                if fcode == FC_FORWARD_TO_DEVICE and written and not replied:
+                    runtime_modbus.fence_framed_fallback()
                 if self._pending.get(tid) is future:
                     self._pending.pop(tid, None)
                     self._pending_fcode.pop(tid, None)
@@ -419,6 +472,10 @@ class _CollectorConnection:
         self._empty_forward_replies = EmptyForwardReplyWindow()
         self._diagnostic_modbus = DiagnosticModbusSession()
         self._diagnostic_pi30 = DiagnosticPi30Session()
+        self._runtime_modbus = DiagnosticModbusSession(
+            strict_write_echo=False,
+            reason_prefix="raw_modbus",
+        )
         self._reader = reader
         self._writer = writer
         self._session_id = str(session_id or "").strip()
@@ -431,6 +488,7 @@ class _CollectorConnection:
         current_task = asyncio.current_task()
         self._heartbeat_task = asyncio.create_task(self._heartbeat_loop(), name=f"eybond_heartbeat_{self._collector.remote_ip}")
         prefixed_reader = _PrefixedAsyncReader(reader, initial_bytes)
+        self._prefixed_reader = prefixed_reader
         self._reader_task = asyncio.create_task(self._read_loop(prefixed_reader), name=f"eybond_reader_{self._collector.remote_ip}")
         try:
             await self._reader_task
@@ -468,12 +526,15 @@ class _CollectorConnection:
     async def _async_write(
         self, frame: bytes, *, owner: SocketSendOwner | None = None,
         trace: SocketRequestTrace | None = None,
+        before_write: Callable[[], None] | None = None,
     ) -> None:
         owner = owner or SocketSendOwner.capture(self)
         if trace is not None:
             trace.phase = "waiting_write_lock"
         async with self._write_lock:
             owner.check(self)
+            if before_write is not None:
+                before_write()
             writer = owner.writer
             if trace is not None:
                 trace.phase = "writing"
@@ -563,15 +624,45 @@ class _CollectorConnection:
     ) -> None:
         if not isinstance(reader, _PrefixedAsyncReader):
             reader = _PrefixedAsyncReader(reader)
+        self._prefixed_reader = reader
         auxiliary = self._auxiliary_session
         diagnostic = self._diagnostic_modbus
         pi30_diagnostic = self._diagnostic_pi30
+        runtime_modbus = self._runtime_modbus
         read = auxiliary.read
+
+        def _deliver_unframed_modbus(
+            fb: FramedModbusFallbackClaim, rtu_frame: bytes,
+        ) -> None:
+            observed_at = monotonic()
+            self._last_liveness_monotonic = observed_at
+            self._empty_forward_replies.forget(fb.tid)
+            self._record_session_exchange()
+            synthetic_header = EybondHeader(
+                tid=fb.tid,
+                devcode=fb.devcode,
+                wire_len=len(rtu_frame) + 2,
+                devaddr=fb.devaddr,
+                fcode=FC_FORWARD_TO_DEVICE,
+            )
+            logger.debug(
+                "Accepted unframed Modbus RTU reply for pending FC4 "
+                "remote=%s tid=%d slave=%d fc=%d bytes=%d",
+                self._collector.remote_ip,
+                fb.tid,
+                rtu_frame[0],
+                rtu_frame[1],
+                len(rtu_frame),
+            )
+            if not fb.future.done():
+                fb.future.set_result((synthetic_header, rtu_frame))
+
         try:
             while not auxiliary.closed:
                 padding_boundary = self._empty_forward_replies.take_padding_boundary()
                 auxiliary.at_boundary = True
                 first = await read(reader.readexactly(1))
+                first_pos = reader.position - len(first)
                 auxiliary.at_boundary = False
                 frame_started = asyncio.get_running_loop().time()
                 auxiliary_claim = auxiliary.claim
@@ -585,6 +676,16 @@ class _CollectorConnection:
                     continue
                 if await pi30_diagnostic.consume(
                     reader, first, auxiliary, self._record_session_exchange,
+                ):
+                    continue
+                if not auxiliary.enabled and await runtime_modbus.consume_framed_fallback(
+                    reader,
+                    first,
+                    auxiliary,
+                    first_pos=first_pos,
+                    header_timeout=_FRAMED_HEADER_COMPLETION_TIMEOUT,
+                    payload_timeout=_FRAMED_PAYLOAD_COMPLETION_TIMEOUT,
+                    on_delivery=_deliver_unframed_modbus,
                 ):
                     continue
                 try:
@@ -841,6 +942,7 @@ class _CollectorConnection:
         except BinaryFramingError as exc:
             reason = str(exc)
             diagnostic.close(reason)
+            runtime_modbus.close(reason)
             self._collector.last_disconnect_reason = reason
             if reason in ("binary_frame_ambiguous", "aabb_checksum_invalid"):
                 # Latch survives run() clearing last_disconnect_reason on
@@ -897,7 +999,9 @@ class _CollectorConnection:
         self._auxiliary_session.close()
         self._diagnostic_modbus.close()
         self._diagnostic_pi30.close()
+        self._runtime_modbus.close()
         self._reader = None
+        self._prefixed_reader = None
         self._writer = None
         self._connected.clear()
         self._last_heartbeat_monotonic = None
