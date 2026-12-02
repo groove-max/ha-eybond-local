@@ -5058,7 +5058,7 @@ class TransportLifecycleHardeningTests(unittest.IsolatedAsyncioTestCase):
     async def test_unwrapped_rtu_response_closes_only_corrupted_framed_session(
         self,
     ) -> None:
-        """Regression for #39: raw RTU must not consume later EyeBond frames."""
+        """Bare RTU read + wrapped duplicate keeps active session healthy; unowned bytes fail closed."""
 
         async def _quiet_heartbeat(self) -> None:
             return None
@@ -5100,10 +5100,9 @@ class TransportLifecycleHardeningTests(unittest.IsolatedAsyncioTestCase):
                 ),
             )
 
-            # The first seven bytes are the exact CRC-valid raw Modbus response
-            # from the issue capture. The old reader borrowed 0x6A from the next
-            # valid frame, decoded a 364-byte pseudo-payload, and stalled while
-            # consuming every response that followed.
+            # An active read accepts its bare CRC-valid RTU reply; the trailing
+            # wrapped duplicate for the same TID is ignored without poisoning
+            # or tearing down the healthy connection.
             raw_rtu = bytes.fromhex("01030235016ed4")
             valid_later = build_collector_request(
                 0x6AEE,
@@ -5114,16 +5113,55 @@ class TransportLifecycleHardeningTests(unittest.IsolatedAsyncioTestCase):
             )
             reader1.feed_data(raw_rtu + valid_later)
 
+            self.assertEqual(await asyncio.wait_for(request1, timeout=1.0), raw_rtu)
+            self.assertTrue(connection.connected)
+            self.assertFalse(writer1.closed)
+
+            # Follow-up request on the SAME healthy connection succeeds.
+            writer1.buffer.clear()
+            request2 = asyncio.create_task(
+                connection.async_send_forward(
+                    b"\x01\x03\x00\xAC\x00\x01\x44\x2A",
+                    devcode=0x0200,
+                    collector_addr=1,
+                    request_timeout=1.0,
+                )
+            )
+            expected_request2 = build_collector_request(
+                0x6AEF,
+                b"\x01\x03\x00\xAC\x00\x01\x44\x2A",
+                devcode=0x0200,
+                collector_addr=1,
+                fcode=4,
+            )
+            await _wait_for_writer_buffer(writer1, expected_request2)
+            response_payload = b"\x01\x03\x02\x12\x34\xB5\x33"
+            response2 = build_collector_request(
+                0x6AEF,
+                response_payload,
+                devcode=0x0200,
+                collector_addr=1,
+                fcode=4,
+            )
+            reader1.feed_data(response2[:1])
+            await asyncio.sleep(0.01)
+            reader1.feed_data(response2[1:HEADER_SIZE])
+            await asyncio.sleep(0.01)
+            reader1.feed_data(response2[HEADER_SIZE:])
+            self.assertEqual(await asyncio.wait_for(request2, timeout=1.0), response_payload)
+            self.assertTrue(connection.connected)
+            self.assertFalse(writer1.closed)
+
+            # Unowned bare RTU bytes on the framed stream still fail closed
+            # promptly rather than stalling on a misaligned pseudo-frame.
+            reader1.feed_data(raw_rtu + valid_later)
             await asyncio.wait_for(run1, timeout=1.0)
-            with self.assertRaisesRegex(ConnectionError, "collector_disconnected"):
-                await request1
 
             first_snapshot = connection.collector_info
             self.assertEqual(
                 first_snapshot.last_disconnect_reason,
                 "collector_frame_function_invalid",
             )
-            self.assertEqual(first_snapshot.pending_request_drop_count, 1)
             self.assertTrue(writer1.closed)
 
             # A fresh callback session on the same connection facade accepts a
@@ -5134,7 +5172,7 @@ class TransportLifecycleHardeningTests(unittest.IsolatedAsyncioTestCase):
                 connection.run(reader2, writer2)  # type: ignore[arg-type]
             )
             self.assertTrue(await connection.wait_until_connected(1.0))
-            request2 = asyncio.create_task(
+            request3 = asyncio.create_task(
                 connection.async_send_forward(
                     b"\x01\x03\x00\xAC\x00\x01\x44\x2A",
                     devcode=0x0200,
@@ -5142,28 +5180,27 @@ class TransportLifecycleHardeningTests(unittest.IsolatedAsyncioTestCase):
                     request_timeout=1.0,
                 )
             )
-            expected_request = build_collector_request(
-                0x6AEF,
+            expected_request3 = build_collector_request(
+                0x6AF0,
                 b"\x01\x03\x00\xAC\x00\x01\x44\x2A",
                 devcode=0x0200,
                 collector_addr=1,
                 fcode=4,
             )
-            await _wait_for_writer_buffer(writer2, expected_request)
-            response_payload = b"\x01\x03\x02\x12\x34\xB5\x33"
-            response = build_collector_request(
-                0x6AEF,
+            await _wait_for_writer_buffer(writer2, expected_request3)
+            response3 = build_collector_request(
+                0x6AF0,
                 response_payload,
                 devcode=0x0200,
                 collector_addr=1,
                 fcode=4,
             )
-            reader2.feed_data(response[:1])
+            reader2.feed_data(response3[:1])
             await asyncio.sleep(0.01)
-            reader2.feed_data(response[1:HEADER_SIZE])
+            reader2.feed_data(response3[1:HEADER_SIZE])
             await asyncio.sleep(0.01)
-            reader2.feed_data(response[HEADER_SIZE:])
-            self.assertEqual(await request2, response_payload)
+            reader2.feed_data(response3[HEADER_SIZE:])
+            self.assertEqual(await asyncio.wait_for(request3, timeout=1.0), response_payload)
             reader2.feed_eof()
             await asyncio.wait_for(run2, timeout=1.0)
 

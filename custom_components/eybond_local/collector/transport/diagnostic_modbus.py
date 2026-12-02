@@ -28,17 +28,15 @@ class FramedModbusFallbackClaim:
     tid: int
     devcode: int
     devaddr: int
+    min_reply_pos: int = 0
 
 
 def is_valid_framed_fallback_request(payload: bytes) -> bool:
-    """True when payload is a valid addressed Modbus RTU read or write."""
+    """True when payload is a valid addressed Modbus RTU read (FC03/FC04)."""
     read = decode_read_request(payload)
-    if read is not None:
-        return 1 <= read.slave_id <= 247 and 1 <= read.count <= 125
-    write = decode_write_request(payload)
-    if write is not None:
-        return 1 <= write.slave_id <= 247
-    return False
+    if read is None:
+        return False
+    return 1 <= read.slave_id <= 247 and 1 <= read.count <= 125
 
 
 def _could_be_eybond(prefix: bytes) -> bool:
@@ -68,6 +66,12 @@ class DiagnosticModbusSession(RawDiagnosticSession):
         self.strict_write_echo = strict_write_echo
         self.reason_prefix = reason_prefix
         self.framed_fallback: FramedModbusFallbackClaim | None = None
+        self.fallback_fenced: bool = False
+
+    def fence_framed_fallback(self) -> None:
+        """Decline further unframed read fallbacks on this physical socket."""
+        self.fallback_fenced = True
+        self.framed_fallback = None
 
     def close(self, reason: str = "") -> None:
         super().close(reason)
@@ -145,11 +149,12 @@ class DiagnosticModbusSession(RawDiagnosticSession):
         first: bytes,
         guard,
         *,
+        first_pos: int = 0,
         header_timeout: float,
         payload_timeout: float,
         on_delivery: Callable[[FramedModbusFallbackClaim, bytes], None],
     ) -> bool:
-        """Accept a validated unframed Modbus RTU reply for an in-flight FC4 request.
+        """Accept a validated unframed Modbus RTU read reply for an in-flight FC4 request.
 
         Unlike ``consume``, this never fails a mismatched or non-CRC lookahead
         directly: any non-matching or invalid candidate is pushed back via
@@ -158,6 +163,8 @@ class DiagnosticModbusSession(RawDiagnosticSession):
         """
         fb = self.framed_fallback
         if fb is None or fb.future.done() or self.closed:
+            return False
+        if self.fallback_fenced or first_pos < fb.min_reply_pos:
             return False
         request = fb.request
         if first != request[:1]:
@@ -184,14 +191,12 @@ class DiagnosticModbusSession(RawDiagnosticSession):
         self.received = prefix
         if function[0] & 0x80:
             size = 5
-        elif function[0] in (3, 4):
+        else:
             expected_bytes = 2 * int.from_bytes(request[4:6], "big")
             if third[0] != expected_bytes:
                 reader.unread(prefix[1:])
                 return False
             size = 5 + expected_bytes
-        else:
-            size = 8
 
         if size < HEADER_SIZE:
             candidate = prefix + await take(size - len(prefix), header_timeout)
@@ -234,11 +239,6 @@ class DiagnosticModbusSession(RawDiagnosticSession):
         if crc16_modbus(candidate[:-2]) != int.from_bytes(candidate[-2:], "little"):
             reader.unread(candidate[1:])
             return False
-        if not (function[0] & 0x80) and function[0] in (6, 16):
-            echo_size = 4 if function[0] == 6 and not self.strict_write_echo else 6
-            if candidate[:echo_size] != request[:echo_size]:
-                reader.unread(candidate[1:])
-                return False
 
         on_delivery(fb, candidate)
         return True

@@ -168,29 +168,40 @@ class FramedModbusFallbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await asyncio.wait_for(task, 1.0), exc_reply)
         self.assertTrue(c.connected)
 
-    async def test_unframed_fc06_and_fc16_write_replies_succeed(self):
-        c, reader, writer, _ = await self._open()
-
-        # FC06 exact echo
-        req_fc06_exact = build_write_single_request(1, 300, 0x1234)
-        t1, _ = await self._send_forward(c, writer, req_fc06_exact)
-        reader.feed_data(req_fc06_exact)
-        self.assertEqual(await asyncio.wait_for(t1, 1.0), req_fc06_exact)
-
-        # FC06 status-value echo (strict_write_echo=False checks first 4 bytes)
+    async def test_unframed_fc06_and_fc16_writes_stay_on_framed_path_and_fail_closed(self):
+        # Bare FC06 (exact echo and status-value echo) and bare FC16 must not
+        # complete writes without an EyeBond transaction ID.
+        req_fc06 = build_write_single_request(1, 300, 0x1234)
         req_fc06_status = build_write_single_request(1, 301, 0x0001)
-        status_reply = _crc(req_fc06_status[:4] + b"\x00\x00")
-        t2, _ = await self._send_forward(c, writer, req_fc06_status)
-        reader.feed_data(status_reply)
-        self.assertEqual(await asyncio.wait_for(t2, 1.0), status_reply)
-
-        # FC16 write multiple echo
+        bare_status = _crc(req_fc06_status[:4] + b"\x00\x00")
         req_fc16 = build_write_multiple_request(1, 320, (10, 20))
-        fc16_reply = _crc(req_fc16[:6])
-        t3, _ = await self._send_forward(c, writer, req_fc16)
-        reader.feed_data(fc16_reply)
-        self.assertEqual(await asyncio.wait_for(t3, 1.0), fc16_reply)
-        self.assertTrue(c.connected)
+        bare_fc16 = _crc(req_fc16[:6])
+
+        for label, req, bare_reply in (
+            ("fc06_exact", req_fc06, req_fc06),
+            ("fc06_status", req_fc06_status, bare_status),
+            ("fc16", req_fc16, bare_fc16),
+        ):
+            with self.subTest(case=label):
+                c, reader, writer, run = await self._open()
+                task, _tid = await self._send_forward(c, writer, req)
+                reader.feed_data(bare_reply)
+                await asyncio.wait_for(run, 1.0)
+                with self.assertRaises(ConnectionError):
+                    await task
+                self.assertTrue(writer.closed)
+                self.assertFalse(c.connected)
+
+        # Framed EyeBond FC06 (including status-value echo) and FC16 still succeed.
+        c2, reader2, writer2, _ = await self._open()
+        t1, tid1 = await self._send_forward(c2, writer2, req_fc06_status)
+        reader2.feed_data(_eybond_frame(tid1, payload=bare_status))
+        self.assertEqual(await asyncio.wait_for(t1, 1.0), bare_status)
+
+        t2, tid2 = await self._send_forward(c2, writer2, req_fc16)
+        reader2.feed_data(_eybond_frame(tid2, payload=bare_fc16))
+        self.assertEqual(await asyncio.wait_for(t2, 1.0), bare_fc16)
+        self.assertTrue(c2.connected)
 
     async def test_colliding_eybond_tids_and_heartbeat_still_decode_as_eybond(self):
         cases = (
@@ -290,3 +301,168 @@ class FramedModbusFallbackTests(unittest.IsolatedAsyncioTestCase):
                 await task
             self.assertFalse(c.connected)
             self.assertEqual(c.collector_info.last_disconnect_reason, "raw_modbus_frame_timeout")
+
+    async def test_stale_bare_reply_after_unsettled_read_cannot_poison_next_same_shape_read(self):
+        stale_rtu_10 = _crc(bytes.fromhex("0103140000000000") + bytes(15))
+        for outcome in ("cancelled", "timed_out", "empty_fc4"):
+            with self.subTest(outcome=outcome):
+                c, reader, writer, run = await self._open()
+                timeout1 = 0.02 if outcome == "timed_out" else 1.0
+                r1, tid1 = await self._send_forward(
+                    c, writer, build_read_request(1, 100, 10), timeout=timeout1,
+                )
+                if outcome == "cancelled":
+                    r1.cancel()
+                    with self.assertRaises(asyncio.CancelledError):
+                        await r1
+                elif outcome == "timed_out":
+                    with self.assertRaises(TimeoutError):
+                        await r1
+                else:
+                    reader.feed_data(_eybond_frame(tid1, empty=True))
+                    with self.assertRaisesRegex(TimeoutError, "collector_empty_forward_response"):
+                        await asyncio.wait_for(r1, 1.0)
+
+                # Same (slave=1, fc=3, count=10) at a different register address (200).
+                r2, _tid2 = await self._send_forward(
+                    c, writer, build_read_request(1, 200, 10),
+                )
+                reader.feed_data(stale_rtu_10)
+
+                await asyncio.wait_for(run, 1.0)
+                with self.assertRaises(ConnectionError):
+                    await r2
+                self.assertFalse(c.connected)
+                self.assertEqual(
+                    c.collector_info.last_disconnect_reason,
+                    "collector_frame_length_invalid",
+                )
+                await c.disconnect()
+
+        # Stale 5-byte bare Modbus exception after cancelled R1 cannot poison pending R2.
+        with patch.object(connections_mod, "_FRAMED_HEADER_COMPLETION_TIMEOUT", 0.03):
+            c, reader, writer, run = await self._open()
+            r1, _tid1 = await self._send_forward(c, writer, build_read_request(1, 100, 10))
+            r1.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await r1
+
+            r2, _tid2 = await self._send_forward(c, writer, build_read_request(1, 200, 1))
+            reader.feed_data(_crc(bytes((1, 0x83, 2))))
+            await asyncio.wait_for(run, 1.0)
+            with self.assertRaises(ConnectionError):
+                await r2
+            self.assertFalse(c.connected)
+            self.assertEqual(
+                c.collector_info.last_disconnect_reason,
+                "collector_frame_header_timeout",
+            )
+            await c.disconnect()
+
+        # Normal framed replies still succeed on the same socket after cancelled R1.
+        c, reader, writer, _ = await self._open()
+        r1, tid1 = await self._send_forward(c, writer, build_read_request(1, 100, 10))
+        r1.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await r1
+
+        r2, tid2 = await self._send_forward(c, writer, build_read_request(1, 200, 10))
+        expected_r2 = _crc(bytes((1, 3, 20)) + bytes(20))
+        reader.feed_data(_eybond_frame(tid1, payload=stale_rtu_10) + _eybond_frame(tid2, payload=expected_r2))
+        self.assertEqual(await asyncio.wait_for(r2, 1.0), expected_r2)
+        self.assertTrue(c.connected)
+
+    async def test_buffered_bare_duplicate_before_next_same_shape_read_cannot_poison_later_read(self):
+        bare_1 = _crc(bytes.fromhex("0103140000000000") + bytes(15))
+        bare_dup_1 = _crc(bytes.fromhex("0103140000000000") + b"\x11" * 15)
+
+        for first_kind in ("wrapped", "bare"):
+            with self.subTest(first_kind=first_kind):
+                c, reader, writer, run = await self._open()
+                r1, tid1 = await self._send_forward(c, writer, build_read_request(1, 100, 10))
+                # Queue R2 (same slave/fc/count at address 200) behind R1's request lock.
+                r2 = self._task(
+                    c.async_send_forward(
+                        build_read_request(1, 200, 10),
+                        devcode=0x0001,
+                        collector_addr=255,
+                        request_timeout=1.0,
+                    )
+                )
+                first_wire = _eybond_frame(tid1, payload=bare_1) if first_kind == "wrapped" else bare_1
+                reader.feed_data(first_wire + bare_dup_1)
+                self.assertEqual(await asyncio.wait_for(r1, 1.0), bare_1)
+
+                await asyncio.wait_for(run, 1.0)
+                with self.assertRaises(ConnectionError):
+                    await r2
+                self.assertFalse(c.connected)
+                self.assertEqual(
+                    c.collector_info.last_disconnect_reason,
+                    "collector_frame_length_invalid",
+                )
+                await c.disconnect()
+
+        # Pre-buffered bytes (first_pos < min_reply_pos) are deterministically declined
+        # even while a same-shape R2 fallback claim is armed and active.
+        from custom_components.eybond_local.collector.transport.auxiliary_session import (
+            AuxiliaryReadSession,
+        )
+        from custom_components.eybond_local.collector.transport.common import (
+            _PrefixedAsyncReader,
+        )
+        from custom_components.eybond_local.collector.transport.diagnostic_modbus import (
+            DiagnosticModbusSession,
+            FramedModbusFallbackClaim,
+        )
+
+        session = DiagnosticModbusSession(strict_write_echo=False, reason_prefix="raw_modbus")
+        guard = AuxiliaryReadSession()
+        stream = asyncio.StreamReader()
+        stream.feed_data(bare_dup_1)
+        prefixed = _PrefixedAsyncReader(stream)
+        delivered: list[bytes] = []
+        fut = asyncio.get_running_loop().create_future()
+        session.framed_fallback = FramedModbusFallbackClaim(
+            request=build_read_request(1, 200, 10),
+            future=fut,
+            deadline=asyncio.get_running_loop().time() + 1.0,
+            tid=500,
+            devcode=0x0001,
+            devaddr=255,
+            min_reply_pos=len(bare_dup_1),
+        )
+        first_byte = await prefixed.readexactly(1)
+        self.assertFalse(
+            await session.consume_framed_fallback(
+                prefixed,
+                first_byte,
+                guard,
+                first_pos=0,
+                header_timeout=0.5,
+                payload_timeout=0.5,
+                on_delivery=lambda _fb, frame: delivered.append(frame),
+            )
+        )
+        self.assertEqual(delivered, [])
+        self.assertFalse(fut.done())
+        self.assertEqual(first_byte + prefixed.peek_buffered(len(bare_dup_1) - 1), bare_dup_1)
+
+    async def test_bare_reply_followed_by_wrapped_duplicate_allows_next_same_shape_read(self):
+        bare_1 = _crc(bytes.fromhex("0103140000000000") + bytes(15))
+        bare_2 = _crc(bytes.fromhex("0103140000000000") + b"\x22" * 15)
+
+        for next_kind in ("wrapped", "bare"):
+            with self.subTest(next_kind=next_kind):
+                c, reader, writer, _ = await self._open()
+                r1, tid1 = await self._send_forward(c, writer, build_read_request(1, 100, 10))
+                reader.feed_data(bare_1 + _eybond_frame(tid1, payload=bare_1))
+                self.assertEqual(await asyncio.wait_for(r1, 1.0), bare_1)
+                self.assertTrue(c.connected)
+
+                r2, tid2 = await self._send_forward(c, writer, build_read_request(1, 200, 10))
+                next_wire = _eybond_frame(tid2, payload=bare_2) if next_kind == "wrapped" else bare_2
+                reader.feed_data(next_wire)
+                self.assertEqual(await asyncio.wait_for(r2, 1.0), bare_2)
+                self.assertTrue(c.connected)
+                await c.disconnect()

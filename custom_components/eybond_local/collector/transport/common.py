@@ -508,6 +508,19 @@ class _PrefixedAsyncReader:
         prefix = bytes(self._buffer[:limit])
         return prefix + bytes(self._reader._buffer[:limit - len(prefix)])
 
+    @property
+    def position(self) -> int:
+        return self._position
+
+    @property
+    def buffered_end_position(self) -> int:
+        """Stream position strictly past all bytes already buffered in this reader."""
+        return (
+            self._position
+            + len(self._buffer)
+            + len(getattr(self._reader, "_buffer", b""))
+        )
+
     def begin_line(self) -> None:
         """Start a response whose prefix-vs-socket origin is still unknown."""
         self._line_live = 0
