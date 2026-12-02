@@ -81,6 +81,25 @@ class TransportModuleBoundaryTests(unittest.TestCase):
             for node in reader_class.body
         ), 1)
         definitions.remove(peek_extension)
+        # The bare-RTU fallback adds reader offsets and two closures bound to
+        # the current framed socket. Keep the original baseline below intact.
+        connection_class = next(
+            node for node in _tree(_TRANSPORT / "connections.py").body
+            if isinstance(node, ast.ClassDef) and node.name == "_CollectorConnection"
+        )
+        for owner, names in (
+            (reader_class, ("position", "buffered_end_position")),
+            (next(n for n in connection_class.body if isinstance(n, ast.AsyncFunctionDef)
+                  and n.name == "async_send_collector"), ("_arm_before_write",)),
+            (next(n for n in connection_class.body if isinstance(n, ast.AsyncFunctionDef)
+                  and n.name == "_read_loop"), ("_deliver_unframed_modbus",)),
+        ):
+            for name in names:
+                extension = ("FunctionDef", name)
+                self.assertEqual(definitions.count(extension), 1)
+                self.assertTrue(any(isinstance(n, ast.FunctionDef) and n.name == name
+                                    for n in ast.walk(owner)))
+                definitions.remove(extension)
         self.assertEqual(sum(
             isinstance(node, ast.AsyncFunctionDef) and node.name == "read_framed_prefix"
             for node in reader_class.body

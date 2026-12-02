@@ -220,7 +220,7 @@ class FramedModbusFallbackTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(tid, tid_val)
 
                 # Unrelated heartbeat with colliding tid/prefix first, then actual EyeBond FC4 reply
-                hb = _eybond_frame(0x0103, fc=1, devcode=0x1400, payload=b"I20000000000000000")
+                hb = _eybond_frame(0x0103, fc=1, devcode=0x1400, payload=b"I30000200000000001")
                 fc4 = _eybond_frame(tid, fc=4, devcode=devcode, payload=reply_rtu)
                 reader.feed_data(hb + fc4)
 
