@@ -164,14 +164,14 @@ class CoordinatorRuntimeProfileMixin:
         # action (the rollback service/button), which also flips the axis back to
         # external.
         target_endpoint = self.collector_callback_target_endpoint
-        if not target_endpoint:
+        target_parts = self._endpoint_effective_parts(target_endpoint)
+        if not target_parts[0]:
             self._collector_operation_pending_target_endpoint = ""
             snapshot.values["collector_operation_endpoint_sync_status"] = "target_unavailable"
             return
 
         await self._async_prepare_home_assistant_callback_listener(target_endpoint)
 
-        target_parts = self._endpoint_effective_parts(target_endpoint)
         pending_matches_target = bool(
             pending_target_parts[0] and pending_target_parts == target_parts
         )
@@ -181,12 +181,6 @@ class CoordinatorRuntimeProfileMixin:
 
         if current_parts == target_parts and current_parts[0]:
             self._collector_operation_pending_target_endpoint = ""
-            snapshot.values["collector_operation_endpoint_sync_status"] = "aligned"
-            return
-
-        if pending_matches_target and snapshot.connected and not current_endpoint:
-            self._collector_operation_pending_target_endpoint = ""
-            snapshot.set_collector_server_endpoint(pending_target_endpoint)
             snapshot.values["collector_operation_endpoint_sync_status"] = "aligned"
             return
 
@@ -227,6 +221,30 @@ class CoordinatorRuntimeProfileMixin:
         self._ha_primary_reconcile_last_signature = signature
         self._ha_primary_reconcile_last_attempt_monotonic = now
         try:
+            # A reconnect may deliver inverter telemetry before the endpoint
+            # metadata is populated. Neither a missing/stale snapshot nor our
+            # last requested target proves what the logger currently stores.
+            try:
+                state = await self._runtime.async_get_collector_server_endpoint_state(
+                    require_heartbeat=False,
+                )
+                observed = state.get("current_endpoint")
+                if not isinstance(observed, str) or observed != observed.strip():
+                    raise ValueError("collector_endpoint_readback_invalid")
+                observed_parts = self._endpoint_effective_parts(observed)
+                if not observed_parts[0]:
+                    raise ValueError("collector_endpoint_readback_invalid")
+            except Exception as exc:
+                snapshot.values["collector_operation_endpoint_sync_status"] = "readback_unavailable"
+                snapshot.values["collector_operation_endpoint_sync_error"] = str(exc)
+                return
+
+            snapshot.set_collector_server_endpoint(observed)
+            if observed_parts == target_parts:
+                self._collector_operation_pending_target_endpoint = ""
+                snapshot.values["collector_operation_endpoint_sync_status"] = "aligned"
+                return
+
             result = await self._runtime.async_set_collector_server_endpoint(
                 target_endpoint,
                 apply_changes=True,

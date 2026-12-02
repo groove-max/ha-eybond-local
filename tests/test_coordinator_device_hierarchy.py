@@ -2962,7 +2962,7 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
         self.assertEqual(coordinator.collector_callback_target_endpoint, "192.168.1.50")
         self.assertEqual(listener_ports, [502])
 
-    def test_legacy_mode_lock_clears_after_reconnect_without_endpoint_readback(self) -> None:
+    def test_legacy_mode_lock_clears_after_reconnect_and_live_endpoint_readback(self) -> None:
         async def _run() -> None:
             listener_ports: list[int] = []
 
@@ -2978,10 +2978,16 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
                 effective_advertised_server_ip="192.168.1.50",
                 collector_server_endpoint_rollback_target="ess.eybond.com",
                 async_ensure_callback_listener=_ensure_listener,
+                async_get_collector_server_endpoint_state=AsyncMock(
+                    return_value={"current_endpoint": "192.168.1.50"},
+                ),
             )
             coordinator._remembered_collector_server_endpoint = ""
             coordinator._collector_operation_pending_target_endpoint = "192.168.1.50"
+            coordinator._ha_primary_reconcile_last_signature = None
+            coordinator._ha_primary_reconcile_last_attempt_monotonic = 0.0
             coordinator.config_entry = types.SimpleNamespace(
+                entry_id="legacy-endpoint-readback",
                 data={},
                 options={
                     "collector_operation_mode": "home_assistant_only",
@@ -3024,6 +3030,9 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
             )
             self.assertEqual(coordinator._collector_operation_pending_target_endpoint, "")
             self.assertEqual(listener_ports, [502, 502])
+            coordinator._runtime.async_get_collector_server_endpoint_state.assert_awaited_once_with(
+                require_heartbeat=False,
+            )
 
         asyncio.run(_run())
 
@@ -3051,6 +3060,9 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
                 effective_advertised_server_ip="192.168.1.50",
                 collector_server_endpoint_rollback_target="203.0.113.9,18899,TCP",
                 async_ensure_callback_listener=_ensure_listener,
+                async_get_collector_server_endpoint_state=AsyncMock(
+                    return_value={"current_endpoint": "203.0.113.9,18899,TCP"},
+                ),
                 async_set_collector_server_endpoint=_set_endpoint,
             )
             coordinator._remembered_collector_server_endpoint = ""
@@ -3080,6 +3092,65 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
             self.assertNotIn("203.0.113.9", endpoint_writes[0])
 
         asyncio.run(_run())
+
+    def test_reconcile_only_applies_after_live_endpoint_mismatch(self) -> None:
+        target = "192.0.2.50,8899,TCP"
+        other = "cloud.example,18899,TCP"
+
+        async def check(cached, pending, live, expected, reads, writes):
+            coordinator = object.__new__(self.coordinator_module.EybondLocalCoordinator)
+            coordinator._connection_spec = types.SimpleNamespace(
+                effective_advertised_server_ip="192.0.2.50", effective_advertised_tcp_port=8899,
+            )
+            read = AsyncMock(return_value={"current_endpoint": live})
+            if isinstance(live, Exception):
+                read.side_effect = live
+            write = AsyncMock(return_value={"readback_endpoint": target, "status": "applied"})
+            coordinator._runtime = types.SimpleNamespace(
+                effective_advertised_server_ip="192.0.2.50",
+                collector_server_endpoint_rollback_target=other,
+                async_ensure_callback_listener=AsyncMock(),
+                async_get_collector_server_endpoint_state=read,
+                async_set_collector_server_endpoint=write,
+            )
+            coordinator._remembered_collector_server_endpoint = ""
+            coordinator._collector_operation_pending_target_endpoint = pending
+            coordinator._ha_primary_reconcile_last_signature = None
+            coordinator._ha_primary_reconcile_last_attempt_monotonic = 0.0
+            coordinator.config_entry = types.SimpleNamespace(
+                entry_id="issue-89-reconnect", data={},
+                options={"endpoint_control_policy": "integration_managed"},
+            )
+            snapshot = self.RuntimeSnapshot(connected=True, values={"collector_server_endpoint": cached})
+            coordinator.data = snapshot
+
+            await coordinator._async_reconcile_managed_collector_endpoint(snapshot)
+            self.assertEqual(snapshot.values["collector_operation_endpoint_sync_status"], expected)
+            self.assertEqual(read.await_count, reads)
+            self.assertEqual(write.await_count, writes)
+            if writes:
+                write.assert_awaited_once_with(target, apply_changes=True)
+            if expected == "readback_unavailable":
+                self.assertEqual(snapshot.collector_server_endpoint, cached)
+                await coordinator._async_reconcile_managed_collector_endpoint(snapshot)
+                self.assertEqual(read.await_count, reads, "failed probes must respect cooldown")
+                write.assert_not_awaited()
+            else:
+                self.assertEqual(coordinator._endpoint_effective_parts(snapshot.collector_server_endpoint),
+                                 coordinator._endpoint_effective_parts(target))
+
+        for case in (
+            (target, "", None, "aligned", 0, 0),
+            ("", "", target, "aligned", 1, 0),
+            (other, "", "192.0.2.50,8899", "aligned", 1, 0),
+            ("", "", other, "applied", 1, 1),
+            ("", target, "", "readback_unavailable", 1, 0),
+            (other, "", None, "readback_unavailable", 1, 0),
+            (other, "", "bad,port,TCP", "readback_unavailable", 1, 0),
+            ("", "", TimeoutError("collector timed out"), "readback_unavailable", 1, 0),
+        ):
+            with self.subTest(case=case):
+                asyncio.run(check(*case))
 
     def test_reconcile_external_never_writes_endpoint(self) -> None:
         # Phase 5: endpoint_control_policy=external must never auto-write/restore.
