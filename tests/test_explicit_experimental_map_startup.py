@@ -254,7 +254,12 @@ class PersistedSurfaceGateTests(unittest.TestCase):
             )
         }
         self.assertEqual(
-            blocked, {"lvyuan_ty_sic_6_5kbe_w1_read_only", "vs10048amn_q1_24_cell_read_only"}
+            blocked,
+            {
+                "lvyuan_ty_sic_6_5kbe_w1_read_only",
+                "vs10048amn_q1_24_cell_read_only",
+                "xindun_094b_read_only",
+            },
         )
 
 if __name__ == "__main__":

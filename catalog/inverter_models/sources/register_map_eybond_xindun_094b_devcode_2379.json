@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "source_key": "register_map_eybond_xindun_094b_devcode_2379",
+  "kind": "register_map",
+  "title": "EyeBond protocol XML for devcode 2379 (094B, Xindun inverter/controller all-in-one V1.1)",
+  "reference": "sha256:d13b729160fa1b7d0b5af0baba85f3b059bd8da4d1a0751dd790bc347f15f4b9",
+  "captured_at": "2026-12-06",
+  "visibility": "public",
+  "summary": "Base64 XML returned by EyeBond's public downloadAgreement endpoint for devcode 2379 (protocol name 094B, vendor GDXTDY / Guangdong Xindun Power Technology). The hash is of the decoded XML. The FC04 segment 0x3000-0x3015 lists, in register order: input voltage, output voltage, battery voltage, load current (all 0.1 V or 0.1 A), load percent, load power (W), an unlabelled current, peak arm current, input frequency (0.1 Hz), temperature (C), working state (0 standby, 1 mains, 2 inverter, 3 off), three internal modulation values, MPPT battery voltage, PV2 voltage, PV1 and PV2 charging current, PV1 voltage, total solar generation (kWh), MPPT discharge current and controller maximum charging current. A PV power value is computed by the cloud and has no register. Other segments cover FC02 fault bits at 0x5000-0x501C and FC06/FC16 writable settings in 0x4001-0x401B; neither is used by this read-only pack.",
+  "assertions": [
+    "register_map",
+    "commercial_identity"
+  ]
+}

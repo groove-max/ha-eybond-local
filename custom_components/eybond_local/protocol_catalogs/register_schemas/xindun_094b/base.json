@@ -1,0 +1,215 @@
+{
+  "schema_key": "xindun_094b_base",
+  "title": "Xindun 094B inverter/controller read-only telemetry subset",
+  "driver_key": "modbus_catalog",
+  "protocol_family": "xindun_094b",
+  "blocks": [
+    {
+      "key": "live",
+      "start": 12288,
+      "count": 22,
+      "function": 4
+    }
+  ],
+  "enum_tables": {
+    "inverter_operation_mode": {
+      "0": "Standby",
+      "1": "Mains",
+      "2": "Inverter",
+      "3": "Off"
+    }
+  },
+  "spec_sets": {
+    "runtime": [
+      {
+        "key": "grid_voltage",
+        "register": 12288,
+        "divisor": 10,
+        "decimals": 1,
+        "function": 4
+      },
+      {
+        "key": "output_voltage",
+        "register": 12289,
+        "divisor": 10,
+        "decimals": 1,
+        "function": 4
+      },
+      {
+        "key": "battery_voltage",
+        "register": 12290,
+        "divisor": 10,
+        "decimals": 1,
+        "function": 4
+      },
+      {
+        "key": "output_current",
+        "register": 12291,
+        "divisor": 10,
+        "decimals": 1,
+        "function": 4
+      },
+      {
+        "key": "load_percent",
+        "register": 12292,
+        "function": 4
+      },
+      {
+        "key": "output_power",
+        "register": 12293,
+        "function": 4
+      },
+      {
+        "key": "grid_frequency",
+        "register": 12296,
+        "divisor": 10,
+        "decimals": 1,
+        "function": 4
+      },
+      {
+        "key": "inverter_temperature",
+        "register": 12297,
+        "function": 4
+      },
+      {
+        "key": "inverter_operation_mode",
+        "register": 12298,
+        "enum_table": "inverter_operation_mode",
+        "function": 4
+      },
+      {
+        "key": "pv2_input_voltage",
+        "register": 12303,
+        "divisor": 10,
+        "decimals": 1,
+        "function": 4
+      },
+      {
+        "key": "pv1_input_current",
+        "register": 12304,
+        "divisor": 10,
+        "decimals": 1,
+        "function": 4
+      },
+      {
+        "key": "pv2_input_current",
+        "register": 12305,
+        "divisor": 10,
+        "decimals": 1,
+        "function": 4
+      },
+      {
+        "key": "pv1_input_voltage",
+        "register": 12306,
+        "divisor": 10,
+        "decimals": 1,
+        "function": 4
+      },
+      {
+        "key": "pv_generation_sum",
+        "register": 12307,
+        "function": 4
+      }
+    ]
+  },
+  "measurement_descriptions": [
+    {
+      "key": "grid_voltage",
+      "name": "Grid Voltage",
+      "unit": "V",
+      "device_class": "voltage",
+      "state_class": "measurement"
+    },
+    {
+      "key": "output_voltage",
+      "name": "Output Voltage",
+      "unit": "V",
+      "device_class": "voltage",
+      "state_class": "measurement"
+    },
+    {
+      "key": "battery_voltage",
+      "name": "Battery Voltage",
+      "unit": "V",
+      "device_class": "voltage",
+      "state_class": "measurement"
+    },
+    {
+      "key": "output_current",
+      "name": "Load Current",
+      "unit": "A",
+      "device_class": "current",
+      "state_class": "measurement"
+    },
+    {
+      "key": "load_percent",
+      "name": "Load Percent",
+      "unit": "%",
+      "state_class": "measurement",
+      "icon": "mdi:gauge"
+    },
+    {
+      "key": "output_power",
+      "name": "Load Power",
+      "unit": "W",
+      "device_class": "power",
+      "state_class": "measurement"
+    },
+    {
+      "key": "grid_frequency",
+      "name": "Grid Frequency",
+      "unit": "Hz",
+      "device_class": "frequency",
+      "state_class": "measurement"
+    },
+    {
+      "key": "inverter_temperature",
+      "name": "Inverter Temperature",
+      "unit": "\u00b0C",
+      "device_class": "temperature",
+      "state_class": "measurement"
+    },
+    {
+      "key": "inverter_operation_mode",
+      "name": "Inverter Operation Mode",
+      "diagnostic": true
+    },
+    {
+      "key": "pv1_input_voltage",
+      "name": "PV1 Voltage",
+      "unit": "V",
+      "device_class": "voltage",
+      "state_class": "measurement"
+    },
+    {
+      "key": "pv1_input_current",
+      "name": "PV1 Current",
+      "unit": "A",
+      "device_class": "current",
+      "state_class": "measurement"
+    },
+    {
+      "key": "pv2_input_voltage",
+      "name": "PV2 Voltage",
+      "unit": "V",
+      "device_class": "voltage",
+      "state_class": "measurement",
+      "enabled_default": false
+    },
+    {
+      "key": "pv2_input_current",
+      "name": "PV2 Current",
+      "unit": "A",
+      "device_class": "current",
+      "state_class": "measurement",
+      "enabled_default": false
+    },
+    {
+      "key": "pv_generation_sum",
+      "name": "PV Generation Total",
+      "unit": "kWh",
+      "device_class": "energy",
+      "state_class": "total_increasing"
+    }
+  ]
+}

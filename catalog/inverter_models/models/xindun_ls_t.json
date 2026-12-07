@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "model_key": "xindun_ls_t",
+  "manufacturer": "Xindun",
+  "model": "LS-T",
+  "aliases": [
+    "Xindun LS-T",
+    "GDXTDY LS-T"
+  ],
+  "lifecycle": "experimental",
+  "variants": [
+    {
+      "variant_key": "xindun_094b",
+      "label": "EyeBond 094B Modbus RTU read-only telemetry profile",
+      "device_descriptor_keys": [
+        "xindun_094b"
+      ],
+      "known_firmware": [
+        "EyeBond Wi-Fi Plug II reporting collector protocol field 094B"
+      ]
+    }
+  ],
+  "validation": {
+    "hardware": "captured",
+    "telemetry": "partial",
+    "controls": "none"
+  },
+  "coverage": {
+    "runtime_control_surface": "read_only",
+    "smartess_control_surface": "unknown",
+    "vendor_register_map": "documented",
+    "notes": [
+      "The register map comes from EyeBond's own protocol XML for devcode 2379 (094B, vendor GDXTDY). The FC04 live segment 0x3000-0x3015 was read in full on one unit, and its night-time values match the documented field order and scaling.",
+      "Only fields the XML gives a unit for are exposed: input and output voltage, battery voltage, load current, load percent, load power, input frequency, temperature, working state, PV1/PV2 voltage and current, and total solar generation. The unlabelled current, peak arm current, three internal modulation values, MPPT battery voltage, MPPT discharge current and controller maximum charging current are not exposed.",
+      "Detection is explicit-selection-only. The map has no model, serial or protocol-version register, so working state and battery voltage are bound only as plausibility guards.",
+      "Values have not yet been compared with the inverter LCD, and PV values have only been seen at night."
+    ]
+  },
+  "known_limitations": [
+    "Read-only: the FC02 fault bits at 0x5000-0x501C and the FC06/FC16 settings in 0x4001-0x401B are documented but not used.",
+    "A read that runs past 0x3015 returns exception 02 for the whole request, so the live block is read as one 22-register request.",
+    "The XML's total solar generation is a single 16-bit kWh register; its behaviour at 65535 kWh is undocumented.",
+    "The exact LS-T rating of the tested unit is not confirmed; it runs 110 V output on a 48 V bank."
+  ],
+  "knowledge_summary": "Xindun LS-T is a low-frequency off-grid inverter with a built-in solar charge controller, sold with an EyeBond Wi-Fi Plug II and the SmartESS app. Behind the plug it speaks Modbus RTU, slave 1, through the usual EyeBond FF04 tunnel. EyeBond's published protocol XML for devcode 2379 (094B, vendor GDXTDY) documents the FC04 live block at 0x3000-0x3015, and a live read of the full block on one unit matched it. The pack exposes 14 read-only measurements and is explicit-selection-only because the map has no identity register.",
+  "source_keys": [
+    "register_map_eybond_xindun_094b_devcode_2379",
+    "contributor_live_read_xindun_094b_20261206"
+  ]
+}

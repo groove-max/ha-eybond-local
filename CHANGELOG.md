@@ -18,6 +18,14 @@ the GitHub release body should be rendered from the matching version section her
   It reports the inverter's external CT reading separately from **Grid Power**.
   Positive grid import was verified; export polarity was not (#107).
 
+- Add an explicit-selection-only, read-only map for the **Xindun LS-T**
+  (EyeBond protocol 094B, devcode 2379). One FC04 read of `0x3000`-`0x3015`
+  supplies input/output/battery voltage, load current, percent and power,
+  input frequency, temperature, working state, PV1/PV2 voltage and current,
+  and total solar generation, scaled per EyeBond's published 094B XML. No
+  controls, fault bits or derived PV power. See
+  [Xindun 094B evidence](docs/maintainer/XINDUN_094B.md).
+
 - Detect the 24 V **Anern FGI-S5000 (5KU)** and expose its Modbus telemetry
   and user settings through the external WIFI stick port. See the
   [ESP32-C3 collector wiring and setup example](https://github.com/groove-max/esp-eybond-collector/blob/main/docs/integrations/anern-fgi-s5000/README.md)

@@ -1,0 +1,30 @@
+{
+  "description": "Decoded words of one FC04 read of 0x3000 count 22 (slave 1, EyeBond FF04 tunnel) from a Xindun LS-T on 2026-12-06 at night with no mains connected. CRC-valid reply. Numeric register values only: no serial, collector PN, address or account.",
+  "request_hex": "01 04 30 00 00 16 7e c4",
+  "response_hex": "01 04 2c 00 0a 04 4d 02 0c 00 01 00 00 00 0b 00 10 00 27 00 00 00 1b 00 02 08 33 06 75 08 33 02 09 00 00 00 02 00 00 00 13 01 5b 00 00 00 3c bf a6",
+  "live_start": 12288,
+  "live": [
+    10,
+    1101,
+    524,
+    1,
+    0,
+    11,
+    16,
+    39,
+    0,
+    27,
+    2,
+    2099,
+    1653,
+    2099,
+    521,
+    0,
+    2,
+    0,
+    19,
+    347,
+    0,
+    60
+  ]
+}

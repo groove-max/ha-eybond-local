@@ -50,6 +50,7 @@ MAINTAINER_MARKDOWN = (
     REPO_ROOT / "docs" / "maintainer" / "FGI_5KU.md",
     REPO_ROOT / "docs" / "maintainer" / "RELEASING.md",
     REPO_ROOT / "docs" / "maintainer" / "VALIDATION.md",
+    REPO_ROOT / "docs" / "maintainer" / "XINDUN_094B.md",
 )
 ARCHITECTURE_MARKDOWN = (
     REPO_ROOT / "docs" / "architecture" / "CALLBACK_SOCKET_STORM.md",

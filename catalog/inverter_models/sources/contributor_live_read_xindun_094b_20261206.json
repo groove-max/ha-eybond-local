@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "source_key": "contributor_live_read_xindun_094b_20261206",
+  "kind": "maintainer_test",
+  "title": "Contributor read-only live read of a Xindun LS-T through the stock EyeBond Wi-Fi Plug II",
+  "reference": "fixture:xindun_094b_live_20261206_registers",
+  "captured_at": "2026-12-06",
+  "visibility": "public",
+  "summary": "The stock Wi-Fi Plug II was redirected by local DNS to a LAN listener that sent only FF01 time sync, FF02 collector-info reads and FC03/FC04 Modbus reads (slave 1) through the FF04 tunnel. The collector reported devcode field 094B. FC04 0x3000-0x3015 and FC03 0x4000-0x401A answered; every other probed start (0, 100, 200, 256, 512, 4096, 8192, 0x3100-0x3F00, 0x4100-0xF000) returned exception 02, and any request crossing the end of a block returned exception 02 as a whole. Night-time values with no mains connected were consistent with the vendor map: input 1.0 V, input frequency 0.0 Hz, output 110.1 V, battery 52.4 V, load 11 W at 0.1 A, temperature 27 C, working state 2 (inverter), PV1 1.6-1.9 V and 0.2 A, total solar generation 347 kWh. The inverter LCD was not compared in this session, and no daytime PV values were captured.",
+  "assertions": [
+    "runtime_compatibility",
+    "telemetry_validation",
+    "hardware_test"
+  ]
+}

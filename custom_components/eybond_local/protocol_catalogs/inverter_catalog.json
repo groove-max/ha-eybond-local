@@ -1115,6 +1115,27 @@
        "register": 128
       }
      ]
+    },
+    {
+     "key": "modbus_catalog.xindun_094b_live",
+     "kind": "modbus_read",
+     "register": 12288,
+     "count": 22,
+     "function": 4,
+     "cost": 1,
+     "optional": true,
+     "evidence_fields": [
+      {
+       "key": "identity.xindun_094b_battery_voltage",
+       "source_key": "xindun_094b_battery_voltage",
+       "register": 12290
+      },
+      {
+       "key": "identity.xindun_094b_working_state",
+       "source_key": "xindun_094b_working_state",
+       "register": 12298
+      }
+     ]
     }
    ],
    "layouts": [],
@@ -1249,6 +1270,18 @@
     "LVYUAN TY-SIC-6.5KBE-W1 behind an EyeBond BLE bridge: 37 clean FC03 read cycles decoded from a passive btsnoop capture, every request and response CRC-verified; 125 distinct registers, no write function codes present.",
     "Read-only evidence only. The capture contains no FC06/FC16 traffic, so the control surface is unverified by construction and this pack must not offer writes.",
     "Register 33290 (0x820A) is input/mains active power: mean 1842 W versus output register 91 mean 1825 W (99.1 percent, matching inverter efficiency), 151 W below mains apparent power 1940 VA at 0.95 PF, and it leads output power by one poll cycle (time-aligned correlation 0.58 with mains V times I, 0.50 with mains current). The vendor already polls it every cycle, so reading it costs no extra dongle traffic."
+   ]
+  },
+  "xindun_094b": {
+   "ranges": [
+    [
+     12288,
+     22
+    ]
+   ],
+   "notes": [
+    "Xindun (GDXTDY) protocol 094B, devcode 2379: read-only FC04 live block 0x3000-0x3015 behind the EyeBond FF04 Modbus tunnel, slave 1.",
+    "Reads must not run past 0x3015: on the tested unit a request that crosses the end of the block returns illegal-data-address (exception 02) for the whole request."
    ]
   },
   "hopewind_0237": {
@@ -1804,6 +1837,17 @@
    "tier": "partial",
    "read_only": true,
    "support_capture_policy": "lvyuan_ty_sic_6_5kbe_w1"
+  },
+  {
+   "key": "xindun_094b_read_only",
+   "protocol_key": "modbus_catalog",
+   "driver_key": "modbus_catalog",
+   "variant_key": "xindun_094b",
+   "profile_name": "",
+   "register_schema_name": "xindun_094b/base.json",
+   "tier": "partial",
+   "read_only": true,
+   "support_capture_policy": "xindun_094b"
   },
   {
    "key": "smg_6200_full",
@@ -2369,6 +2413,49 @@
      "Cross-checked against the ValueCloud device snapshot for the same hardware: mains 230.9 V, load active power 1231 W, battery 54.1 V at 98 percent map onto words 80, 91, 128 and 132."
     ],
     "confidence": "capture-confirmed-read-only"
+   }
+  },
+  {
+   "entry_key": "xindun_094b",
+   "model_name": "Xindun LS-T (protocol 094B)",
+   "aliases": [
+    "Xindun LS-T",
+    "GDXTDY 094B",
+    "Xindun 094B"
+   ],
+   "surface_key": "xindun_094b_read_only",
+   "priority": 120,
+   "family_fallback": false,
+   "provisional_identity": true,
+   "explicit_selection_only": true,
+   "provisional_reason": "The vendor 094B map has no model, serial or protocol-version register. The live block holds only measurements and the 0x4000 block holds user-settable values, so there is no stable non-settable discriminator and automatic exact-model selection is not justified.",
+   "anchors": [
+    {
+     "key": "identity.xindun_094b_working_state",
+     "one_of": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "cost": 1,
+     "required": true
+    },
+    {
+     "key": "identity.xindun_094b_battery_voltage",
+     "min": 90,
+     "max": 700,
+     "cost": 1,
+     "required": true
+    }
+   ],
+   "provenance": {
+    "sources": [
+     "Vendor protocol XML for devcode 2379 (manufacturer GDXTDY, Guangdong Xindun Power Technology, 'Inverter Control All-in-One Communication V1.1'), published by EyeBond at api.valueclouds.com downloadAgreement?devcode=2379. It defines the FC04 live segment 0x3000-0x3015, its field order, units and scaling.",
+     "Contributor live read on one unit through the stock EyeBond Wi-Fi Plug II (collector devcode 094B) on 2026-12-06: the full 22-register FC04 block answered on the FF04 tunnel, slave 1, and decoded to plausible values for a 48 V bank at night with no mains (input 1.0 V, output 110.1 V, battery 52.4 V, working state 2 = inverter, temperature 27 C, PV1 1.6-1.9 V).",
+     "Working state (0x300A) is a measurement with four documented values and battery voltage (0x3002) is a measurement; both are bound only as plausibility guards, not as model discriminators."
+    ],
+    "confidence": "vendor-map-plus-live-read"
    }
   },
   {
