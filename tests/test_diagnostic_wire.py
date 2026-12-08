@@ -37,10 +37,18 @@ class WirePeer:
         self.truncate = False
         self.mismatch_echo = False
 
+    def answer_heartbeat(self, header):
+        # Like a real collector: the server's FC1 is answered at once, and the
+        # request queue waits behind it until it is.
+        self.reader.feed_data(build_collector_request(
+            header.tid, b"E50000200000000001\x0e\x10", devcode=header.devcode,
+            collector_addr=header.devaddr, fcode=1))
+
     def write(self, wire):
         raw_read, raw_write = decode_read_request(wire), decode_write_request(wire)
         header = None if raw_read or raw_write else decode_header(wire[:8])
         if header is not None and header.fcode == 1:
+            self.answer_heartbeat(header)
             return
         payload = wire if header is None else wire[8:]
         read, write = decode_read_request(payload), decode_write_request(payload)

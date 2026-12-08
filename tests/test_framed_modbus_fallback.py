@@ -74,6 +74,10 @@ class FramedModbusFallbackTests(unittest.IsolatedAsyncioTestCase):
         )
         await _wait(lambda: connection._writer is writer and connection.connected)
         await _wait(lambda: any(decode_header(msg).fcode == 1 for msg in writer.writes))
+        # Like a real collector, answer the at-connect heartbeat: the request
+        # queue waits behind it until an FC1 has come back.
+        heartbeat = next(decode_header(msg) for msg in writer.writes if decode_header(msg).fcode == 1)
+        reader.feed_data(_eybond_frame(heartbeat.tid, fc=1, payload=b"E50000200000000001\x0e\x10"))
         self.addAsyncCleanup(connection.disconnect)
         return connection, reader, writer, run
 

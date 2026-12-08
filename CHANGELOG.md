@@ -43,6 +43,15 @@ the GitHub release body should be rendered from the matching version section her
 
 ### Fixed
 
+- Send the FC1 heartbeat through the collector's request queue and wait for an
+  FC1 back before the next request (#39). The heartbeat could be written while a
+  forward request was in flight or right before one, and EyeBond/SmartESS
+  loggers on firmware 8.50.x then answered that request as bare Modbus RTU
+  without the EyeBond envelope. The session closed and, at every reconnect,
+  the first request of the retry repeated it, so all inverter entities went
+  unavailable for one poll. An unanswered heartbeat holds the queue for at
+  most two seconds.
+
 - Restore the previous collector connection after active Shadow Learning even
   when a cloud command times out or its reply is lost. Stop dispatch and briefly
   filter late writes; do not retry or mark an uncertain command as confirmed.

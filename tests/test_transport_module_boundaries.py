@@ -100,6 +100,20 @@ class TransportModuleBoundaryTests(unittest.TestCase):
                 self.assertTrue(any(isinstance(n, ast.FunctionDef) and n.name == name
                                     for n in ast.walk(owner)))
                 definitions.remove(extension)
+        # The FC1 heartbeat waits in the request queue for an FC1 back, so it
+        # is never written next to a forward request. Two methods on the
+        # framed connection; keep the original baseline below intact.
+        for kind, name in (
+            ("AsyncFunctionDef", "_async_send_heartbeat"),
+            ("FunctionDef", "_answer_heartbeat"),
+        ):
+            extension = (kind, name)
+            self.assertEqual(definitions.count(extension), 1)
+            self.assertTrue(any(
+                type(node).__name__ == kind and node.name == name
+                for node in connection_class.body
+            ))
+            definitions.remove(extension)
         self.assertEqual(sum(
             isinstance(node, ast.AsyncFunctionDef) and node.name == "read_framed_prefix"
             for node in reader_class.body

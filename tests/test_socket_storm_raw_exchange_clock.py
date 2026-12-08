@@ -198,6 +198,21 @@ class _ClockedCase(unittest.IsolatedAsyncioTestCase):
         await _wait(lambda: connection._writer is writer and connection.connected)
         return reader, writer, task
 
+    @staticmethod
+    async def _answer_first_heartbeat(connection, reader, writer) -> None:
+        """The outbound FC1 goes first; like a real collector, answer it.
+
+        The request queue waits behind that FC1 until an FC1 has come back.
+        """
+        await _wait(lambda: bool(writer.writes) and not connection._write_lock.locked())
+        heartbeat = decode_header(writer.writes[0][:HEADER_SIZE])
+        assert heartbeat.fcode == FC_HEARTBEAT
+        reader.feed_data(build_collector_request(
+            heartbeat.tid, b"\x1a\x0c\x08\x0d\x00\x00\x00\x3c",
+            devcode=0, collector_addr=1, fcode=FC_HEARTBEAT,
+        ))
+        await _wait(lambda: not connection._request_lock.locked())
+
     def _exchanges_since(self, session_id: str, since: float) -> list[tuple[str, float]]:
         return [item for item in self.exchanges if item[0] == session_id and item[1] >= since]
 
@@ -590,7 +605,7 @@ class FramedSessionDeliveryTests(_ClockedCase):
         )
         # The outbound FC1 heartbeat goes first, so a held drain() below
         # blocks the request under test and not the heartbeat.
-        await _wait(lambda: bool(writer.writes) and not connection._write_lock.locked())
+        await self._answer_first_heartbeat(connection, reader, writer)
         self.assertEqual(decode_header(writer.writes[0][:HEADER_SIZE]).fcode, FC_HEARTBEAT)
         return connection, reader, writer
 
@@ -916,7 +931,7 @@ class FramedAtStormTests(_StormRig):
             closed=listener._mark_socket_session_closed,
             disconnect=listener._drop_connection_indexes_for_connection,
         )
-        await _wait(lambda: bool(writer.writes) and not connection._write_lock.locked())
+        await self._answer_first_heartbeat(connection, reader, writer)
         self.assertEqual(decode_header(writer.writes[0][:HEADER_SIZE]).fcode, FC_HEARTBEAT)
         reader.feed_data(f"AT+DTUPN:{_PN}\r\n".encode("ascii"))
         await _wait(lambda: listener._session_inventory[session_id].collector_pn == _PN)

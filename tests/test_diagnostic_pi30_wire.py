@@ -26,6 +26,7 @@ class Pi30Peer(WirePeer):
         raw = wire.startswith((b"Q", b"P"))
         header = None if raw else decode_header(wire[:8])
         if header is not None and header.fcode == 1:
+            self.answer_heartbeat(header)
             return
         payload = wire if raw else wire[8:]
         self.requests.append(("raw_pi30" if raw else "fc4", payload))

@@ -66,6 +66,12 @@ class EmptyForwardReaderTests(unittest.IsolatedAsyncioTestCase):
         writer = _Writer(reader)
         run = self.task(connection.run(reader, writer))
         await _wait(lambda: connection._writer is writer and connection.connected)
+        if kind == "framed":
+            # Like a real collector, answer the at-connect heartbeat: the
+            # request queue waits behind it until an FC1 has come back.
+            await _wait(lambda: any(decode_header(b).fcode == 1 for b in writer.writes))
+            heartbeat = next(decode_header(b) for b in writer.writes if decode_header(b).fcode == 1)
+            reader.feed_data(frame(heartbeat.tid, fc=1, payload=b"E50000200000000001\x0e\x10"))
         self.addAsyncCleanup(connection.disconnect)
         return connection, reader, writer, run
 

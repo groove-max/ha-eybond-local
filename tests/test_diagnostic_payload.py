@@ -157,6 +157,7 @@ class PayloadRunnerTests(unittest.IsolatedAsyncioTestCase):
                 def respond(wire):
                     header = decode_header(wire[:8])
                     if header.fcode == 1:
+                        peer.answer_heartbeat(header)
                         return
                     requests.append((header, wire[8:]))
                     response = build_collector_request(header.tid, reply, devcode=header.devcode,
