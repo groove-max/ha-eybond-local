@@ -81,7 +81,7 @@ async def test_manual_099e_entities_archive_failure_and_reload(hass, fake_runtim
         "output_voltage": 230.2, "output_frequency": 50,
         "battery_voltage": 53.4, "battery_soc": 82,
         "load_percent": 4, "temperature": 22,
-        "pv_voltage": 0, "solar_charger_temperature": 16,
+        "pv_voltage": 0, "solar_charger_temperature": 16, "controller_charging_current": 0,
     }
     ids = {key: entity_id(key) for key in expected}
     for key, value in expected.items():
@@ -91,6 +91,13 @@ async def test_manual_099e_entities_archive_failure_and_reload(hass, fake_runtim
     assert hass.states.get(ids["battery_soc"]).attributes["device_class"] == "battery"
     assert hass.states.get(ids["temperature"]).attributes["unit_of_measurement"] == "°C"
     inverter_device = registry.async_get(ids["battery_voltage"]).device_id
+    assert hass.states.get(entity_id("operating_mode")).state == "Inverter"
+    def flag_id(key):
+        return registry.async_get_entity_id("binary_sensor", DOMAIN, f"{entry.entry_id}_binary_sensor_{key}")
+    connected = flag_id("solar_controller_connected")
+    assert hass.states.get(connected).state == "on"
+    assert hass.states.get(flag_id("inverter_fault")).state == "off"
+    assert registry.async_get(flag_id("overload_fault")).disabled_by is not None
     assert not [e for e in registry.entities.values() if e.device_id == inverter_device
                 and e.domain in {"number", "select", "switch"}]
     for key in ("output_power", "pv_power", "battery_power", "pv_current",
@@ -115,6 +122,7 @@ async def test_manual_099e_entities_archive_failure_and_reload(hass, fake_runtim
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
     assert all(hass.states.get(i).state == "unavailable" for i in ids.values())
+    assert hass.states.get(connected).state == "unavailable"
     transport.fail = False
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()

@@ -28,6 +28,10 @@ class Eybond099EDriver(InverterDriver):
     def measurements(self):
         return load_register_schema(self.register_schema_name).measurement_descriptions
 
+    @property
+    def binary_sensors(self):
+        return load_register_schema(self.register_schema_name).binary_sensor_descriptions
+
     def serial_is_stable(self, inverter: DetectedInverter | None = None) -> bool:
         return False
 
@@ -35,8 +39,8 @@ class Eybond099EDriver(InverterDriver):
         return DriverSupportMarker(
             key="vphb_experimental_read_only", label="Experimental VPHB telemetry",
             read_only=True, verification="experimental_replay_only",
-            summary="Common telemetry decoded from public V-Series evidence and a Manyi capture; "
-                    "field confirmation is pending. No controls or automatic model detection.",
+            summary="Vendor XML telemetry and status flags replayed on Manyi and FiveStar captures. "
+                    "No controls, automatic model detection or inferred battery power.",
         )
 
     @staticmethod

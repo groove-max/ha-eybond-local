@@ -1,9 +1,8 @@
 """Experimental read-only VPHB/099E status payload inside EyeBond FC4.
 
-The SDK supplies the query and additive checksum; the field offsets come from
-the public FiveStar/V-Series experiment, replayed against issue #82's Manyi
-capture. See ADDING_DRIVERS.md for provenance and the remaining validation gap.
-No model, status flags, settings or charge-current extension is inferred here.
+The vendor's devcode 2462 XML describes the common 66-byte payload window.
+Offsets below include the five-byte VPHB header. Neither packet's extension
+is needed for the mapped fields. See ADDING_DRIVERS.md for provenance.
 """
 
 from __future__ import annotations
@@ -23,11 +22,54 @@ _FIELDS = (
     ("output_voltage", 21, 2, 10),
     ("output_frequency", 23, 2, 10),
     ("battery_voltage", 25, 2, 10),
-    ("battery_soc", 27, 2, 1),
+    ("battery_soc", 27, 1, 1),
     ("load_percent", 29, 1, 1),
-    ("temperature", 30, 1, 1),
     ("pv_voltage", 39, 2, 1),
-    ("solar_charger_temperature", 42, 1, 1),
+    ("controller_charging_current", 41, 1, 1),
+)
+_DIAGNOSTIC_BYTES = {
+    "inverter_version_main": 14,
+    "inverter_version_secondary": 15,
+    "machine_type_code": 16,
+    "inverter_status_code": 31,
+    "reported_battery_count": 36,
+    "controller_version_main": 37,
+    "controller_version_secondary": 38,
+    "controller_status_code": 43,
+}
+_OPERATING_MODES = {4: "Standby", 5: "Mains", 6: "Inverter"}
+# Only flags with an unambiguous meaning. Some error labels in the source
+# disagree between languages; never reinterpret their bits as another alarm.
+_FLAGS = (
+    ("battery_full", 5, 0),
+    ("inverter_charging", 5, 1),
+    ("solar_controller_charging", 5, 2),
+    ("solar_controller_connected", 5, 3),
+    ("controller_fault", 7, 0),
+    ("controller_warning", 7, 1),
+    ("inverter_fault", 7, 2),
+    ("inverter_warning", 7, 3),
+    ("storage_operation_warning", 8, 0),
+    ("storage_data_warning", 8, 1),
+    ("low_battery_voltage_warning", 8, 2),
+    ("overload_warning", 8, 4),
+    ("load_timeout_warning", 8, 5),
+    ("high_temperature_warning", 8, 6),
+    ("abnormal_load_warning", 8, 7),
+    ("output_warning", 9, 0),
+    ("scheduled_shutdown_notice", 9, 1),
+    ("inverter_function_warning", 9, 2),
+    ("low_battery_voltage_fault", 11, 0),
+    ("high_battery_voltage_fault", 11, 1),
+    ("overload_fault", 11, 2),
+    ("abnormal_load_fault", 11, 3),
+    ("load_timeout_fault", 11, 4),
+    ("temperature_sensor_fault", 11, 5),
+    ("over_temperature_fault", 11, 6),
+    ("inverter_operation_fault", 11, 7),
+    ("output_fault", 12, 0),
+    ("current_sensing_fault", 13, 6),
+    ("chip_startup_fault", 13, 7),
 )
 
 
@@ -55,6 +97,12 @@ class VphbStatus:
     def values(self) -> dict[str, object]:
         return {
             "protocol_id": PROTOCOL_ID,
+            "operating_mode": _OPERATING_MODES.get(self.raw[35]),
+            # The vendor's uchar_ff type uses 0xff for "not available".
+            "temperature": None if self.raw[30] == 0xff else self.raw[30],
+            "solar_charger_temperature": None if self.raw[42] == 0xff else self.raw[42],
+            **{key: self.raw[offset] for key, offset in _DIAGNOSTIC_BYTES.items()},
+            **{key: bool(self.raw[offset] & (1 << bit)) for key, offset, bit in _FLAGS},
             **{
                 key: int.from_bytes(self.raw[offset:offset + width], "little") / divisor
                 for key, offset, width, divisor in _FIELDS

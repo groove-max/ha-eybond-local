@@ -9,6 +9,11 @@ the GitHub release body should be rendered from the matching version section her
 
 ### Added
 
+- Expand the manual, read-only EyeBond 099E/VPHB profile using the vendor
+  map (#82): operating mode, solar controller charging current, status flags
+  and diagnostic faults, from the same single status request. Read SOC from
+  one byte and treat unavailable temperatures as missing instead of 255 °C.
+
 - Add a read-only **Grid Power (CT)** sensor for the Anenji ANJ-6200-48PL.
   It reports the inverter's external CT reading separately from **Grid Power**.
   Positive grid import was verified; export polarity was not (#107).

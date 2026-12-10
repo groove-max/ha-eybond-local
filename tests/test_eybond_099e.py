@@ -42,27 +42,63 @@ class Replay:
 
 
 class PayloadTests(unittest.TestCase):
+    def check_sample(self, raw, expected, active_flags):
+        values = VphbStatus(raw).values()
+        flags = {key for key, value in values.items() if type(value) is bool}
+        self.assertEqual(len(flags), 29)
+        self.assertEqual({key for key in flags if values[key]}, active_flags)
+        self.assertEqual({k: v for k, v in values.items() if k not in flags}, expected)
+
     def test_public_sample(self):
         self.assertEqual(len(REFERENCE), 78)
-        self.assertEqual(VphbStatus(REFERENCE).values(), {
+        self.check_sample(REFERENCE, {
             "protocol_id": PROTOCOL_ID,
             "grid_voltage": 235.4, "grid_frequency": 49.9,
             "output_voltage": 230.3, "output_frequency": 50.0,
             "battery_voltage": 26.3, "battery_soc": 100,
             "load_percent": 18, "temperature": 36,
             "pv_voltage": 75, "solar_charger_temperature": 31,
-        })
+            "operating_mode": "Inverter", "controller_charging_current": 3,
+            "inverter_version_main": 1, "inverter_version_secondary": 4, "machine_type_code": 30,
+            "inverter_status_code": 20, "reported_battery_count": 2, "controller_version_main": 1,
+            "controller_version_secondary": 1, "controller_status_code": 20,
+        }, {"solar_controller_connected", "solar_controller_charging"})
 
     def test_owner_sample_is_offline_arithmetic_not_hardware_qualification(self):
         self.assertEqual(len(OWNER), 84)
-        self.assertEqual(VphbStatus(OWNER).values(), {
+        self.check_sample(OWNER, {
             "protocol_id": PROTOCOL_ID,
             "grid_voltage": 0, "grid_frequency": 0,
             "output_voltage": 230.2, "output_frequency": 50,
             "battery_voltage": 53.4, "battery_soc": 82,
             "load_percent": 4, "temperature": 22,
             "pv_voltage": 0, "solar_charger_temperature": 16,
-        })
+            "operating_mode": "Inverter", "controller_charging_current": 0,
+            "inverter_version_main": 1, "inverter_version_secondary": 10, "machine_type_code": 100,
+            "inverter_status_code": 20, "reported_battery_count": 4, "controller_version_main": 1,
+            "controller_version_secondary": 1, "controller_status_code": 20,
+        }, {"solar_controller_connected"})
+
+    def test_independent_fields_sentinels_and_ambiguous_bits(self):
+        for original in (REFERENCE, OWNER):
+            raw = bytearray(original)
+            raw[5:14] = bytes(9)
+            raw[8], raw[11], raw[13] = 0x28, 0x04, 0x40
+            raw[27:31] = bytes((60, 50, 12, 255))
+            raw[35], raw[41], raw[42] = 0xff, 7, 0xff
+            raw[-1] = sum(raw[5:-1]) & 0xff
+            values = VphbStatus(bytes(raw)).values()
+            self.assertEqual((values["battery_soc"], values["load_percent"]), (60, 12))
+            self.assertEqual(values["controller_charging_current"], 7)
+            self.assertIsNone(values["temperature"])
+            self.assertIsNone(values["solar_charger_temperature"])
+            self.assertIsNone(values["operating_mode"])
+            self.assertEqual({k for k, v in values.items() if v is True},
+                             {"load_timeout_warning", "overload_fault", "current_sensing_fault"})
+            for code, mode in ((4, "Standby"), (5, "Mains")):
+                raw[35] = code
+                raw[-1] = sum(raw[5:-1]) & 0xff
+                self.assertEqual(VphbStatus(bytes(raw)).values()["operating_mode"], mode)
 
     def test_complete_raw_evidence_includes_both_extension_variants(self):
         for raw, extra_size in ((REFERENCE, 6), (OWNER, 12)):
@@ -93,7 +129,7 @@ class PayloadTests(unittest.TestCase):
             self.assertEqual(values["battery_voltage"], int.from_bytes(raw[25:27], "little") / 10)
             self.assertNotIn("pv_current", values)
             self.assertNotIn("solar_charge_current", values)
-            self.assertNotIn("operating_mode", values)
+            self.assertNotIn("battery_current", values)
             self.assertNotIn("serial_number", values)
             canonical = apply_canonical_measurements("eybond_099e", values)
             for key in ("pv_power", "output_power", "battery_power", "grid_power"):
@@ -107,11 +143,12 @@ class PayloadTests(unittest.TestCase):
         self.assertNotIn(driver.key, {d.key for d in iter_drivers("auto")})
         self.assertFalse(serial_is_stable(driver.key))
         self.assertEqual(driver.write_capabilities, ())
-        self.assertEqual(driver.binary_sensors, ())
         self.assertFalse(driver.cloud_learning_supported)
         self.assertEqual(driver.support_marker().verification, "experimental_replay_only")
         keys = {d.key for d in driver.measurements}
-        self.assertEqual(keys, set(VphbStatus(OWNER).values()))
+        binary_keys = {d.key for d in driver.binary_sensors}
+        self.assertTrue(keys.isdisjoint(binary_keys))
+        self.assertEqual(keys | binary_keys, set(VphbStatus(OWNER).values()))
         runtime_keys = {d.key for d in measurements_for_runtime(driver_key=driver.key)}
         self.assertTrue(keys <= runtime_keys)
 

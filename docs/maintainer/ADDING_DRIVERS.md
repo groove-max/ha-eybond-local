@@ -49,7 +49,11 @@ declarative `eybond_099e/base.json` schema, without protocol-specific branches.
 
 SmartClient 3.48.11.0's `DevUrtu099E_06` supplies the exact status request
 `434d534706494e562d48420d`, the sum8 checksum and a 66-byte parse window starting
-at byte 5. Its external XML field map was not recovered. The independent
+at byte 5. EyeBond's public [2462 field map](https://api.valueclouds.com/ppe/api/auth/web/downloadAgreement?devcode=2462)
+identifies the GDTFDZ 099E URTU parser. Decoded XML SHA-256:
+`73072056224903584fd80ca2ee7b2bac942015c2441dd3ea9f7b9ee528c9188c`.
+Fields advance by the struct width in **bits**, not the numeric XML offset;
+bit fields use the specified bit index within the current byte. The independent
 [FiveStar/V-Series experiment](https://mybroadband.co.za/forum/threads/fivestar-sunmagic-rs232-protocol-decoding.1242521/post-31374789)
 supplies the common telemetry offsets. Replaying those offsets against the
 [Manyi capture](https://github.com/groove-max/ha-eybond-local/issues/82#issuecomment-6686294107)
@@ -57,20 +61,28 @@ produces plausible readings, not yet owner-confirmed field semantics.
 
 | Wire offset (zero-based) | Encoding | Measurement |
 | --- | --- | --- |
+| 5, 7 | Bit flags | Charging, controller connection, controller/inverter fault and warning summaries |
+| 8–9, 11–13 | Bit flags | Individual documented warnings and faults (opt-in diagnostics) |
+| 14–16 | U8 | Inverter firmware bytes and machine type code (not a retail model) |
 | 17, 19 | U16 little-endian / 10 | Grid voltage, frequency |
 | 21, 23 | U16 little-endian / 10 | Output voltage, frequency |
 | 25 | U16 little-endian / 10 | Battery voltage |
-| 27 | U16 little-endian | Battery state of charge |
-| 29, 30 | U8 | Load percentage, inverter temperature |
+| 27 | U8 | Battery state of charge; byte 28 is a separate vendor-specific percentage, not SOC or amperes |
+| 29, 30 | U8 | Load percentage, inverter temperature (0xFF = no temperature) |
+| 31–34 | U8, U8, U16 | Raw inverter status; the two time fields have no documented units and are not exposed |
+| 35–38 | U8 | Operating mode (4 standby, 5 mains, 6 inverter), reported battery count, controller firmware bytes |
 | 39 | U16 little-endian | PV voltage |
-| 42 | U8 | Solar charger temperature |
+| 41–43 | U8 | Controller charging current (A, not PV input or net battery current), temperature (0xFF = unavailable), raw controller status |
 
 Accept only the observed 78/84-byte envelopes, prefix `VPHB`, byte 4 equal to
 the remaining byte count, and checksum over bytes 5 through the penultimate
 byte. Reject truncation, extra bytes and unknown lengths; do not clip the Manyi
 packet to the SDK window. Retain the full reply and its 6/12-byte extension in
-support evidence, including rejected replies. Unknown flags/settings remain
-undecoded. Never infer a serial or retail identity from live values.
+support evidence, including rejected replies. Do not name warning bit 8:3
+(English and Chinese disagree), the duplicated/unnamed 12:1 bit, reserved
+bits, or unknown operating modes. Replaying a fault-free frame is not evidence
+that a particular physical fault has been triggered. Never infer a serial or
+retail identity from live values.
 
 Polling sends one query on the owner-confirmed FC4 route `(1, 255)`; cloud ID
 2462 does not replace that route. No Q1 fallback, automatic probing, UART
