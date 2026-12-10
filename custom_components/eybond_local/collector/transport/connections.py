@@ -548,13 +548,14 @@ class _CollectorConnection:
         async with self._request_lock:
             owner.check(self)
             answer: asyncio.Future[None] = loop.create_future()
-            prefixed_reader = self._prefixed_reader
-            self._heartbeat_answer = (
-                answer,
-                prefixed_reader.buffered_end_position if prefixed_reader is not None else 0,
-            )
+            def arm_answer() -> None:
+                # A peer heartbeat received while waiting for the write lock
+                # precedes this request. Arm at the actual writer.write boundary.
+                reader = self._prefixed_reader
+                self._heartbeat_answer = (answer, reader.buffered_end_position if reader is not None else 0)
+
             try:
-                await self._async_write(frame, owner=owner)
+                await self._async_write(frame, owner=owner, before_write=arm_answer)
                 logger.debug("TX FC=1 remote=%s tid=%d interval=%d", self._collector.remote_ip, tid, interval)
                 await asyncio.wait_for(answer, timeout=_HEARTBEAT_REPLY_TIMEOUT)
             except asyncio.TimeoutError:

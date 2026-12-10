@@ -300,6 +300,26 @@ class HeartbeatRequestSerializationTests(unittest.IsolatedAsyncioTestCase):
         reply = self._answer_forward(reader, writer.writes[1])
         self.assertEqual(await asyncio.wait_for(request, 1.0), reply)
 
+    async def test_fc1_before_blocked_writer_is_not_its_answer(self):
+        c = _CollectorConnection(heartbeat_interval=60, write_timeout=0.5)
+        reader = asyncio.StreamReader()
+        writer = _Writer(reader)
+        async with c._write_lock:
+            self._task(c.run(reader, writer, session_id="s1"))
+            self.addAsyncCleanup(c.disconnect)
+            await _wait(lambda: c.connected and c._request_lock.locked())
+            reader.feed_data(_framed(123, FC_HEARTBEAT, _HEARTBEAT_PAYLOAD))
+            await _wait(lambda: c._last_heartbeat_monotonic is not None)
+            forward = self._send_forward(c, _STATUS_100_10)
+            self.assertEqual(writer.writes, [])
+        await _wait(lambda: len(writer.writes) >= 1)
+        await asyncio.sleep(0.02)
+        self.assertEqual(self._fcodes(writer), [FC_HEARTBEAT])
+        self._answer_heartbeat(reader, writer, 0)
+        await _wait(lambda: len(writer.writes) == 2)
+        expected = self._answer_forward(reader, writer.writes[1])
+        self.assertEqual(await forward, expected)
+
     async def test_collector_queries_queue_behind_the_heartbeat_in_order(self):
         c, reader, writer, _ = await self._open()
         query = self._task(
