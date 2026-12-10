@@ -1,4 +1,4 @@
-"""Exact-model output modes must not inherit another SMG model's enum."""
+"""ANJ-6200-48PL settings and measurements stay scoped to its exact surface."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ OLD = "modbus_smg/models/smg_6200.json"
 def registers():
     fixture = json.loads((ROOT / "tests/fixtures/smg_protocol_11_7904.json").read_text())
     result = {r["start"] + i: word for r in fixture["ranges"] for i, word in enumerate(r["values"])}
-    result.update({171: 0x2300, 184: 2, 301: 2, 643: 6200})
+    result.update({171: 0x2300, 184: 2, 235: 0, 236: 0, 301: 2, 643: 6200})
     return result
 
 
@@ -115,7 +115,10 @@ class Anj6200PriorityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(spec.register, 301)
         for choice in cap.choices:
             self.assertEqual(_decode_block(301, [choice.value], (spec,))[cap.key], choice.label)
-        self.assertEqual(schema.blocks, previous_schema.blocks)
+        self.assertEqual(
+            [b for b in schema.blocks if b.key != "live"],
+            [b for b in previous_schema.blocks if b.key != "live"],
+        )
         self.assertEqual(
             [c for c in profile.capabilities if c.key != cap.key],
             [c for c in previous.capabilities if c.key != cap.key],
@@ -127,6 +130,34 @@ class Anj6200PriorityTests(unittest.IsolatedAsyncioTestCase):
                 variant_key="anenji_anj_6200_48pl", profile_source_scope="builtin",
                 schema_source_scope="builtin", profile_name=NAME,
             ), expected)
+
+    async def test_external_ct_is_separate_from_inverter_grid_power(self):
+        transport = RecordingTransport(registers() | {204: 0, 235: 901})
+        inverter = await self.driver.async_probe(transport, self.target)
+        for word, watts in ((1510, 1510), (3372, 3372), (0, 0), (0xfffe, -2)):
+            # Negative case tests signed decoding, not physical export polarity.
+            with self.subTest(word=word):
+                transport._registers[236] = word
+                transport.requests.clear()
+                values = (await self.driver.async_read_values(transport, inverter)).values
+                self.assertEqual(values["grid_ct_power"], watts)
+                self.assertEqual(values["grid_power"], 0)
+                self.assertEqual(
+                    [r[1:6].hex() for r in transport.requests if r[2:4] == b"\x00\xc9"],
+                    ["0300c90024"],  # one FC03 read: 201..236
+                )
+                self.assertTrue(all(r[1] == 3 for r in transport.requests))
+
+    def test_ct_does_not_extend_or_relabel_other_smg_live_blocks(self):
+        for name, count in (
+            (NAME, 36), (OLD, 34), ("modbus_smg/base.json", 34),
+            ("modbus_smg/models/anenji_op2_6200.json", 44),
+        ):
+            with self.subTest(name=name):
+                schema = load_register_schema(name)
+                self.assertEqual((schema.block("live").start, schema.block("live").count), (201, count))
+                self.assertEqual(any(s.key == "grid_ct_power" for s in schema.spec_set("live")), name == NAME)
+                self.assertEqual(any(d.key == "grid_ct_power" for d in schema.measurement_descriptions), name == NAME)
 
     async def test_smg6200_and_unknown_protocol2_keep_their_own_profiles(self):
         for protocol, model, expected in ((1, 0x1E00, OLD), (2, 0x9999, "modbus_smg/protocols/communication_protocol_2.json")):

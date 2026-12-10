@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "source_key": "github_issue_107",
+  "kind": "github_issue",
+  "title": "ANJ-6200-48PL external CT grid import measurement",
+  "reference": "https://github.com/groove-max/ha-eybond-local/issues/107",
+  "captured_at": "2026-12-04",
+  "visibility": "public",
+  "summary_publishable": true,
+  "summary": "With a CT on the mains and a load outside the inverter switched on, register 236 rose from 1510 to 3372 W while inverter output power changed by only 5 W. A local schema exposed the reading in HA. Only grid import was observed; this does not validate export polarity or other SMG variants.",
+  "assertions": ["telemetry_validation"]
+}

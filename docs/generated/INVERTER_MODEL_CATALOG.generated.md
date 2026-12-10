@@ -182,7 +182,8 @@ Runtime descriptors with no specific commercial model record. These are generic 
 - Validation: hardware captured, telemetry confirmed, controls partial
 - Coverage: runtime available, cloud unknown, vendor map documented
   - Coverage notes:
-    - Uses a model-specific output-priority enum at register 301. The owner confirmed SUB/SBU/SUF/ZEC selection in HA and on the inverter display; this selector is verified and available in Auto. Grid-export and external CT operation are not validated. Other existing controls are unchanged.
+    - Uses a model-specific output-priority enum at register 301. The owner confirmed SUB/SBU/SUF/ZEC selection in HA and on the inverter display; this selector is verified and available in Auto. Other existing controls are unchanged.
+    - Grid Power (CT) reads register 236 separately from inverter Grid Power (204). Field evidence confirms positive watts on grid import with an external CT; export direction has not been verified.
 - Summary: Exact layout 2/model 0x2300 with a dedicated SUB/SBU/SUF/ZEC output-priority table; remaining historical telemetry and controls are preserved.
 - Variants:
   - `layout2_model8960` — Known SMG layout 2 variant
@@ -191,11 +192,11 @@ Runtime descriptors with no specific commercial model record. These are generic 
     - `anenji_anj_6200_48pl` → surface `anenji_anj_6200_48pl_full` (driver modbus_smg, variant anenji_anj_6200_48pl)
       - Protocol: modbus_smg | Detection: fingerprint (layout 2, model 8960, rated 6200)
       - Tier: full | Read-only: no | Profile: modbus_smg/models/anenji_anj_6200_48pl.json | Schema: modbus_smg/models/anenji_anj_6200_48pl.json
-      - Capabilities: 38 (tested 30, untested 8); support tiers: blocked 2, conditional 27, standard 9 | Telemetry: 107 measurements, 18 binary sensors
+      - Capabilities: 38 (tested 30, untested 8); support tiers: blocked 2, conditional 27, standard 9 | Telemetry: 108 measurements, 18 binary sensors
 - Known limitations:
   - SUF permits grid export. ZEC requires external CT configuration. Correct mode names do not remove inverter-side write restrictions.
   - The remaining historical SMG 6200 controls are not all independently hardware-confirmed on this unit.
-- Evidence: 5 source(s)
+- Evidence: 6 source(s)
 
 ### Anenji — GES48120M250-500P (`anenji_ges48120m250_500p`)
 

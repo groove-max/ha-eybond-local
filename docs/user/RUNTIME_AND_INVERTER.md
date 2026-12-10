@@ -553,6 +553,13 @@ does not remove inverter-side restrictions: rejected writes are still reported.
 Updating does not change the selected inverter mode. Existing entries do not
 need to be removed and added again.
 
+On this model, **Grid Power (CT)** reads the power measured at the external CT
+clamp (register 236, watts). If the clamp is on the incoming mains, it can see
+loads outside the inverter. **Grid Power** is still the inverter's own reading
+(register 204); the CT neither replaces it nor changes any energy calculation.
+Positive values were observed when importing from the grid. Export polarity
+has not been verified. With no clamp, a zero reading does not prove zero import.
+
 The optional **Write Capabilities** and **Blocked Write Capabilities** diagnostic
 sensors show how many settings are listed. Open the entity's attributes to see
 the complete list under `capabilities`. This is a diagnostic inventory, not a

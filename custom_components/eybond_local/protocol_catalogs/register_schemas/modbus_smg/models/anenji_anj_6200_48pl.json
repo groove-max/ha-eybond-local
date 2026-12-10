@@ -4,6 +4,9 @@
   "title": "Anenji ANJ-6200-48PL Registers",
   "driver_key": "modbus_smg",
   "protocol_family": "modbus_smg",
+  "blocks": [
+    {"key": "live", "start": 201, "count": 36}
+  ],
   "enum_tables": {
     "anj_6200_48pl_output_source": {
       "1": "Solar-Utility-Battery (SUB)",
@@ -13,6 +16,9 @@
     }
   },
   "spec_sets": {
+    "live": [
+      {"key": "grid_ct_power", "register": 236, "signed": true}
+    ],
     "config": [
       {
         "key": "output_source_priority",
@@ -20,5 +26,15 @@
         "enum_table": "anj_6200_48pl_output_source"
       }
     ]
-  }
+  },
+  "measurement_descriptions": [
+    {
+      "key": "grid_ct_power",
+      "name": "Grid Power (CT)",
+      "unit": "W",
+      "device_class": "power",
+      "state_class": "measurement",
+      "icon": "mdi:transmission-tower"
+    }
+  ]
 }

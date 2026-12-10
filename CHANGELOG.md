@@ -9,6 +9,10 @@ the GitHub release body should be rendered from the matching version section her
 
 ### Added
 
+- Add a read-only **Grid Power (CT)** sensor for the Anenji ANJ-6200-48PL.
+  It reports the inverter's external CT reading separately from **Grid Power**.
+  Positive grid import was verified; export polarity was not (#107).
+
 - Detect the 24 V **Anern FGI-S5000 (5KU)** and expose its Modbus telemetry
   and user settings through the external WIFI stick port. See the
   [ESP32-C3 collector wiring and setup example](https://github.com/groove-max/esp-eybond-collector/blob/main/docs/integrations/anern-fgi-s5000/README.md)

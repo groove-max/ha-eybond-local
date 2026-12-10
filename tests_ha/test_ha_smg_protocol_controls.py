@@ -144,7 +144,8 @@ async def test_anj6200_upgrades_old_smg_selector_without_writes(hass, fake_runti
             collector=CollectorInfo(remote_ip=SYNTHETIC_COLLECTOR_IP, collector_pn=SYNTHETIC_COLLECTOR_PN),
             inverter=inverter,
             values={"runtime_detection_status": "autodetected_high_confidence",
-                    "output_source_priority": cap.choices[1].label, "battery_voltage": 51.5},
+                    "output_source_priority": cap.choices[1].label, "battery_voltage": 51.5,
+                    "grid_ct_power": 3372, "grid_power": 0},
         )
 
     async def unexpected_write(*args, **kwargs):
@@ -204,6 +205,12 @@ async def test_anj6200_upgrades_old_smg_selector_without_writes(hass, fake_runti
         assert hass.states.get(select_id).state == cap.choices[1].label
     else:
         assert select_id is None
+    ct_id = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_grid_ct_power")
+    ct = hass.states.get(ct_id)
+    assert float(ct.state) == 3372
+    assert ct.attributes["unit_of_measurement"] == "W"
+    assert ct.attributes["device_class"] == "power"
+    assert ct.attributes["state_class"] == "measurement"
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert registry.async_get_entity_id("select", DOMAIN, unique_id) == select_id
