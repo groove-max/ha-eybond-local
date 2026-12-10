@@ -175,6 +175,19 @@ class CompiledDetectionCatalog:
     exact_evidence_index: dict[tuple[str, str, object], tuple[str, ...]]
     decision_trees: dict[str, DetectionDecisionTree]
 
+    def probe_action_allowed(self, action: CompiledProbeAction) -> bool:
+        """Do not send optional reads used solely by unselected manual maps."""
+        if not action.optional or not action.evidence_fields:
+            return True
+        selected = explicitly_selected_catalog_entry()
+        for field in action.evidence_fields:
+            owners = [self.devices[k] for k in self.devices_by_evidence_key.get(field.key, ())
+                      if self.devices[k].protocol_key == action.protocol_key]
+            # A field not used as a model anchor may still be protocol evidence.
+            if not owners or any(not d.explicit_selection_only or d.key == selected for d in owners):
+                return True
+        return False
+
     def resolve_family(
         self,
         *,

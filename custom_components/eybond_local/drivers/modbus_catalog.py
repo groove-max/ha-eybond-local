@@ -123,6 +123,8 @@ class ModbusCatalogDriver(ModbusWriteErrorMixin, InverterDriver):
 
         async def _execute(action) -> str:
             nonlocal incomplete
+            if not catalog.probe_action_allowed(action):
+                return "unsupported"
             if action.register is None or action.count is None:
                 return "failed"
             try:

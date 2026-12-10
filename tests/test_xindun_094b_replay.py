@@ -15,6 +15,7 @@ import json
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -108,12 +109,27 @@ class XindunIdentityTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(detection["provisional_identity"], True)
 
     async def test_auto_detection_never_binds_the_map(self) -> None:
-        with self.assertRaises(DriverSweepNoMatch) as refused:
-            await async_detect_inverter(
-                _transport(_input_registers()),
-                driver_hint="auto",
-            )
-        self.assertFalse(refused.exception.silent)
+        # A refused binding is insufficient: never put the manual-only page
+        # on an unknown inverter's wire in the first place.
+        for selection in ("", "lvyuan_ty_sic_6_5kbe_w1", XINDUN_ENTRY):
+            transport = _transport(_input_registers())
+            with self.subTest(selection=selection), explicit_catalog_entry(selection), patch.object(
+                transport, "async_send_forward", wraps=transport.async_send_forward,
+            ) as send:
+                if selection == XINDUN_ENTRY:
+                    await ModbusCatalogDriver().async_probe(transport, _target())
+                else:
+                    with self.assertRaises(DriverSweepNoMatch) as refused:
+                        await async_detect_inverter(transport, driver_hint="auto")
+                    # The fixture supplies data only for the excluded page.
+                    self.assertTrue(refused.exception.silent)
+                requests = [call.args[0] if call.args else call.kwargs["payload"]
+                            for call in send.await_args_list]
+                self.assertTrue(requests)
+                page_reads = [r for r in requests if len(r) == 8 and r[1] == 4
+                              and LIVE_START <= int.from_bytes(r[2:4], "big") < LIVE_START + LIVE_COUNT]
+                self.assertEqual(page_reads, [bytes.fromhex(LIVE["request_hex"])]
+                                 if selection == XINDUN_ENTRY else [])
 
     async def test_explicit_selection_of_another_entry_does_not_unlock_it(self) -> None:
         with explicit_catalog_entry("lvyuan_ty_sic_6_5kbe_w1"):
