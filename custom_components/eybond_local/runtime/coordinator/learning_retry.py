@@ -140,7 +140,7 @@ async def async_start_protected_retry(c, *, confirm_cloud_outage, cloud_source, 
                         restore_required=False, started_at=now, updated_at=now,
                         expires_at=build_shadow_learning_lease_deadline(
                             lease_seconds=c.proxy_capture_configured_duration_minutes * 60),
-                        restore_attempt_count=0, last_restore_attempt_at="", last_restore_error="",
+                        restore_attempt_count=0, last_restore_attempt_at="", last_restore_error="", start_failure="",
                         status="preflight", cloud_source=cloud_source)
         store = CloudLearningProtectionStore(config_dir)
         c._protected_learning_run = None

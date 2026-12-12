@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 from pathlib import Path
 import sys
@@ -27,6 +28,64 @@ from custom_components.eybond_local.support.shadow_learning.review_model import 
 
 
 class ShadowLearningSupportPackageTests(unittest.TestCase):
+    def test_failed_preparation_does_not_export_a_previous_attempt_as_current(self):
+        from custom_components.eybond_local.support.shadow_learning import session
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            old = self._write_shadow_trace(root)
+            current = old.with_name("entry_shadow_20261211T164200000000Z.jsonl")
+            state = session.build_shadow_learning_session_state(
+                entry_id="entry-shadow", collector_pn="E5000020000000",
+                route_owner_id="shadow_learning:entry-shadow_20261211T164200000000Z",
+                trace_path=str(current), original_endpoint="cloud.invalid,18899,TCP",
+                upstream_endpoint="cloud.invalid,18899,TCP", proxy_endpoint="192.0.2.1,8899,TCP",
+                restore_required=True, status="starting",
+                started_at="2026-12-11T16:42:00Z", updated_at="2026-12-11T16:42:00Z",
+            )
+
+            def export(**extra):
+                values = session.inspect_shadow_learning_recovery(
+                    root, entry_id=state.entry_id, collector_pn=state.collector_pn,
+                )
+                bundle = build_support_bundle_payload(
+                    entry_id=state.entry_id, entry_title="Example", connected=True,
+                    collector={"collector_pn": state.collector_pn}, inverter=None,
+                    values={**values, **extra}, data={}, options={},
+                    profile_name="", register_schema_name="",
+                )
+                result = export_support_package(
+                    config_dir=root, entry_id=state.entry_id, entry_title="Example",
+                    support_bundle=bundle, raw_capture=None, fixture=None, anonymized_fixture=None,
+                )
+                with zipfile.ZipFile(result.path) as archive:
+                    return {name: archive.read(name) for name in archive.namelist()}
+
+            member = "evidence/shadow_learning/trace.jsonl"
+            self.assertNotIn(member, export(shadow_learning_trace_path=str(current)))
+            self.assertNotIn(member, export(
+                shadow_learning_recovery_last_finalization_outcome="start_rollback_verified",
+            ))
+            session.save_shadow_learning_session_state(config_dir=root, state=state)
+            self.assertNotIn(member, export(shadow_learning_trace_path=str(current)))
+            session.clear_shadow_learning_session_state(
+                root, expected_state=state, outcome="start_rollback_verified",
+                start_failure="local_handoff:inbound_reconnect_timeout",
+            )
+            # Recreate #46: no live tooling cache after rollback/restart; earlier
+            # commands belong to this same entry and PN, but NOT this attempt.
+            archive = export()
+            self.assertFalse(any(name.startswith("evidence/shadow_learning/") for name in archive))
+            self.assertIn(b"local_handoff:inbound_reconnect_timeout", archive["support_bundle.json"])
+            self.assertNotIn(member, export(shadow_learning_trace_path=str(old)))
+            current.write_text(old.read_text().replace("20260605T100000000000Z", "20261211T164200000000Z"))
+            old.touch()
+            self.assertIn(member, export())
+            # Active owner outranks the previous finalization after a new attempt.
+            newer = replace(state, route_owner_id="shadow_learning:next-attempt")
+            session.save_shadow_learning_session_state(config_dir=root, state=newer)
+            self.assertNotIn(member, export(shadow_learning_trace_path=str(current)))
+
     def test_exports_shadow_learning_artifacts_when_available(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             config_dir = Path(temp_dir)

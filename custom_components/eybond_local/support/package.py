@@ -23,6 +23,7 @@ from .redaction import sanitize_support_payload
 from .diagnostic_evidence import load_diagnostic_evidence, scope_from_bundle
 from .shadow_learning.review_model import build_control_discovery_evidence
 from .shadow_learning.reviewed_recovery import ReviewedLearningRecoveryStore
+from .shadow_learning.session_journal import session_fingerprint
 
 
 _CLOUD_EVIDENCE_ARCHIVE_MEMBER = "evidence/cloud_evidence.json"
@@ -509,6 +510,22 @@ def _resolve_shadow_trace_path(
     runtime_values: dict[str, Any],
 ) -> Path | None:
     trace_root = Path(config_dir) / LOCAL_METADATA_DIR / _SHADOW_TRACE_DIR
+    # A newer attempt can fail before the proxy writes its first byte. Neither
+    # mtime nor an old path in the tooling cache then identifies this attempt.
+    if runtime_values.get("shadow_learning_recovery_disk_status") == "current_entry":
+        fingerprint = _scalar_string(runtime_values, "shadow_learning_recovery_session_fingerprint")
+    else:
+        fingerprint = _scalar_string(
+            runtime_values, "shadow_learning_recovery_last_finalization_session_fingerprint",
+        )
+        if not fingerprint and runtime_values.get("shadow_learning_recovery_last_finalization_outcome") in {
+            "start_not_mutated", "start_rollback_verified",
+        }:
+            # Older failure receipts cannot identify a trace. The separate
+            # recovery history remains available, labelled by run.
+            return None
+    if not fingerprint:
+        fingerprint = session_fingerprint(runtime_values.get("shadow_learning_session_id"))
     explicit_path = _safe_absolute_path(
         runtime_values.get("shadow_learning_trace_path"),
         must_exist=True,
@@ -517,9 +534,12 @@ def _resolve_shadow_trace_path(
     if explicit_path is not None and _shadow_trace_matches_support_bundle(
         explicit_path,
         support_bundle,
+        fingerprint=fingerprint,
     ):
         return explicit_path
 
+    if not fingerprint and runtime_values.get("shadow_learning_trace_path"):
+        return None
     if not trace_root.exists() or not trace_root.is_dir():
         return None
 
@@ -552,7 +572,7 @@ def _resolve_shadow_trace_path(
         reverse=True,
     )
     for candidate in candidates:
-        if _shadow_trace_matches_support_bundle(candidate, support_bundle):
+        if _shadow_trace_matches_support_bundle(candidate, support_bundle, fingerprint=fingerprint):
             return candidate
     return None
 
@@ -560,11 +580,18 @@ def _resolve_shadow_trace_path(
 def _shadow_trace_matches_support_bundle(
     trace_path: Path,
     support_bundle: dict[str, Any],
+    *,
+    fingerprint: str = "",
 ) -> bool:
     """Return whether one shadow-learning trace belongs to this support bundle."""
 
-    manifest = _load_shadow_session_manifest_from_trace(trace_path)
+    manifest = next(
+        (row for row in _iter_jsonl_dicts(trace_path) if row.get("kind") == "shadow_session_manifest"),
+        None,
+    )
     if not manifest:
+        return False
+    if fingerprint and session_fingerprint(manifest.get("session_id")) != fingerprint:
         return False
 
     entry_payload = _dict_value(support_bundle, "entry")
@@ -576,6 +603,9 @@ def _shadow_trace_matches_support_bundle(
     )
 
     manifest_entry_id = str(manifest.get("entry_id") or "").strip()
+    manifest_pn = _scalar_string(manifest, "collector_pn")
+    if expected_collector_pn and manifest_pn and expected_collector_pn != manifest_pn:
+        return False
     if expected_entry_id and manifest_entry_id:
         return manifest_entry_id == expected_entry_id
 

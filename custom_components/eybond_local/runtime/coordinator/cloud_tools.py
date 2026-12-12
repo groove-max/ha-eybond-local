@@ -87,6 +87,7 @@ from ...support.shadow_learning.session import (
     shadow_learning_session_is_expired,
     shadow_learning_session_timestamp,
 )
+from ...support.shadow_learning.session_journal import start_failure_code
 from ...timeout_policy import DEFAULT_ONBOARDING_TIMEOUT_POLICY
 from .endpoint_projection import (
     local_source_ip_for_target as _local_source_ip_for_target,
@@ -1045,6 +1046,7 @@ class CoordinatorCloudToolsMixin:
                 cloud_source=cloud_source,
             )
             endpoint_mutation_started = False
+            start_stage = "save_intent"
             try:
                 # FIRST persistence lives INSIDE the finalized region: from here
                 # the mode may OWN the endpoint, so a cancel during/after this save
@@ -1085,8 +1087,10 @@ class CoordinatorCloudToolsMixin:
                 await self._async_save_shadow_learning_session_state(starting_state)
                 from .learning_isolation import async_prepare_local_learning_route
 
+                start_stage = "local_handoff"
                 endpoint_mutation_started = True
                 self._protected_learning_run = await async_prepare_local_learning_route(self, starting_state)
+                start_stage = "start_route"
                 await self._runtime.async_start_shadow_learning_route(
                     owner_id=state.route_owner_id,
                     entry_id=state.entry_id,
@@ -1102,16 +1106,19 @@ class CoordinatorCloudToolsMixin:
                     seed=seed,
                 )
 
+                start_stage = "disconnect"
                 min_ready_sequence = 0
                 await self._async_disconnect_collector_for_cloud_tool_route(
                     reason="shadow_learning_start"
                 )
 
+                start_stage = "wait_ready"
                 await self._async_wait_for_shadow_learning_ready(
                     trace_path=trace_path,
                     timeout_seconds=75.0,
                     min_collector_connection_sequence=min_ready_sequence,
                 )
+                start_stage = "save_ready"
                 ready_state = build_shadow_learning_session_state(
                     cloud_commands_possible=state.cloud_commands_possible,
                     protection_version=state.protection_version,
@@ -1141,6 +1148,7 @@ class CoordinatorCloudToolsMixin:
                 _released, _pending_cancel = await self._run_finalization_shielded(
                     lambda: self._finalize_shadow_learning_start_cleanup(
                         state=state,
+                        start_failure=start_failure_code(start_stage, exc),
                         endpoint_mutation_started=endpoint_mutation_started,
                         entry_id=self.config_entry.entry_id,
                         token=_op_acquire.token,
@@ -1301,6 +1309,7 @@ class CoordinatorCloudToolsMixin:
             return {"status": "not_running"}
 
         route_owner_id = str(getattr(state, "route_owner_id", "") or "")
+        start_failure = getattr(state, "start_failure", "")
         # CP2C: stop continues the same ownership. Adopt the lease from the
         # persisted route owner id (re-acquiring after a reload/restart) so the
         # restore runs under owned control; it is released ONLY when the session
@@ -1323,6 +1332,7 @@ class CoordinatorCloudToolsMixin:
             raise RuntimeError(_OP_BUSY)
         if state is not None:
             stopping_state = build_shadow_learning_session_state(
+                start_failure=start_failure,
                 cloud_commands_possible=state.cloud_commands_possible,
                 protection_version=state.protection_version,
                 cloud_source=state.cloud_source,
@@ -1503,6 +1513,7 @@ class CoordinatorCloudToolsMixin:
                 raise _pending_cancel
         else:
             failed_state = build_shadow_learning_session_state(
+                start_failure=start_failure,
                 cloud_commands_possible=state.cloud_commands_possible,
                 protection_version=state.protection_version,
                 cloud_source=state.cloud_source,
@@ -2316,6 +2327,7 @@ class CoordinatorCloudToolsMixin:
         self,
         *,
         state,
+        start_failure: str,
         endpoint_mutation_started: bool,
         entry_id: str,
         token,
@@ -2359,11 +2371,13 @@ class CoordinatorCloudToolsMixin:
         if restored:
             await self._async_clear_shadow_learning_session_state(
                 outcome="start_rollback_verified" if endpoint_mutation_started else "start_not_mutated",
+                start_failure=start_failure,
             )
             _OP_AUTHORITY.release(entry_id, token)
             return True
         attempt_at = shadow_learning_session_timestamp()
         restore_failed_state = build_shadow_learning_session_state(
+            start_failure=start_failure,
             cloud_commands_possible=state.cloud_commands_possible,
             protection_version=state.protection_version,
             cloud_source=state.cloud_source,
@@ -2939,7 +2953,9 @@ class CoordinatorCloudToolsMixin:
         self._cached_shadow_learning_session_state = state
         self._shadow_learning_session_state_loaded = True
 
-    async def _async_clear_shadow_learning_session_state(self, *, outcome: str) -> None:
+    async def _async_clear_shadow_learning_session_state(
+        self, *, outcome: str, start_failure: str = "",
+    ) -> None:
         """Delete persisted shadow-learning session state without blocking the event loop."""
 
         state = await self._async_active_shadow_learning_state(require_process=False)
@@ -2948,6 +2964,7 @@ class CoordinatorCloudToolsMixin:
                 await async_run_owned_worker(
                     clear_shadow_learning_session_state,
                     config_dir=Path(self.hass.config.config_dir), expected_state=state, outcome=outcome,
+                    start_failure=start_failure,
                 )
             except BaseException:
                 self._shadow_learning_session_state_loaded = False

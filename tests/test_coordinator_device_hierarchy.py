@@ -7922,6 +7922,30 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
 
         asyncio.run(_run())
 
+    def test_shadow_start_local_failure_survives_verified_rollback(self) -> None:
+        async def run():
+            rec = self._fresh_rec()
+            receipt = {}
+
+            async def redirect(_endpoint, **kwargs):
+                raise RuntimeError("cloud_learning_hold_local_unverified:inbound_reconnect_timeout")
+
+            async def clear(**kwargs):
+                receipt.update(kwargs)
+
+            with self._shadow_start_env(rec, redirect=redirect, clear=clear) as coord:
+                with self.assertRaisesRegex(RuntimeError, "inbound_reconnect_timeout"):
+                    await coord.async_start_shadow_learning(
+                        confirm_cloud_outage=True, cloud_source="valuecloud",
+                        output_path=Path("unused.jsonl"), raw_capture={},
+                    )
+            self.assertEqual(receipt["outcome"], "start_rollback_verified")
+            self.assertEqual(receipt["start_failure"], "local_handoff:inbound_reconnect_timeout")
+            self.assertFalse(rec["route"])
+            self.assertFalse(self._authority().is_held("entry-cancel"))
+
+        asyncio.run(run())
+
     def test_shadow_start_failed_restore_keeps_state_and_authority(self) -> None:
         async def _run() -> None:
             rec = self._fresh_rec()
@@ -7948,6 +7972,7 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
             self.assertFalse(rec["clear"])
             self.assertTrue(self._authority().is_held("entry-cancel"))
             self.assertEqual(rec["saved"][-1].status, "restore_failed")
+            self.assertEqual(rec["saved"][-1].start_failure, "local_handoff:cancelled")
             self.assertEqual(
                 rec["saved"][-1].last_restore_error,
                 "restore_write_timeout",
