@@ -1945,6 +1945,7 @@ class InitModuleTests(unittest.TestCase):
                     *,
                     has_inverter_identity=None,
                     has_driver_fallback=None,
+                    awaiting_live_measurements=False,
                 ) -> None:
                     self.platforms_started_with_inverter_identity = has_inverter_identity
                     self.platforms_started_with_driver_fallback = has_driver_fallback

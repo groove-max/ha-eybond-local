@@ -107,8 +107,8 @@ class EffectiveMetadataSnapshot:
         if not base_valid:
             return False
         if not self.catalog_version:
-            # Legacy schema-only hints never establish a runtime surface.
-            return bool(self.profile_name)
+            # A catalog binding missing its version is not a legacy profile.
+            return bool(self.profile_name) and not self.surface_key
         return _catalog_surface_matches(self)
 
     def as_dict(self) -> dict[str, Any]:
@@ -291,17 +291,6 @@ def _runtime_resolution_metadata(inverter: Any) -> Mapping[str, Any]:
     return {}
 
 
-def _profile_belongs_to_driver(profile_name: str, driver_key: str) -> bool:
-    if not profile_name:
-        return False
-    from .profile_loader import load_driver_profile
-
-    try:
-        return load_driver_profile(profile_name).driver_key == driver_key
-    except (OSError, ValueError):
-        return False
-
-
 def _catalog_surface_matches(snapshot: EffectiveMetadataSnapshot) -> bool:
     if not snapshot.surface_key:
         return False
@@ -316,32 +305,36 @@ def _catalog_surface_matches(snapshot: EffectiveMetadataSnapshot) -> bool:
     surface = catalog.surfaces.get(snapshot.surface_key)
     if surface is None:
         return False
-    if surface.driver_key != snapshot.effective_owner_key:
+    if (
+        surface.driver_key != snapshot.effective_owner_key
+        or surface.variant_key != snapshot.variant_key
+        or surface.register_schema_name != snapshot.register_schema_name
+    ):
         return False
-    # A read-only surface without a catalog profile leaves the profile to the
-    # driver (e.g. G-ASCII reports its own fallback profile). Accept a profile
-    # owned by the surface's driver instead of requiring an exact name match;
-    # a profile of another driver is still rejected below. It still needs the
-    # strict read-only resolution gate.
-    driver_owned_profile = (
-        surface.read_only
-        and not surface.profile_name
-        and _profile_belongs_to_driver(snapshot.profile_name, surface.driver_key)
-    )
-    if not snapshot.profile_name or driver_owned_profile:
+    if surface.read_only:
         # A read-only runtime is a complete metadata choice, not an incomplete
-        # controls profile. Require a current, exact catalog resolution rather
-        # than trusting a bare schema path or a remembered family display name.
+        # controls profile. The only permitted nonempty name is the fallback
+        # explicitly declared on this surface. A shared driver isn't enough.
+        if surface.profile_name:
+            return False
         if not (
-            surface.read_only
-            and not surface.profile_name
-            and snapshot.resolution_level in {"exact", "family"}
+            snapshot.resolution_level in {"exact", "family"}
             and snapshot.evidence_fingerprint
             and snapshot.candidate_keys
             and snapshot.descriptor_revisions
             and all(
                 key in catalog.devices
                 and catalog.devices[key].surface_key == snapshot.surface_key
+                for key in snapshot.candidate_keys
+            )
+        ):
+            return False
+        if snapshot.profile_name and (
+            snapshot.profile_name != surface.fallback_profile_name
+            or snapshot.resolution_level != "family"
+            or any(
+                not catalog.devices[key].family_fallback
+                or catalog.devices[key].explicit_selection_only
                 for key in snapshot.candidate_keys
             )
         ):
@@ -359,16 +352,13 @@ def _catalog_surface_matches(snapshot: EffectiveMetadataSnapshot) -> bool:
             and snapshot.descriptor_revisions != expected_revisions
         ):
             return False
+    if surface.read_only:
+        return True
     from .profile_loader import canonical_driver_profile_name
 
-    profile_matches = driver_owned_profile or (
+    return bool(snapshot.profile_name) and (
         canonical_driver_profile_name(surface.profile_name)
         == canonical_driver_profile_name(snapshot.profile_name)
-    )
-    return (
-        surface.variant_key == snapshot.variant_key
-        and profile_matches
-        and surface.register_schema_name == snapshot.register_schema_name
     )
 
 

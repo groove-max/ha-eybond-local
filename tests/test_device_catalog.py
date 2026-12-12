@@ -74,6 +74,23 @@ def _tree_resolve(catalog, *, protocol_key, evidence):
 class CatalogValidationGuardTest(unittest.TestCase):
     """The source catalog rejects ambiguity at load, never resolves it by order."""
 
+    def test_fallback_profile_is_reserved_for_the_read_only_driver_base(self) -> None:
+        raw = {
+            "key": "family", "driver_key": "eybond_g_ascii", "tier": "partial",
+            "protocol_key": "eybond_g_ascii", "support_capture_policy": "example",
+        }
+        base = "eybond_g_ascii/base.json"
+        model = "eybond_g_ascii/models/gootu_gt_h2436m14p5.json"
+        for changes in (
+            {"fallback_profile_name": model},
+            {"fallback_profile_name": "another_driver/base.json"},
+            {"fallback_profile_name": base, "tier": "full", "profile_name": model},
+        ):
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, "invalid_fallback_profile"):
+                device_catalog_loader._parse_surface(
+                    {**raw, **changes}, {"example": device_catalog_loader.SupportCapturePolicy()}
+                )
+
     def test_ambiguous_fingerprint_is_rejected(self) -> None:
         # Two fingerprint-based devices sharing (layout_code, model_code) is
         # ambiguous and must raise at validation rather than be resolved by

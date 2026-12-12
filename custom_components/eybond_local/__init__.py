@@ -185,16 +185,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await _async_self_heal_enabled_defaults(hass, entry, coordinator)
         await _async_cleanup_obsolete_entities(hass, entry, coordinator)
 
-        setup_driver, _setup_inverter, platforms_started_with_inverter_identity = (
-            entity_setup_context(entry, coordinator)
-        )
-        platforms_started_with_driver_fallback = bool(
-            setup_driver is not None and not platforms_started_with_inverter_identity
-        )
+        setup_driver, setup_inverter, has_identity = entity_setup_context(entry, coordinator)
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
         coordinator.mark_entity_platforms_initialized(
-            has_inverter_identity=platforms_started_with_inverter_identity,
-            has_driver_fallback=platforms_started_with_driver_fallback,
+            has_inverter_identity=has_identity,
+            has_driver_fallback=setup_driver is not None and not has_identity,
+            awaiting_live_measurements=(
+                has_identity and setup_driver is None and setup_inverter is None
+            ),
         )
         await _async_finalize_expert_entity_migration(hass, entry)
         if refresh_deferred_until_platform_setup:

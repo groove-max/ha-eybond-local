@@ -3,15 +3,31 @@
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
 from homeassistant.config_entries import ConfigEntryState
-from ...const import DOMAIN
+from ...const import CONTROL_MODE_AUTO, CONTROL_MODE_READ_ONLY, DOMAIN
 from ...metadata.effective_metadata_snapshot import EffectiveMetadataSnapshot
+
+if TYPE_CHECKING:
+    from ...models import DetectedInverter
 
 logger = logging.getLogger(__name__)
 
 _COMPONENT_SETUP_COMPLETE_KEY = "component_setup_complete"
 _COMPONENT_SETUP_RELOAD_WAITERS_KEY = "component_setup_reload_waiters"
+
+
+def _family_needs_only_measurements(control_mode: str, inverter: DetectedInverter) -> bool:
+    """Keep a first family match live only when no static controls are needed."""
+
+    if control_mode == CONTROL_MODE_READ_ONLY:
+        return True
+    return (
+        control_mode == CONTROL_MODE_AUTO
+        and not inverter.capability_presets
+        and not any(cap.tested or cap.is_device_scoped_experimental for cap in inverter.capabilities)
+    )
 
 
 class CoordinatorEntityReloadMixin:
@@ -42,6 +58,7 @@ class CoordinatorEntityReloadMixin:
         *,
         has_inverter_identity: bool | None = None,
         has_driver_fallback: bool | None = None,
+        awaiting_live_measurements: bool = False,
     ) -> None:
         """Record that Home Assistant entity platforms finished loading."""
 
@@ -54,6 +71,7 @@ class CoordinatorEntityReloadMixin:
         loaded_with_driver_fallback = bool(has_driver_fallback)
         self._entity_platforms_loaded_with_inverter_identity = loaded_with_inverter_identity
         self._entity_platforms_loaded_with_driver_fallback = loaded_with_driver_fallback
+        self._awaiting_live_measurements = awaiting_live_measurements
         self._platform_loaded_effective_metadata_signature = (
             self._effective_metadata_reload_signature_from_snapshot(
                 self.effective_metadata_snapshot
@@ -84,6 +102,7 @@ class CoordinatorEntityReloadMixin:
         *,
         setup_signature: tuple[str, str, str],
         runtime_signature: tuple[str, str, str],
+        family_inverter: DetectedInverter | None = None,
     ) -> None:
         """Reload once when effective metadata drifts after platforms are loaded."""
 
@@ -103,6 +122,20 @@ class CoordinatorEntityReloadMixin:
         if not first_runtime_signature and not (setup_signature[0] and setup_signature[2]):
             return
         if not first_runtime_signature and setup_signature == runtime_signature:
+            return
+
+        # Sensor platforms already listen for this first live family schema.
+        # Keep the callback alive, but record the signature so a later switch
+        # to a specific model still rebuilds the platforms. Controls other than
+        # selects cannot be added dynamically: retain the normal reload for them.
+        if (
+            first_runtime_signature
+            and getattr(self, "_awaiting_live_measurements", False)
+            and family_inverter is not None
+            and _family_needs_only_measurements(self.control_mode, family_inverter)
+        ):
+            self._platform_loaded_effective_metadata_signature = runtime_signature
+            self._awaiting_live_measurements = False
             return
 
         self._entity_platform_reload_requested = True
