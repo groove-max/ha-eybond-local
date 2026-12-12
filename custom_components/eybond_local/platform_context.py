@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -142,6 +143,47 @@ def entity_setup_context(entry: Any, coordinator: Any):
     )
     inverter = _merge_active_device_overlay(coordinator, inverter)
     return driver, inverter, has_inverter_identity
+
+
+def setup_measurement_entities(
+    entry: Any,
+    async_add_entities: Callable,
+    build: Callable,
+) -> None:
+    """Fill a missing measurement schema once a live probe identifies it.
+
+    An entry may remember a family label but have no reusable catalog snapshot.
+    Its identity alone won't trigger a reload. Never infer a binding (especially
+    a writable one) from the label or from a previous Auto driver selection.
+    """
+    coordinator = entry.runtime_data
+    driver, inverter, has_identity = entity_setup_context(entry, coordinator)
+    initial = build(entry, driver, inverter, has_identity)
+    async_add_entities(initial)
+    if not has_identity or driver is not None or inverter is not None:
+        # Collector-only entries already reload on first identification.
+        return
+
+    initial_ids = {entity.unique_id for entity in initial}
+    added = False
+
+    def add_live_measurements() -> None:
+        nonlocal added
+        if added or not coordinator.can_add_live_entities or coordinator.identified_inverter is None:
+            return
+        live_driver, live_inverter, _ = entity_setup_context(entry, coordinator)
+        if live_driver is None or not getattr(live_inverter, "register_schema_name", ""):
+            return
+        additions = [
+            entity for entity in build(entry, live_driver, live_inverter, True)
+            if entity.unique_id not in initial_ids
+        ]
+        added = True
+        if additions:
+            async_add_entities(additions)
+
+    entry.async_on_unload(coordinator.async_add_listener(add_live_measurements))
+    add_live_measurements()
 
 
 def _merge_active_device_overlay(coordinator: Any, inverter: Any):

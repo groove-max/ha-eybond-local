@@ -16,7 +16,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .runtime.coordinator import EybondLocalCoordinator
 from .drivers.registry import binary_sensors_for_runtime
 from .models import BinarySensorDescription
-from .platform_context import entity_setup_context
+from .platform_context import setup_measurement_entities
 
 _DEVICE_CLASS_MAP: dict[str, BinarySensorDeviceClass] = {
     "battery_charging": BinarySensorDeviceClass.BATTERY_CHARGING,
@@ -33,18 +33,23 @@ async def async_setup_entry(
 ) -> None:
     """Create all known binary sensors."""
 
+    setup_measurement_entities(entry, async_add_entities, _binary_sensor_entities)
+
+
+def _binary_sensor_entities(entry, driver, inverter, has_inverter_identity):
+    """Build the binary sensors for a known setup or live schema."""
     coordinator: EybondLocalCoordinator = entry.runtime_data
-    driver, inverter, _has_inverter_identity = entity_setup_context(entry, coordinator)
     driver_key = driver.key if driver is not None else None
     register_schema_name = getattr(inverter, "register_schema_name", "") if inverter is not None else ""
-    async_add_entities(
+    return [
         EybondBinaryValueSensor(coordinator, description)
         for description in binary_sensors_for_runtime(
             driver_key=driver_key,
             register_schema_name=register_schema_name,
             include_all_drivers_when_unknown=False,
+            collector_only_mode=not has_inverter_identity,
         )
-    )
+    ]
 
 
 class EybondBinaryValueSensor(

@@ -35,7 +35,7 @@ from .derived_energy import (
 from .drivers.registry import binary_sensors_for_runtime, measurements_for_runtime
 from .energy import CyclingEnergyAccumulator, EnergyAccumulator
 from .models import MeasurementDescription
-from .platform_context import entity_setup_context
+from .platform_context import setup_measurement_entities
 
 _DEVICE_CLASS_MAP: dict[str, SensorDeviceClass] = {
     "battery": SensorDeviceClass.BATTERY,
@@ -211,8 +211,12 @@ async def async_setup_entry(
 ) -> None:
     """Create all known sensor entities."""
 
+    setup_measurement_entities(entry, async_add_entities, _sensor_entities)
+
+
+def _sensor_entities(entry, driver, inverter, has_inverter_identity):
+    """Build measurements and their derived entities from the same schema."""
     coordinator: EybondLocalCoordinator = entry.runtime_data
-    driver, inverter, has_inverter_identity = entity_setup_context(entry, coordinator)
     driver_key = driver.key if driver is not None else None
     register_schema_name = getattr(inverter, "register_schema_name", "") if inverter is not None else ""
     write_capabilities = (
@@ -281,11 +285,11 @@ async def async_setup_entry(
         )
         if cycle_description.source_key in derived_energy_by_key
     ]
-    async_add_entities([
+    return [
         *sensor_entities,
         *derived_energy_entities,
         *derived_energy_cycle_entities,
-    ])
+    ]
 
 
 class EybondValueSensor(CoordinatorEntity[EybondLocalCoordinator], SensorEntity):

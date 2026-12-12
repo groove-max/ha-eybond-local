@@ -15,7 +15,9 @@ from .session_journal import (
     atomic_write_record,
     finalization_path,
     inspect_finalization,
+    session_fingerprint,
     sync_directory,
+    validated_start_failure,
 )
 
 
@@ -57,6 +59,7 @@ class ShadowLearningSessionState:
     protection_version: int = 0
     cloud_source: str = ""
     cloud_commands_possible: bool = False
+    start_failure: str = ""
 
 
 def shadow_learning_session_root(config_dir: Path) -> Path:
@@ -113,6 +116,7 @@ def build_shadow_learning_session_state(
     protection_version: int = 0,
     cloud_source: str = "",
     cloud_commands_possible: bool = False,
+    start_failure: str = "",
 ) -> ShadowLearningSessionState:
     """Build one normalized shadow-learning session state record."""
 
@@ -135,6 +139,7 @@ def build_shadow_learning_session_state(
         protection_version=protection_version,
         cloud_source=cloud_source,
         cloud_commands_possible=cloud_commands_possible,
+        start_failure=validated_start_failure(start_failure),
     )
 
 
@@ -262,6 +267,7 @@ def _save_shadow_learning_session_state(*, config_dir: Path, state: ShadowLearni
         "protection_version": state.protection_version,
         "cloud_source": state.cloud_source,
         "cloud_commands_possible": state.cloud_commands_possible,
+        "start_failure": validated_start_failure(state.start_failure),
     }
     atomic_write_record(path, payload)
     return path
@@ -418,6 +424,7 @@ def _load_session_path(path: Path) -> ShadowLearningSessionState | None:
                             and type(payload.get("cloud_commands_possible")) is bool else 0),
         cloud_source=payload.get("cloud_source", ""),
         cloud_commands_possible=payload.get("cloud_commands_possible") is not False,
+        start_failure=validated_start_failure(payload.get("start_failure")),
     )
 
 
@@ -426,6 +433,7 @@ def clear_shadow_learning_session_state(
     *,
     expected_state: ShadowLearningSessionState,
     outcome: str,
+    start_failure: str = "",
 ) -> None:
     """Persist a historical receipt BEFORE removing the matching active record.
 
@@ -435,10 +443,12 @@ def clear_shadow_learning_session_state(
     """
 
     with _SESSION_RECORD_LOCK:
-        _clear_shadow_learning_session_state(config_dir, expected_state=expected_state, outcome=outcome)
+        _clear_shadow_learning_session_state(
+            config_dir, expected_state=expected_state, outcome=outcome, start_failure=start_failure,
+        )
 
 
-def _clear_shadow_learning_session_state(config_dir, *, expected_state, outcome):
+def _clear_shadow_learning_session_state(config_dir, *, expected_state, outcome, start_failure):
     if type(expected_state) is not ShadowLearningSessionState:
         raise RuntimeError("shadow_learning_recovery_record_changed")
     path = _owned_session_path(config_dir, expected_state.entry_id)
@@ -454,6 +464,8 @@ def _clear_shadow_learning_session_state(config_dir, *, expected_state, outcome)
             "entry_id": state.entry_id,
             "collector_pn": state.collector_pn,
             "outcome": outcome,
+            "session_fingerprint": session_fingerprint(state.route_owner_id),
+            "start_failure": validated_start_failure(start_failure or state.start_failure),
             "completed_at": shadow_learning_session_timestamp(),
         },
     )
@@ -527,6 +539,10 @@ def _inspect_active_recovery(
         prefix + "last_restore_error_present": bool(payload.get("last_restore_error")),
     }
     attempts = payload.get("restore_attempt_count")
+    if fingerprint := session_fingerprint(payload.get("route_owner_id")):
+        result[prefix + "session_fingerprint"] = fingerprint
+    if failure := validated_start_failure(payload.get("start_failure")):
+        result[prefix + "start_failure"] = failure
     if type(attempts) is int and attempts >= 0:
         result[prefix + "attempt_count"] = attempts
     return result

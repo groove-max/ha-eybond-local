@@ -51,6 +51,39 @@ class RecoveryJournalTests(unittest.TestCase):
         self.assertEqual(session.load_shadow_learning_session_state(self.root), self.state)
         self.assertNotIn("last_finalization", str(self.inspect()))
 
+    def test_only_known_start_failure_codes_leave_the_journal(self):
+        code = session_journal.start_failure_code
+        self.assertEqual(code("local_handoff", TimeoutError()), "local_handoff:timeout")
+        secret = "https://example.invalid/?token=not-for-support"
+        self.assertEqual(code("local_handoff", RuntimeError(secret)), "local_handoff:unknown")
+        self.assertEqual(
+            code("wait_ready", RuntimeError("shadow_learning_upstream_connect_failed:" + secret)),
+            "wait_ready:shadow_learning_upstream_connect_failed",
+        )
+        self.assertEqual(
+            code("local_handoff", RuntimeError("cloud_learning_hold_local_unverified:" + secret)),
+            "local_handoff:cloud_learning_hold_local_unverified",
+        )
+        failed = replace(self.state, start_failure="local_handoff:disconnect_not_observed")
+        session.save_shadow_learning_session_state(config_dir=self.root, state=failed)
+        self.assertEqual(self.inspect()["shadow_learning_recovery_start_failure"], failed.start_failure)
+        session.clear_shadow_learning_session_state(
+            self.root, expected_state=failed, outcome="endpoint_verified",
+        )
+        prefix = "shadow_learning_recovery_last_finalization_"
+        self.assertEqual(self.inspect()[prefix + "start_failure"], failed.start_failure)
+        path = session_journal.finalization_path(
+            session.shadow_learning_session_root(self.root),
+            entry_id=failed.entry_id, collector_pn=failed.collector_pn,
+        )
+        import json
+        receipt = json.loads(path.read_text())
+        receipt.update(start_failure="local_handoff:" + secret, session_fingerprint=secret)
+        path.write_text(json.dumps(receipt))
+        self.assertNotIn(secret, str(self.inspect()))
+        self.assertNotIn(prefix + "start_failure", self.inspect())
+        self.assertNotIn(prefix + "session_fingerprint", self.inspect())
+
     def test_failed_atomic_save_keeps_previous_complete_record(self):
         for operation in ("replace", "fsync"):
             with self.subTest(operation=operation):
