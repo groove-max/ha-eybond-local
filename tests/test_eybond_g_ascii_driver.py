@@ -26,6 +26,9 @@ from custom_components.eybond_local.fixtures.replay import (  # noqa: E402
     detect_fixture_payload,
     read_fixture_result,
 )
+from custom_components.eybond_local.metadata.effective_metadata_snapshot import (  # noqa: E402
+    build_effective_metadata_snapshot_from_runtime,
+)
 from custom_components.eybond_local.metadata.profile_loader import load_driver_profile  # noqa: E402
 from custom_components.eybond_local.metadata.register_schema_loader import (  # noqa: E402
     load_register_schema,
@@ -270,6 +273,60 @@ class EybondGAsciiDriverTests(unittest.TestCase):
         self.assertEqual(evidence["collector.cloud_family"], "valuecloud_at")
         self.assertEqual(evidence["shape.gdat0_field_count"], 22)
         self.assertEqual(evidence["shape.gpv_field_count"], 24)
+
+    def test_family_detection_builds_a_valid_effective_metadata_snapshot(self) -> None:
+        """A family match on the profile-less read-only surface must persist.
+
+        The driver reports its fallback profile, while the catalog surface has
+        none. An invalid snapshot is never persisted, so a restart in
+        Cloud + Home Assistant mode sets up entities without a driver and only
+        collector/base sensors are created.
+        """
+
+        class _CollectorInfo:
+            collector_pn = "E5000020000000"
+            collector_cloud_family = "legacy_binary"
+
+        class _Transport:
+            collector_info = _CollectorInfo()
+
+            async def async_send_payload(self, payload, *, route):
+                responses = {
+                    b"GMOD\r": b"(B\r",
+                    b"GPDAT0\r": (
+                        b"(0 5 4003 0 00 219.7 50.01 000.0 00.00 216.4 "
+                        b"50.00 04.11 26.4 015.8 025 0904 0904 100 172.8 "
+                        b"015.8 0844 048.0\r"
+                    ),
+                    b"GPV\r": (
+                        b"(183.1 027.6 00.43 05.31 00972 03 1 0 448.0 "
+                        b"449.0 424.0 426.0 176.0 01 01039 01039 1193 "
+                        b"3422 1823 0050 00589 00000 36363 0000000000000000\r"
+                    ),
+                }
+                return responses[payload]
+
+            def select_payload_route(self, route, *, payload_family=""):
+                return route
+
+        detected = asyncio.run(
+            EybondGAsciiDriver().async_probe(
+                _Transport(),
+                ProbeTarget(devcode=0x0994, collector_addr=0xFF, device_addr=0),
+            )
+        )
+
+        self.assertIsNotNone(detected)
+        self.assertEqual(
+            detected.details["catalog_detection"]["resolution"], "family"
+        )
+        snapshot = build_effective_metadata_snapshot_from_runtime(
+            inverter=detected,
+            confidence="high",
+        )
+        self.assertEqual(snapshot.surface_key, "eybond_g_ascii_read_only")
+        self.assertEqual(snapshot.profile_name, "eybond_g_ascii/base.json")
+        self.assertTrue(snapshot.is_valid)
 
     def test_probe_resolves_lvyuan_profile_from_offline_fingerprint(self) -> None:
         class _CollectorInfo:

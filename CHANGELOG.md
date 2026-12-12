@@ -43,6 +43,15 @@ the GitHub release body should be rendered from the matching version section her
 
 ### Fixed
 
+- Create measurement sensors for EyeBond G-ASCII inverters (JSDsolar and
+  similar) matched on the read-only family surface (#110, possibly #108). The
+  driver reports its fallback profile while the catalog surface has none, so
+  the effective-metadata snapshot was rejected and never saved. Without it, a
+  restart in Cloud + Home Assistant mode set up entities before the collector
+  connected and without a driver, and only collector and base sensors
+  appeared. Read-only surfaces without a catalog profile no longer compare the
+  profile name; they still require the exact/family resolution gate.
+
 - Send the FC1 heartbeat through the collector's request queue and wait for an
   FC1 back before the next request (#39). The heartbeat could be written while a
   forward request was in flight or right before one, and EyeBond/SmartESS
