@@ -55,7 +55,6 @@ from .catalog_probe import catalog_model_name
 
 _EYBOND_G_ASCII_DRIVER_KEY = "eybond_g_ascii"
 _EYBOND_G_ASCII_VARIANT_KEY = "g_ascii_family"
-_EYBOND_G_ASCII_FALLBACK_PROFILE_NAME = "eybond_g_ascii/base.json"
 _EYBOND_G_ASCII_FALLBACK_SCHEMA_NAME = "eybond_g_ascii/base.json"
 _EYBOND_G_ASCII_EXACT_FINGERPRINT_KEYS: tuple[str, ...] = (
     "rating.output_voltage",
@@ -131,30 +130,14 @@ def _readback_group(capability: WriteCapability) -> str:
 
 
 @lru_cache(maxsize=1)
-def _eybond_g_ascii_catalog_binding() -> tuple[str, str, str]:
+def _eybond_g_ascii_register_schema_name() -> str:
     binding = resolve_catalog_surface_binding(
         _EYBOND_G_ASCII_DRIVER_KEY,
         variant_key=_EYBOND_G_ASCII_VARIANT_KEY,
     )
-    if binding is None:
-        return (_EYBOND_G_ASCII_VARIANT_KEY, "", _EYBOND_G_ASCII_FALLBACK_SCHEMA_NAME)
-    return (
-        binding.variant_key,
-        binding.profile_name,
-        binding.register_schema_name or _EYBOND_G_ASCII_FALLBACK_SCHEMA_NAME,
-    )
-
-
-def _eybond_g_ascii_variant_key() -> str:
-    return _eybond_g_ascii_catalog_binding()[0]
-
-
-def _eybond_g_ascii_profile_name() -> str:
-    return _eybond_g_ascii_catalog_binding()[1] or _EYBOND_G_ASCII_FALLBACK_PROFILE_NAME
-
-
-def _eybond_g_ascii_register_schema_name() -> str:
-    return _eybond_g_ascii_catalog_binding()[2]
+    if binding is None or not binding.register_schema_name:
+        return _EYBOND_G_ASCII_FALLBACK_SCHEMA_NAME
+    return binding.register_schema_name
 
 
 @lru_cache(maxsize=1)
@@ -253,9 +236,9 @@ class EybondGAsciiDriver(InverterDriver):
             resolution=resolution,
             values=values,
         )
-        profile_name = surface.profile_name or _EYBOND_G_ASCII_FALLBACK_PROFILE_NAME
+        profile_name = surface.profile_name or surface.fallback_profile_name
         schema_name = surface.register_schema_name or _EYBOND_G_ASCII_FALLBACK_SCHEMA_NAME
-        profile = load_driver_profile(profile_name)
+        profile = load_driver_profile(profile_name) if profile_name else None
 
         details = {
             key: values[key]
@@ -292,8 +275,8 @@ class EybondGAsciiDriver(InverterDriver):
             details=details,
             profile_name=profile_name,
             register_schema_name=schema_name,
-            capability_groups=profile.groups,
-            capabilities=profile.capabilities,
+            capability_groups=profile.groups if profile else (),
+            capabilities=profile.capabilities if profile else (),
             capability_presets=(),
         )
 

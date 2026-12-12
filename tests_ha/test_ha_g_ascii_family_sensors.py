@@ -11,19 +11,24 @@ from synthetic import SYNTHETIC_COLLECTOR_IP, SYNTHETIC_COLLECTOR_PN, SYNTHETIC_
 from tests.test_g_ascii_poll_recovery import CORE_REPLIES
 
 
-@pytest.mark.parametrize("mode", ["read_only", "auto"])
+@pytest.mark.parametrize("mode", ["read_only", "auto", "full"])
 async def test_auto_family_adds_measurements_after_live_probe(
     hass, fake_runtime, monkeypatch, caplog, mode,
 ):
     from conftest import FakeRuntimeManager
 
     class Transport:
+        exact = False
         collector_info = CollectorInfo(
             remote_ip=SYNTHETIC_COLLECTOR_IP, collector_pn=SYNTHETIC_COLLECTOR_PN,
         )
 
         async def async_send_payload(self, payload, *, route):
             command = payload[:-1].decode("ascii")
+            if self.exact and command == "F":
+                return b"#230.0 015 024.0 50.0\r"
+            if self.exact and command == "SVFW":
+                return b"(4.007 (20250320\r"
             if command == "GPV":
                 return (
                     b"(183.1 027.6 00.43 05.31 00972 03 1 0 448.0 449.0 424.0 426.0 "
@@ -67,25 +72,48 @@ async def test_auto_family_adds_measurements_after_live_probe(
     def sensor(key):
         return registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_{key}")
 
+    def has_charging_control():
+        return bool(registry.async_get_entity_id(
+            "number", DOMAIN, f"{entry.entry_id}_number_max_charging_current_setting"
+        ))
+
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     assert sensor("battery_voltage") is None
     ready = True
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
-    assert len(fake_runtime) == 1
+    # Only Full needs a reload to add the protocol-level number controls.
+    expected_runtimes = 2 if mode == "full" else 1
+    assert len(fake_runtime) == expected_runtimes
+    saved = entry.options["effective_metadata_snapshot"]
+    assert saved["surface_key"] == "eybond_g_ascii_read_only"
+    assert saved["profile_name"] == "eybond_g_ascii/base.json"
+    assert saved["resolution_level"] == "family"
     assert sensor("battery_voltage")
     assert float(hass.states.get(sensor("battery_voltage")).state) == 53
     assert float(hass.states.get(sensor("battery_capacity")).state) == 93
     assert all(sensor(key) for key in ("grid_voltage", "output_active_power", "pv_power", "operating_mode"))
     assert registry.async_get_entity_id("binary_sensor", DOMAIN, f"{entry.entry_id}_binary_sensor_fan1_stopped")
-    assert not registry.async_get_entity_id("number", DOMAIN, f"{entry.entry_id}_number_max_charging_current_setting")
+    assert has_charging_control() == (mode == "full")
     assert entry.data["driver_hint"] == "auto"
     previous = sensor("battery_voltage")
     await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert len(fake_runtime) == expected_runtimes
+    assert entry.options["effective_metadata_snapshot"] == saved
+    # Reload with the callback still disconnected. HA must create the same
+    # sensors before the next live probe, without claiming fresh readings.
+    ready = False
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert sensor("battery_voltage") == previous
+    assert hass.states.get(previous).state == "unavailable"
+    assert has_charging_control() == (mode == "full")
+    ready = True
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert len(fake_runtime) == expected_runtimes + 1
     assert float(hass.states.get(previous).state) == 53
 
     # Switching back from the author's manual workaround must reuse the
@@ -106,6 +134,20 @@ async def test_auto_family_adds_measurements_after_live_probe(
     await hass.async_block_till_done()
     assert sensor("battery_voltage") == custom_id
     assert float(hass.states.get(custom_id).state) == 53
+
+    # A later exact match needs a reload: it adds a tested control in
+    # Auto, without replacing the user's existing measurements.
+    transport.exact = True
+    inverter = await EybondGAsciiDriver().async_probe(transport, ProbeTarget(0x0994, 255, 0))
+    assert inverter.variant_key == "gootu_gt_h2436m14p5"
+    before = len(fake_runtime)
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert len(fake_runtime) == before + 1
+    assert entry.options["effective_metadata_snapshot"]["profile_name"] == inverter.profile_name
+    assert sensor("battery_voltage") == custom_id
+    priority = registry.async_get_entity_id("select", DOMAIN, f"{entry.entry_id}_select_charging_priority")
+    assert bool(priority) == (mode != "read_only")
     assert "does not generate unique IDs" not in caplog.text
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()

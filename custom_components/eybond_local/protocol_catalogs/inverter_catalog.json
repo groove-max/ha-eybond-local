@@ -2247,6 +2247,7 @@
    "driver_key": "eybond_g_ascii",
    "variant_key": "g_ascii_family",
    "profile_name": "",
+   "fallback_profile_name": "eybond_g_ascii/base.json",
    "register_schema_name": "eybond_g_ascii/base.json",
    "tier": "partial",
    "read_only": true,

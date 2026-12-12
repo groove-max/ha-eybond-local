@@ -108,6 +108,7 @@ class DetectionBindingDescriptor:
     default_for_driver: bool = False
     support_capture_ranges: tuple[tuple[int, int], ...] = ()
     support_capture_notes: tuple[str, ...] = ()
+    fallback_profile_name: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -326,6 +327,7 @@ def _descriptor_from_device_entry(entry: DeviceCatalogEntry) -> DetectionDeviceD
         profile_name=entry.binding.profile_name,
         register_schema_name=entry.binding.register_schema_name,
         surface_key=entry.surface_key,
+        fallback_profile_name=catalog_surface.fallback_profile_name,
         default_for_driver=catalog_surface.default_for_driver,
         support_capture_ranges=catalog_surface.support_capture.ranges,
         support_capture_notes=catalog_surface.support_capture.notes,
@@ -405,6 +407,7 @@ def _descriptor_from_family_default(default: FamilyDefault) -> DetectionDeviceDe
         profile_name=default.binding.profile_name,
         register_schema_name=default.binding.register_schema_name,
         surface_key=default.surface_key,
+        fallback_profile_name=catalog_surface.fallback_profile_name,
         default_for_driver=catalog_surface.default_for_driver,
         support_capture_ranges=catalog_surface.support_capture.ranges,
         support_capture_notes=catalog_surface.support_capture.notes,

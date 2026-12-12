@@ -216,6 +216,63 @@ class EffectiveMetadataSnapshotTests(unittest.TestCase):
 
         self.assertFalse(snapshot.is_valid)
 
+    def _read_only_g_ascii_snapshot(self, **overrides):
+        catalog = load_compiled_detection_catalog()
+        revision = catalog.devices["eybond_g_ascii_family"].revision
+        fields = {
+            "effective_owner_key": "eybond_g_ascii",
+            "variant_key": "g_ascii_family",
+            # The family has a protocol fallback, not a model binding.
+            "profile_name": "eybond_g_ascii/base.json",
+            "register_schema_name": "eybond_g_ascii/base.json",
+            "confidence": "high",
+            "candidate_keys": ("eybond_g_ascii_family",),
+            "resolution_level": "family",
+            "surface_key": "eybond_g_ascii_read_only",
+            "evidence_fingerprint": "abc",
+            "catalog_version": catalog.catalog_version,
+            "descriptor_revisions": (f"eybond_g_ascii_family:{revision}",),
+        }
+        fields.update(overrides)
+        return build_effective_metadata_snapshot(**fields)
+
+    def test_read_only_surface_accepts_driver_fallback_profile(self) -> None:
+        snapshot = self._read_only_g_ascii_snapshot()
+        self.assertTrue(snapshot.is_valid)
+        self.assertTrue(effective_metadata_snapshot_from_dict(snapshot.as_dict()).is_valid)
+        self.assertTrue(self._read_only_g_ascii_snapshot(profile_name="").is_valid)
+
+    def test_read_only_surface_rejects_model_profiles_of_the_same_driver(self) -> None:
+        for name in ("gootu_gt_h2436m14p5", "lvyuan_ty_sic_3_6kbe_w1"):
+            with self.subTest(name=name):
+                snapshot = self._read_only_g_ascii_snapshot(
+                    profile_name=f"eybond_g_ascii/models/{name}.json"
+                )
+                self.assertFalse(snapshot.is_valid)
+
+    def test_read_only_surface_rejects_profile_of_another_driver(self) -> None:
+        self.assertFalse(
+            self._read_only_g_ascii_snapshot(
+                profile_name="modbus_smg/protocols/communication_protocol_4.json"
+            ).is_valid
+        )
+        self.assertFalse(
+            self._read_only_g_ascii_snapshot(profile_name="missing/profile.json").is_valid
+        )
+
+    def test_read_only_surface_with_profile_still_requires_resolution_gate(self) -> None:
+        for change in (
+            {"evidence_fingerprint": ""}, {"resolution_level": "compatible_group"},
+            {"resolution_level": "exact"}, {"candidate_keys": ("missing",)},
+            {"candidate_keys": ()}, {"descriptor_revisions": ()},
+            {"descriptor_revisions": ("eybond_g_ascii_family:old",)},
+            {"catalog_version": ""}, {"catalog_version": "stale"},
+            {"variant_key": "other"},
+            {"register_schema_name": "other.json"},
+        ):
+            with self.subTest(change=change):
+                self.assertFalse(self._read_only_g_ascii_snapshot(**change).is_valid)
+
 
 if __name__ == "__main__":
     unittest.main()

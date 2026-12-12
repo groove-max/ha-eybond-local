@@ -253,6 +253,8 @@ class CatalogSurface:
     read_only: bool
     default_for_driver: bool = False
     support_capture: SupportCapturePolicy = SupportCapturePolicy()
+    # Protocol metadata used by the driver, not a confirmed model binding.
+    fallback_profile_name: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -679,6 +681,9 @@ def _parse_surface(
     read_only = bool(raw.get("read_only", tier == TIER_PARTIAL))
     if read_only != (tier == TIER_PARTIAL):
         raise ValueError(f"device_catalog:{key}:surface_read_only_tier_mismatch")
+    fallback = str(raw.get("fallback_profile_name") or "").strip()
+    if fallback and (not read_only or fallback != f"{binding.driver_key}/base.json"):
+        raise ValueError(f"device_catalog:{key}:invalid_fallback_profile")
     support_capture_key = str(raw.get("support_capture_policy", "")).strip()
     support_capture = support_capture_policies.get(support_capture_key)
     if support_capture is None:
@@ -693,6 +698,7 @@ def _parse_surface(
         read_only=read_only,
         default_for_driver=bool(raw.get("default_for_driver", False)),
         support_capture=support_capture,
+        fallback_profile_name=fallback,
     )
 
 

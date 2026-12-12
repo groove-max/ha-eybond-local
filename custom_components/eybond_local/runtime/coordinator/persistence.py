@@ -565,6 +565,9 @@ class CoordinatorPersistenceMixin:
                 runtime_signature=self._effective_metadata_reload_signature_from_snapshot(
                     updated_effective_snapshot
                 ),
+                family_inverter=(
+                    inverter if updated_effective_snapshot.resolution_level == "family" else None
+                ),
             )
 
         current_unique_id = str(getattr(self.config_entry, "unique_id", "") or "").strip()

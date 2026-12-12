@@ -43,6 +43,11 @@ the GitHub release body should be rendered from the matching version section her
 
 ### Fixed
 
+- Keep G-ASCII measurement sensors after a restart even when only the family
+  was identified and the collector has not reconnected yet. Auto adds the
+  sensors on first detection without reloading a measurement-only entry
+  (#110; thanks to @oleksandr-roskovynskyi for #111).
+
 - Send the FC1 heartbeat through the collector's request queue and wait for an
   FC1 back before the next request (#39). The heartbeat could be written while a
   forward request was in flight or right before one, and EyeBond/SmartESS

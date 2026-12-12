@@ -102,6 +102,7 @@ class CompiledSurfaceDescriptor:
     default_for_driver: bool = False
     support_capture_ranges: tuple[tuple[int, int], ...] = ()
     support_capture_notes: tuple[str, ...] = ()
+    fallback_profile_name: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -723,6 +724,7 @@ def _compile_surface(
         default_for_driver=binding.default_for_driver,
         support_capture_ranges=binding.support_capture_ranges,
         support_capture_notes=binding.support_capture_notes,
+        fallback_profile_name=binding.fallback_profile_name,
     )
 
 

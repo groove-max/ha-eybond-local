@@ -26,6 +26,9 @@ from custom_components.eybond_local.fixtures.replay import (  # noqa: E402
     detect_fixture_payload,
     read_fixture_result,
 )
+from custom_components.eybond_local.metadata.effective_metadata_snapshot import (  # noqa: E402
+    build_effective_metadata_snapshot_from_runtime,
+)
 from custom_components.eybond_local.metadata.profile_loader import load_driver_profile  # noqa: E402
 from custom_components.eybond_local.metadata.register_schema_loader import (  # noqa: E402
     load_register_schema,
@@ -270,6 +273,11 @@ class EybondGAsciiDriverTests(unittest.TestCase):
         self.assertEqual(evidence["collector.cloud_family"], "valuecloud_at")
         self.assertEqual(evidence["shape.gdat0_field_count"], 22)
         self.assertEqual(evidence["shape.gpv_field_count"], 24)
+        snapshot = build_effective_metadata_snapshot_from_runtime(inverter=detected, confidence="high")
+        self.assertEqual(snapshot.resolution_level, "family")
+        self.assertEqual(snapshot.surface_key, "eybond_g_ascii_read_only")
+        self.assertEqual(snapshot.profile_name, "eybond_g_ascii/base.json")
+        self.assertTrue(snapshot.is_valid)
 
     def test_probe_resolves_lvyuan_profile_from_offline_fingerprint(self) -> None:
         class _CollectorInfo:
