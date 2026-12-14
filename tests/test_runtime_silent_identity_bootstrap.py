@@ -567,10 +567,44 @@ class RuntimeSilentIdentityBootstrapTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(connected)
         self.assertEqual(queries, 1)
         self.assertFalse(handle.observed)
+        # Identifying an old silent socket does not prove it called back.
+        self.assertEqual(diagnostics["collector_callback_state"], "callback_timeout")
         self.assertEqual(
             diagnostics["collector_identity_challenge_active"],
             "",
         )
+
+    async def test_foreign_callback_is_not_evidence_for_the_next_attempt(self) -> None:
+        port = _free_port()
+        manager = self._manager(port=port)
+        collector = _SilentAtCollector(FOREIGN_PN)
+        await manager.async_start()
+        self.addAsyncCleanup(manager.async_stop)
+        self.addAsyncCleanup(collector.stop)
+
+        async def trigger(**kwargs):
+            if not collector.query_seen.is_set():
+                await collector.connect(port)
+            return types.SimpleNamespace(reply="", reply_from="")
+
+        with patch(
+            "custom_components.eybond_local.runtime.link.callback.async_send_callback_trigger",
+            side_effect=trigger,
+        ) as udp:
+            self.assertFalse(await manager.async_try_connect(timeout=2.5))
+            first = manager.callback_trigger_diagnostics()
+            self.assertEqual(first["collector_callback_state"], "callback_identity_mismatch")
+            self.assertFalse(await manager.async_try_connect(timeout=0.1))
+            second = manager.callback_trigger_diagnostics()
+            self.assertEqual(udp.await_count, 2)
+
+        attempt = second["collector_callback_last_attempt"]
+        self.assertEqual(attempt["baseline_sessions"], 1)
+        self.assertEqual(attempt["trigger_result"], "no_reply")
+        self.assertEqual(attempt["identity_result"], "no_session")
+        self.assertEqual(second["collector_callback_state"], "callback_timeout")
+        self.assertEqual(collector.dtupn_queries, 1)
+        self.assertFalse(manager.session_handle.observed)
 
     async def test_unknown_wire_never_sends_at_after_fc1_on_same_socket(self) -> None:
         connected, queries, handle, _diagnostics = await self._exercise(

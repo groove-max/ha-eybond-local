@@ -438,7 +438,13 @@ class LinkConnectionMixin:
                             # Candidate ordering is permission, never evidence.
                             # A timeout, foreign PN or ambiguous socket set must
                             # never fall through to route/peer matching.
-                            self._note_callback_failure()
+                            # The negotiator may also identify an already-open
+                            # silent socket. It did not arrive with this trigger.
+                            self._note_callback_failure(
+                                new_identity=(
+                                    None if result.session_id in baseline else result
+                                )
+                            )
                             attempt["outcome"] = result.status
                             return False
                         # The exact-session challenge wrote only a strong PN

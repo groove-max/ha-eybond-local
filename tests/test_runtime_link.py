@@ -73,6 +73,7 @@ from custom_components.eybond_local.collector.session_identity_negotiator import
     ExactSessionIdentityResult,
     NEGOTIATION_IDENTIFIED,
 )
+from custom_components.eybond_local.collector.silent_session_probe import SessionObservation
 from custom_components.eybond_local.connection.session_registry import CallbackSessionRegistry
 from custom_components.eybond_local.models import CollectorInfo
 from custom_components.eybond_local.runtime.link import EybondRuntimeLinkManager, resolve_server_ip
@@ -1601,22 +1602,58 @@ class CallbackOnDemandPhase3Tests(unittest.TestCase):
             "callback_listener_unavailable",
         )
 
-    def test_callback_on_demand_identity_mismatch_does_not_claim(self) -> None:
+    def test_unavailable_channel_does_not_infer_mismatch_from_other_sessions(self) -> None:
         manager = self._manager(callback_on_demand=True, collector_pn=self._PN)
-        # A session arrives, but its PN is a DIFFERENT collector.
+        other = self._session(self._FOREIGN_PN, state="routed_at_text", shape="at_text")
         manager._transport = _FakeTransport(
-            connected=False,
-            connect_result=False,
-            observed_sessions=(self._session(self._FOREIGN_PN),),
+            connected=False, connect_result=False, observed_sessions=(other,),
         )  # type: ignore[assignment]
-        ok, _probe = self._run_connect(manager)
+        channel = _fake_identity_channel()
+        channel.available = False
+        with patch(
+            "custom_components.eybond_local.collector.silent_session_probe.SilentSessionIdentityProbeChannel",
+            return_value=channel,
+        ):
+            ok, probe = self._run_connect(manager)
         self.assertFalse(ok)
-        self.assertEqual(
-            manager.callback_trigger_diagnostics()["collector_callback_state"],
-            "callback_identity_mismatch",
-        )
-        # The foreign session is not owned by this entry.
-        self.assertEqual(manager._session_registry.owner_for_pn(self._FOREIGN_PN), "")
+        self.assertEqual(probe.await_count, 1)
+        diag = manager.callback_trigger_diagnostics()
+        attempt = diag["collector_callback_last_attempt"]
+        self.assertEqual(attempt["outcome"], "channel_unavailable")
+        self.assertEqual(diag["collector_callback_state"], "callback_timeout")
+
+    def test_callback_mismatch_requires_a_new_strong_unclaimed_identity(self) -> None:
+        for source, owner, expected in (
+            ("at_dtupn", "", "callback_identity_mismatch"),
+            ("at_dtupn", "other-entry", "callback_timeout"),
+            ("framed_heartbeat", "", "callback_timeout"),
+        ):
+            with self.subTest(source=source, owner=owner):
+                manager = self._manager(callback_on_demand=True, collector_pn=self._PN)
+                domain = CallbackSessionRegistry()
+                if owner:
+                    domain.claim(owner, collector_pn=self._FOREIGN_PN)
+                manager.set_callback_ownership(domain, "our-entry")
+                manager._transport = _FakeTransport(connect_result=False)  # type: ignore[assignment]
+                channel = _fake_identity_channel()
+                other = SessionObservation("new", self._FOREIGN_PN, source)
+                channel.snapshot_session_observations = lambda: (
+                    (other,) if manager._callback_trigger_count else ()
+                )
+                with patch(
+                    "custom_components.eybond_local.collector.silent_session_probe.SilentSessionIdentityProbeChannel",
+                    return_value=channel,
+                ):
+                    ok, _probe = self._run_connect(manager)
+                self.assertFalse(ok)
+                diag = manager.callback_trigger_diagnostics()
+                attempt = diag["collector_callback_last_attempt"]
+                self.assertEqual(attempt["baseline_sessions"], 0)
+                self.assertEqual(attempt["identity_result"], "foreign_identity")
+                self.assertEqual(diag["collector_callback_state"], expected)
+                self.assertNotIn(self._FOREIGN_PN, str(attempt))
+                self.assertEqual(domain.owner_for_pn(self._FOREIGN_PN), owner)
+                self.assertEqual(manager._session_registry.owner_for_pn(self._FOREIGN_PN), "")
 
     def test_foreign_identified_session_is_not_identity_ok_for_expected_pn(self) -> None:
         manager = self._manager(callback_on_demand=True, collector_pn=self._PN)

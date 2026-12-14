@@ -43,6 +43,10 @@ the GitHub release body should be rendered from the matching version section her
 
 ### Fixed
 
+- On a shared callback port, report a collector identity mismatch only when a
+  new connection in this attempt confirms a different, unclaimed identity.
+  An already connected second logger no longer masks a timeout (#105).
+
 - Keep G-ASCII measurement sensors after a restart even when only the family
   was identified and the collector has not reconnected yet. Auto adds the
   sensors on first detection without reloading a measurement-only entry

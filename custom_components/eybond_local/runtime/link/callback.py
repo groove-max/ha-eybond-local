@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from ...collector.session_identity_negotiator import (
+    ExactSessionIdentityResult,
+    NEGOTIATION_FOREIGN_IDENTITY,
+)
+from ...collector_identity import identity_source_is_strong, validated_collector_pn
 from .common import (
     CALLBACK_STATE_CLAIMED_BY_OTHER,
     CALLBACK_STATE_CONNECTED,
@@ -131,18 +136,27 @@ class LinkCallbackMixin:
 
         return bool(self._started and self._listener_status == "listening")
 
-    def _observed_foreign_session_exists(self, collector_pn: str) -> bool:
-        """Return whether an inbound session with a NON-matching PN is observed."""
+    def _observed_foreign_session_exists(
+        self, collector_pn: str, new_identity: ExactSessionIdentityResult | None
+    ) -> bool:
+        """Check for a confirmed foreign PN on this attempt's new socket."""
 
-        from ...collector_identity import pn_is_same_identity
+        if (
+            new_identity is None
+            or new_identity.status != NEGOTIATION_FOREIGN_IDENTITY
+            or not new_identity.session_id
+            or not identity_source_is_strong(new_identity.identity_source)
+        ):
+            return False
+        observed_pn = validated_collector_pn(new_identity.collector_pn)
+        if not observed_pn or pn_is_same_identity(collector_pn, observed_pn):
+            return False
+        # A sibling entry may reconnect on the shared listener during our wait.
+        return not self._callback_ownership_owner_for_pn(observed_pn)
 
-        for session in self._session_registry.observed_sessions():
-            observed_pn = str(session.collector_pn or "").strip()
-            if observed_pn and not pn_is_same_identity(collector_pn, observed_pn):
-                return True
-        return False
-
-    def _classify_callback_failure(self) -> tuple[str, str]:
+    def _classify_callback_failure(
+        self, new_identity: ExactSessionIdentityResult | None = None
+    ) -> tuple[str, str]:
         """Classify why a callback_on_demand attempt did not connect (typed)."""
 
         if not self._started or self._listener_status == "error":
@@ -160,7 +174,7 @@ class LinkCallbackMixin:
                 if owner and self._callback_entry_id and owner != self._callback_entry_id:
                     return CALLBACK_STATE_CLAIMED_BY_OTHER, owner
                 return CALLBACK_STATE_TIMEOUT, "session_not_yet_connected"
-            if self._observed_foreign_session_exists(collector_pn):
+            if self._observed_foreign_session_exists(collector_pn, new_identity):
                 return CALLBACK_STATE_IDENTITY_MISMATCH, ""
         return CALLBACK_STATE_TIMEOUT, ""
 
@@ -202,12 +216,14 @@ class LinkCallbackMixin:
         self._last_callback_state = state
         self._last_callback_detail = str(detail or "")
 
-    def _note_callback_failure(self) -> None:
+    def _note_callback_failure(
+        self, *, new_identity: ExactSessionIdentityResult | None = None
+    ) -> None:
         # Only meaningful for callback_on_demand; and only a real failure when we
         # are not connected (a heartbeat-only timeout keeps the CONNECTED state).
         if not self._reverse_discovery_enabled or self.connected:
             return
-        state, detail = self._classify_callback_failure()
+        state, detail = self._classify_callback_failure(new_identity)
         self._record_callback_state(state, detail)
 
     def _note_callback_connected(self) -> None:

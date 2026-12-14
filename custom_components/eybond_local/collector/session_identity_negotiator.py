@@ -355,6 +355,7 @@ class ExactSessionIdentityNegotiator:
                     session_id=selected.session_id,
                     collector_pn=strong_pn,
                     session_protocol=protocol,
+                    identity_source=post.identity_source,
                     probe_kind=probe_kind,
                 )
             self._reset_unknown_candidate()

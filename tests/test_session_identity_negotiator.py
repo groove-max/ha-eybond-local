@@ -325,6 +325,19 @@ class ExactSessionIdentityNegotiatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.status, NEGOTIATION_AMBIGUOUS)
         self.assertEqual(channel.probes, [])
 
+    async def test_foreign_identity_from_exact_probe_preserves_its_source(self):
+        channel = _Channel([SessionObservation(session_id="s1")], replies=[FOREIGN_PN])
+        result = await ExactSessionIdentityNegotiator().async_negotiate(
+            channel=channel,
+            expected_pn=FULL_PN,
+            baseline_session_ids=frozenset(),
+            deadline=_deadline(),
+        )
+        self.assertEqual(result.status, NEGOTIATION_FOREIGN_IDENTITY)
+        self.assertEqual(result.session_id, "s1")
+        self.assertEqual(result.collector_pn, FOREIGN_PN)
+        self.assertEqual(result.identity_source, "fc1_identity_challenge")
+
     async def test_foreign_strong_identity_sends_nothing(self):
         channel = _Channel(
             [
