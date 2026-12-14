@@ -7,7 +7,71 @@ the GitHub release body should be rendered from the matching version section her
 
 ## [Unreleased]
 
-### Added
+## [0.3.0-rc.2]
+
+### Upgrading from RC1
+
+This candidate focuses on recovering local readings, keeping settings across
+restarts and restoring the collector connection after learning. It is **not**
+the final 0.3.0 release and does not include Cloud Bridge or continuous BLE polling.
+
+- Update the complete integration, restart Home Assistant and **keep the existing
+  entry**. Check the build at the top of **Configure**, then confirm fresh values
+  on the entities used by your automations. No new scan or learning run is required.
+- **Anenji 4200, single-output Protocol 1 (0x3501):** review automations and
+  dashboards for programs 08/09. Output voltage and frequency now use selectors
+  (`select`) instead of numbers. Use the new entity IDs and options, not
+  `number.set_value`. Editing requires reported Standby, not Bypass.
+- A connected collector is not proof of fresh inverter data. After a complete
+  read outage, cached measurements expire after three polling intervals (minimum
+  60 seconds), at the next snapshot. Estimated energy stops accumulating from
+  expired power. This can make a previously hidden outage visible.
+
+### Connections and controls
+
+- G-ASCII sensors can appear after delayed Auto detection and survive restart
+  without a new scan (#110, #111). The collector heartbeat now waits its turn
+  alongside inverter requests (#39). Recovery handles additional empty FC4
+  replies, mixed AT/binary framing and specific unwrapped Modbus responses
+  (#6, #89, #92, #106). Shared listeners distinguish unrelated sessions from a
+  wrong collector (#105).
+- Preserve configured callback addresses and unrelated settings when switching
+  modes. Keep the chosen driver and explicit map consistent through save,
+  restart and return to Auto (#82, #93).
+- After active Shadow Learning, HA attempts to restore and verify the saved
+  destination even when a cloud response is lost. An uncertain command is
+  **not** sent again or counted as confirmed. Check recovery separately from
+  learning results and vendor-app timestamps (#46, #94, #95).
+- A support archive uses saved data by default. Live device queries and cloud
+  refresh are separate choices. Supported BLE diagnostics inspect an existing
+  collector; they do not replace its network connection.
+
+### Device coverage
+
+- Added Anern FGI-S5000 (5KU), SRNE SMX-II support and model-specific
+  Anenji improvements. Control availability depends on the exact variant.
+- New or expanded **read-only** profiles include LVYUAN, Xindun LS-T,
+  099E/VPHB and Q1. These require the correct explicit selection. Do not
+  choose a map just because a similar model answers the same query.
+- Corrected PI18 fault queries, 09C1 values and SMG power-flow reporting.
+  Updated sensors do not rewrite historical HA statistics.
+
+### Limits of this candidate
+
+Some collector firmware still has gaps during simultaneous local and cloud
+use. A successful rollback does not mean every cloud provider or inverter can
+complete Write Controls. Keep unverified controls opt-in and check readback;
+do not repeat a one-shot action after a lost acknowledgement.
+
+Upgrade checks use representative saved entries from 0.1.53, beta.5 and
+RC1 on HA 2026.2 and 2026.9. Recorded traffic replay covers SMG 6200 and
+PI30 MAX only. Check the [model catalog](https://groove-max.github.io/ha-eybond-local/en/devices/)
+for hardware evidence and limitations on other variants.
+
+<details>
+<summary>Technical changes, model evidence and diagnostic formats</summary>
+
+#### Added
 
 - Expand the manual, read-only EyeBond 099E/VPHB profile using the vendor
   map (#82): operating mode, solar controller charging current, status flags
@@ -41,7 +105,102 @@ the GitHub release body should be rendered from the matching version section her
   interprets the status bits. No controls, inferred power/energy or additional probes are
   enabled, and automatic full-09C1 identification is unchanged.
 
-### Fixed
+- Add the LVYUAN TY-SIC-6.5KBE-W1 read-only telemetry pack behind an EyeBond
+  dongle (6.5 kW / 48 V hybrid, Modbus RTU FC3 slave 1 at 9600 8N1 through the
+  transparent tunnel). The register map was recovered from a passive btsnoop
+  capture of the vendor app: 1068 CRC-valid exchanges, 125 distinct registers,
+  no write function codes present, so the pack exposes monitoring only. The
+  entities are cross-checked against the ValueCloud snapshot for the same
+  hardware. This map requires explicit selection; it never binds in Auto.
+  Adds the matching model-catalog entry with two private
+  sources, the support-capture policy and the modbus_catalog probe action that
+  reads the rating block for detection.
+
+  Seventeen runtime entities are now exposed, all taken from blocks the vendor
+  app already polls, so enabling them adds no traffic to the dongle: mains
+  voltage/current/frequency, output voltage/current/frequency, output active
+  and apparent power, load percent, battery voltage/current/SoC, input active
+  power, and four energy counters. Register 33290 is the mains/input active
+  power: across the capture it averages 1842 W against 1825 W at the output
+  register, a 99.1% ratio consistent with conversion loss, and it leads the
+  output reading by one cycle (+0.28 lag-1 correlation). Counters at
+  448/454/546/552 are hundredths of a kWh: each advanced 27 counts (0.27 kWh)
+  over 546 s against 0.277 kWh integrated from measured output power, a 2.5%
+  discrepancy. They form two source pairs, (448, 454) and (546, 552): within
+  a pair both counters advance on the same 94% of cycles, while across pairs
+  agreement drops to 78-89%. The low member of each pair is the daily counter
+  and the high member the lifetime total, because 448/546 read 14.x kWh and
+  fell between August and November, whereas 454/552 read several hundred kWh
+  and only grow. Which source is input and which is output is not provable
+  from a passive capture whose increments are nearly simultaneous, so the
+  entities are named Daily/Total Energy Counter A and B rather than claiming a
+  direction. Because the direction and word width are not proven, they carry no
+  state_class: Home Assistant keeps them
+  as readable raw values instead of creating energy statistics that would assert
+  a monotonic series. Register 33290 is likewise not published as canonical grid
+  power, since a passive capture cannot establish its sign or whether it is grid
+  import, export or a bus figure.
+  Adds canonical mappings for grid voltage/frequency/power, output power, load
+  and battery power/percent.
+
+- Add `tools/valuecloud_probe.py`, a read-only ValueCloud (SmartValue) probe
+  that prints the identity fields the local integration needs (devcode /
+  devaddr) plus the normalized cloud readings for one collector PN. It logs
+  in and reads only; it never writes to the collector, reroutes it or sends a
+  control command to the inverter.
+- Add explicit `wire raw_pi30` to the existing diagnostic command tool on
+  framed and AT collector sockets. Keep the normal driver, wire selection,
+  endpoint and UART unchanged; validate bounded CRC-protected replies on the
+  single reader and close an uncertain diagnostic socket without retrying.
+  Preserve confirmation for free-form ASCII commands and export wire evidence
+  plus configured connection axes before/after the run. This enables targeted
+  transport comparison, not automatic detection or a confirmed #6 repair.
+
+- Add nine model-scoped controls for the single-output Anenji 4200 24 V
+  (layout 1, model 0x3501) from the owner's report in #88, retaining untested
+  status and explicit entity activation. Add SUF and correct its Auto Bypass
+  labels. Use discrete output-voltage/frequency selectors under the existing
+  capability keys, editable only in Standby; obsolete number entities are
+  replaced, so review automations referring to those entities. The owner's
+  follow-up led to FC16 for battery type and one-shot EQ (#88);
+  both remain opt-in and untested in the built-in overlay. EQ requires
+  Flooded/User plus enabled equalization; no completed EQ cycle is claimed.
+  Program 46 uses the reported 0–500 A LCD range (0 disables protection), not
+  a universal SMG limit. Do not infer voltage dependencies, unknown activation
+  registers or compatibility with a similarly named 120 V AC variant.
+
+- Add a manually selected experimental `EyeBond 099E / VPHB` read-only driver
+  for the common status fields investigated in #82. The vendor map expands
+  the initial ten readings. A single query handles validated 78/84-byte replies;
+  there are no controls or automatic model inference. Field confirmation is
+  partial, including for temperature meanings and the load-percentage basis.
+
+- Add an explicit query-only BLE collector inspection to existing entries'
+  diagnostic tools, through Home Assistant Bluetooth (local adapter or active
+  ESPHome Proxy). Read identity, firmware and endpoint without provisioning or
+  settings changes. Preserve partial results, bind support evidence only to a
+  matching PN and unchanged device scope, and finish cleanup on dialog abort.
+  Optional signed JSON downloads and support archives reuse the latest-diagnostic
+  cache. This does not add BLE endpoint management or prove callback support.
+
+- Include the latest matching redacted diagnostic attempt in support archives,
+  with its original time, route and build identity. Bound the optional cache to
+  1 MiB per entry and a seven-day inclusion window; do not reuse evidence across
+  changed collector/inverter identities or rerun commands during attachment.
+- Add passive structural candidate reports for SmartClient vendor variants
+  `099E_06` and `09D5_01` using saved FC4 request/reply bytes. These static-analysis
+  descriptors do not establish device support, decode sensors, change polling
+  or enable controls.
+
+- Add explicit `payload_hex` diagnostic commands for developer-supplied binary
+  protocols (#82). Require the diagnostic-only `raw` codec, an explicit FC4
+  route and confirmation; send the supplied bytes unchanged with no retries,
+  automatic detection or profile changes. Distinguish an empty transport reply
+  from received bytes without claiming decoded telemetry. Preserve known
+  identity-range masking in shareable results. This does not add a Manyi driver
+  or change normal polling; physical-device verification is still needed.
+
+#### Fixed
 
 - On a shared callback port, report a collector identity mismatch only when a
   new connection in this attempt confirms a different, unclaimed identity.
@@ -161,12 +320,6 @@ the GitHub release body should be rendered from the matching version section her
   agree (#93). A real-HA test drives the options manager through save, reset
   and reload with a non-Auto hint already in entry data; the polling scheduler
   now uses the same options-then-data resolution as startup.
-
-The following development changes are not part of the frozen 0.3.0-rc.1 release.
-The common connection, BLE lifecycle and editability repairs are recorded under
-RC1 below; newer model features remain here.
-
-### Fixed
 
 - Preserve the August rating-block words that actually differ in the LVYUAN
   fixtures. The saved capture documented the 40/480/420/552/544 V thresholds in
@@ -302,7 +455,7 @@ RC1 below; newer model features remain here.
   Pinning `fingerprint.layout_code` to `equals 480` therefore made a live unit
   fail detection and surface `driver_unbound` with an empty driver. Detection
   now binds word 16646 (6 kW class, constant across all captured cycles), and
-  the pack is explicitly provisional. Word 16650 is NOT identity evidence: it is
+  the pack is explicitly provisional, even after manual selection. Word 16650 is NOT identity evidence: it is
   one of the user-settable charge thresholds above, and it read 55.2 V in both
   observations only because it was never edited. Pinning it, even as a wide
   500-600 V range, still made an automatic exact-model claim rest on a value the
@@ -364,7 +517,7 @@ RC1 below; newer model features remain here.
   check of first-query loss without assuming it caused #43, changing settings,
   accepting an advertised PN or retrying configuration writes.
 
-- Fix fragmented BLE AT replies in the 0.3 development line: continue consuming
+- Fix fragmented BLE AT replies: continue consuming
   notifications after a partial header, keep notifications separate from GATT
   read snapshots, and wait for a complete or settled response. Reuse the 0.4
   response assembler without adding its BLE runtime or setup UX. Commands are
@@ -374,107 +527,7 @@ RC1 below; newer model features remain here.
   reproduced receive-path errors; it does not yet establish the cause of #43
   or validate that collector's endpoint management.
 
-### Added
-
-- Add the LVYUAN TY-SIC-6.5KBE-W1 read-only telemetry pack behind an EyeBond
-  dongle (6.5 kW / 48 V hybrid, Modbus RTU FC3 slave 1 at 9600 8N1 through the
-  transparent tunnel). The register map was recovered from a passive btsnoop
-  capture of the vendor app: 1068 CRC-valid exchanges, 125 distinct registers,
-  no write function codes present, so the pack exposes monitoring only. The
-  entities are cross-checked against the ValueCloud snapshot for the same
-  hardware, and the count grows to seventeen in the follow-up entries below.
-  Adds the matching model-catalog entry with two private
-  sources, the support-capture policy and the modbus_catalog probe action that
-  reads the rating block for detection.
-
-  Seventeen runtime entities are now exposed, all taken from blocks the vendor
-  app already polls, so enabling them adds no traffic to the dongle: mains
-  voltage/current/frequency, output voltage/current/frequency, output active
-  and apparent power, load percent, battery voltage/current/SoC, input active
-  power, and four energy counters. Register 33290 is the mains/input active
-  power: across the capture it averages 1842 W against 1825 W at the output
-  register, a 99.1% ratio consistent with conversion loss, and it leads the
-  output reading by one cycle (+0.28 lag-1 correlation). Counters at
-  448/454/546/552 are hundredths of a kWh: each advanced 27 counts (0.27 kWh)
-  over 546 s against 0.277 kWh integrated from measured output power, a 2.5%
-  discrepancy. They form two source pairs, (448, 454) and (546, 552): within
-  a pair both counters advance on the same 94% of cycles, while across pairs
-  agreement drops to 78-89%. The low member of each pair is the daily counter
-  and the high member the lifetime total, because 448/546 read 14.x kWh and
-  fell between August and November, whereas 454/552 read several hundred kWh
-  and only grow. Which source is input and which is output is not provable
-  from a passive capture whose increments are nearly simultaneous, so the
-  entities are named Daily/Total Energy Counter A and B rather than claiming a
-  direction. Because the direction and word width are not proven, they carry no
-  state_class at all and are marked diagnostic: Home Assistant then keeps them
-  as readable raw values instead of creating energy statistics that would assert
-  a monotonic series. Register 33290 is likewise not published as canonical grid
-  power, since a passive capture cannot establish its sign or whether it is grid
-  import, export or a bus figure.
-  Adds canonical mappings for grid voltage/frequency/power, output power, load
-  and battery power/percent.
-
-- Add `tools/valuecloud_probe.py`, a read-only ValueCloud (SmartValue) probe
-  that prints the identity fields the local integration needs (devcode /
-  devaddr) plus the normalized cloud readings for one collector PN. It logs
-  in and reads only; it never writes to the collector, reroutes it or sends a
-  control command to the inverter.
-- Add explicit `wire raw_pi30` to the existing diagnostic command tool on
-  framed and AT collector sockets. Keep the normal driver, wire selection,
-  endpoint and UART unchanged; validate bounded CRC-protected replies on the
-  single reader and close an uncertain diagnostic socket without retrying.
-  Preserve confirmation for free-form ASCII commands and export wire evidence
-  plus configured connection axes before/after the run. This enables targeted
-  transport comparison, not automatic detection or a confirmed #6 repair.
-
-- Add nine model-scoped controls for the single-output Anenji 4200 24 V
-  (layout 1, model 0x3501) from the owner's report in #88, retaining untested
-  status and explicit entity activation. Add SUF and correct its Auto Bypass
-  labels. Use discrete output-voltage/frequency selectors under the existing
-  capability keys, editable only in Standby; obsolete number entities are
-  replaced, so review automations referring to those entities. The owner's
-  follow-up supports FC06 battery-type selection and a one-shot EQ command;
-  both remain opt-in and untested in the built-in overlay. EQ requires
-  Flooded/User plus enabled equalization; no completed EQ cycle is claimed.
-  Program 46 uses the reported 0–500 A LCD range (0 disables protection), not
-  a universal SMG limit. Do not infer voltage dependencies, unknown activation
-  registers or compatibility with a similarly named 120 V AC variant.
-
-- Add a manually selected experimental `EyeBond 099E / VPHB` read-only driver
-  for the common status fields investigated in #82. Decode ten measurements
-  from strict 78/84-byte replies, retain the complete diagnostic payload, and
-  send only one status query per poll. No automatic detection, model inference,
-  controls, charge-current guess or derived PV power. Offline replay is covered;
-  #82 now provides partial field corroboration on Manyi hardware. Temperature
-  meanings, the load-percentage basis, inactive input fields and long-term
-  cloud coexistence remain unconfirmed.
-
-- Add an explicit query-only BLE collector inspection to existing entries'
-  diagnostic tools, through Home Assistant Bluetooth (local adapter or active
-  ESPHome Proxy). Read identity, firmware and endpoint without provisioning or
-  settings changes. Preserve partial results, bind support evidence only to a
-  matching PN and unchanged device scope, and finish cleanup on dialog abort.
-  Optional signed JSON downloads and support archives reuse the latest-diagnostic
-  cache. This does not add BLE endpoint management or prove callback support.
-
-- Include the latest matching redacted diagnostic attempt in support archives,
-  with its original time, route and build identity. Bound the optional cache to
-  1 MiB per entry and a seven-day inclusion window; do not reuse evidence across
-  changed collector/inverter identities or rerun commands during attachment.
-- Add passive structural candidate reports for SmartClient vendor variants
-  `099E_06` and `09D5_01` using saved FC4 request/reply bytes. These static-analysis
-  descriptors do not establish device support, decode sensors, change polling
-  or enable controls.
-
-- Add explicit `payload_hex` diagnostic commands for developer-supplied binary
-  protocols (#82). Require the diagnostic-only `raw` codec, an explicit FC4
-  route and confirmation; send the supplied bytes unchanged with no retries,
-  automatic detection or profile changes. Distinguish an empty transport reply
-  from received bytes without claiming decoded telemetry. Preserve known
-  identity-range masking in shareable results. This does not add a Manyi driver
-  or change normal polling; physical-device verification is still needed.
-
-### Changed
+#### Changed
 
 - Require an explicit choice before an experimental inverter map may bind.
   A catalog device can now declare explicit_selection_only, and such a
@@ -522,6 +575,8 @@ RC1 below; newer model features remain here.
   its complete checksum and recording the 12-byte extension separately from
   the vendor parser's nominal body. Retain strict known-layout matching; this
   is passive support evidence, not a new Manyi telemetry driver or field map.
+
+</details>
 
 ## [0.3.0-rc.1] - 2026-11-07
 
