@@ -5,20 +5,16 @@ different audiences. Use the first section for installation and day-to-day
 operation. The maintainer references describe implementation boundaries and
 release work; they are not required to use the integration.
 
-## Documentation policy
-
-Committed documentation describes the product. It does not describe one
-installation. Do not put a site name, a household, a person's deployment, a
-LAN or Tailscale address, a collector serial or PN, or a dated incident from
-one unit into `docs/`, `README`, `CONTRIBUTING`, or architecture notes. State
-what any collector of that class can do. Installation-specific evidence
-belongs in local notes that are not part of the published tree.
-
 ## User guides
 
 Start with the [online English](https://groove-max.github.io/ha-eybond-local/en/)
 or [Ukrainian](https://groove-max.github.io/ha-eybond-local/uk/) guide. The site
 publishes only selected user documentation; maintenance references remain here.
+
+**Already using RC1?** [RC2 upgrade checklist](user/INSTALLATION.md#upgrade) ·
+[Перехід із RC1 на RC2](user/INSTALLATION.uk.md#upgrade). If readings have
+stopped, [identify the failed connection](user/TROUBLESHOOTING.md) before
+changing the profile or removing the entry.
 
 ### Essential guides / Основні посібники
 
@@ -48,6 +44,15 @@ publishes only selected user documentation; maintenance references remain here.
 - [ESP EyeBond Collector](https://github.com/groove-max/esp-eybond-collector) — community firmware bridge for inverters without a factory collector (detected and supported automatically; see [Collector Management](user/COLLECTOR_MANAGEMENT.md#virtual-bridge-collectors))
 
 Ukrainian readers can also use the [Ukrainian README](../README.uk.md).
+
+## Documentation policy
+
+Committed documentation describes the product. It does not describe one
+installation. Do not put a site name, a household, a person's deployment, a
+LAN or Tailscale address, a collector serial or PN, or a dated incident from
+one unit into `docs/`, `README`, `CONTRIBUTING`, or architecture notes. State
+what any collector of that class can do. Installation-specific evidence
+belongs in local notes that are not part of the published tree.
 
 ## Contributing and maintenance
 

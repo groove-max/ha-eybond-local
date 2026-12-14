@@ -133,6 +133,18 @@ port may be rejected even when the router forwards it correctly.
 
 ## Troubleshooting
 
+### After moving from a remote network to the same LAN
+
+Check the **existing entry**, even if a new scan finds the collector. Compare
+the HA listener address with the current LAN address. The advertised TCP
+address and port must reach HA from the collector (normally TCP 8899). The
+discovery destination and UDP port must reach the collector from HA (normally
+UDP 58899). A router's external UDP port may differ from the local port.
+Remove obsolete overrides only if the route has actually changed.
+
+A successful scan does not confirm that the saved callback route works.
+Verify the PN and a fresh inverter reading before changing anything else.
+
 ### The collector is not found
 
 Check:

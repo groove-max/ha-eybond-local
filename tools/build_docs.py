@@ -184,7 +184,7 @@ def main() -> None:
     }})
     generated["devices"] = (
         "# Inverter model catalog\n\nEach page describes a recorded variant, not every device from a brand. "
-        "The catalog follows current main; some support is newer than published beta.5. "
+        "Support listed here may be newer than your installed build. "
         f"[How to read compatibility]({BASE}en/compatibility/).\n\n" + catalog_table(records, BASE, "en")
     )
     built = []
@@ -221,8 +221,9 @@ def main() -> None:
                        "site_url": BASE + language + "/", "nav": nav})
         config["theme"].update({"language": language, "custom_dir": "docs-source/overrides"})
         config["extra"].update({"public_url": BASE, "google_site_verification": token,
-            "version_notice": "0.3 development docs · main fixes may be newer than published beta.5" if language == "en"
-            else "Документація розробки 0.3 · main може містити новіші виправлення, ніж beta.5"})
+            "version_notice": "Docs for main · Check your build" if language == "en"
+            else "Посібники main · Перевірити збірку",
+            "upgrade_url": BASE + language + "/installation/#upgrade"})
         # Match GitHub heading fragments, including Ukrainian and underscores.
         for extension in config["markdown_extensions"]:
             if isinstance(extension, dict) and "toc" in extension:

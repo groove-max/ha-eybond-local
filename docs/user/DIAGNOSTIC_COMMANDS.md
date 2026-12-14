@@ -37,7 +37,7 @@ queries. Missing firmware, port or protocol values are not filled with defaults.
 Reading an endpoint does **not** verify TCP callback or endpoint restoration.
 Closing the dialog cancels the attempt and completes connection cleanup.
 
-On newer main builds, the JSON records connection readiness and per-query
+In RC2, the JSON records connection readiness and per-query
 transport evidence: whether the GATT write returned, notification counts/byte
 counts, candidate reply lengths, GATT read results/errors, the response source,
 and elapsed time. Ignored fragments are counted by category (placeholder,
@@ -358,4 +358,5 @@ Check that:
 
 If the same developer-provided scenario still fails, report the visible error
 and the shareable command result first. Create a Support Archive only if asked:
-archive creation may perform additional reads when the inverter is unidentified.
+RC2 uses saved evidence by default. Leave live diagnostics and cloud refresh
+off unless specifically requested. RC1 can initiate device reads during export.

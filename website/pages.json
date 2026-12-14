@@ -27,13 +27,13 @@
         "source": "docs/user/INSTALLATION.md",
         "label": "Install & update",
         "title": "Install EyeBond Local with HACS or manually",
-        "description": "Choose stable, beta or a main test build; install, update and roll back EyeBond Local without mixing files or losing track of the installed version."
+        "description": "Install EyeBond Local, upgrade from RC1, check the installed build and existing automations, or return to a previous release."
       },
       "uk": {
         "source": "docs/user/INSTALLATION.uk.md",
         "label": "Встановлення",
         "title": "Встановлення EyeBond Local через HACS або вручну",
-        "description": "Оберіть стабільну версію, бету або main, встановіть чи оновіть EyeBond Local без змішування файлів і з можливістю повернення."
+        "description": "Встановіть EyeBond Local або оновіть RC1. Перевірте збірку й наявні автоматизації та дізнайтеся, як повернутися до попередньої версії."
       }
     },
     {

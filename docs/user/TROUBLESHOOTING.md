@@ -2,9 +2,40 @@
 
 [Українська](TROUBLESHOOTING.uk.md)
 
+Keep the existing setup and collect evidence before resetting or deleting the
+integration. A collector connection, inverter response and vendor-cloud update
+are different stages; identify which one stopped.
+
+| What you see | Where to start |
+|---|---|
+| No collector listed | [First connection](GETTING_STARTED.md). On a routed subnet, include the known IP. |
+| Connected collector, no inverter values | Check detection status and [whether the model needs a manual map](COMPATIBILITY.md#maps). |
+| HA updates, vendor app does not | [Check the connection mode and last sample time](#cloud-updates-stop). |
+| Recovery requested after learning | [Restore the connection](LEARNING.md#recovery), not another learning run. |
+| Need to document an outage | [Save evidence](HELP.md) before restarting. Leave live queries off in RC2. |
+
+## Collector not found or callback fails
+
+Check collector Wi-Fi, HA's selected interface and the return route from the
+collector. For another subnet, enter its known IP instead of expecting local
+broadcast to cross the router. A reply on UDP 58899 is not proof of a TCP
+callback or verified identity. [Connection guide](GETTING_STARTED.md) and
+[advanced routed setup](REMOTE_SETUP.md) explain the addresses and ports.
+
+Check the PN, particularly when several collectors share a TCP listener.
+An existing sibling collector reconnecting does not confirm a response from the
+target. If setup could not create an entry, note the exact error and time.
+
+## Collector exists but inverter sensors do not
+
+Runtime identifies the inverter after the collector is added. Check **Poll
+Context** and detection status; verify the inverter cable and UART settings
+against the manufacturer's information. Do not cycle through unrelated drivers.
+Create a [Support Archive](SUPPORT_ARCHIVE.md) if detection cannot complete.
+
 ## HA address after a restart or network change
 
-Current main preserves the configured HA listener/callback address even if its
+From RC2, HA preserves the configured HA listener/callback address even if its
 LAN interface is temporarily absent during startup. Automatic selection is only
 used when no address is configured, and excludes known Docker/internal host
 interfaces. The TCP listener's wildcard bind address is not an address to give
@@ -16,25 +47,6 @@ connection settings. Updating does not guess the former address. If HA's LAN IP
 really changed, update it explicitly there. Preserve any separately configured
 advertised/NAT address and port; do not delete the entry or change the inverter
 profile, UART or vendor-cloud endpoint for this issue.
-
-Keep the existing setup and collect evidence before resetting or deleting the
-integration. A collector connection, inverter response and vendor-cloud update
-are different stages; identify which one stopped.
-
-## Collector not found or callback fails
-
-Check collector Wi-Fi, HA's selected interface and the return route from the
-collector. For another subnet, enter its known IP instead of expecting local
-broadcast to cross the router. A reply on UDP 58899 is not proof of a TCP
-callback or verified identity. [Connection guide](GETTING_STARTED.md) and
-[advanced routed setup](REMOTE_SETUP.md) explain the addresses and ports.
-
-## Collector exists but inverter sensors do not
-
-Runtime identifies the inverter after the collector is added. Check **Poll
-Context** and detection status; verify the inverter cable and UART settings
-against the manufacturer's information. Do not cycle through unrelated drivers.
-Create a [Support Archive](SUPPORT_ARCHIVE.md) if detection cannot complete.
 
 ## Readings are unavailable, stale or zero
 
@@ -48,7 +60,7 @@ For intermittent gaps, retain automatic polling or increase an overly short
 manual interval. **Poll Duration**, **Poll Utilization** and **Recommended Poll
 Interval** help explain whether requests fit. Faster polling is not a general fix.
 
-Development builds after 0.3.0-rc.1 expire cached inverter measurements after
+Starting with RC2, HA expires cached inverter measurements after
 a complete read outage of three poll intervals, with a minimum of 60 seconds.
 Expiry is applied when the runtime next builds a snapshot; a collector heartbeat
 alone does not renew it. The collector may therefore remain connected while its
@@ -66,6 +78,11 @@ transition or a learning protection hold) from **Cloud + Home Assistant**.
 Some users see cloud telemetry pause in the latter mode while HA readings keep
 changing. Its cause and a general fix remain unconfirmed; neither a restart nor
 a longer interval is a proven universal solution.
+
+If polling runs about every 10 seconds, try a temporary 30-second interval in
+**Configure → Polling and inverter detection**. Leave the mode and other
+settings alone. Compare gaps over equal periods, then restore the previous
+polling policy. This checks for a possible link to polling load, not the cause.
 
 When practical, collect a Support Archive during the event before restarting.
 Report the version/commit, mode, local time/time zone, last cloud data time,
@@ -93,7 +110,7 @@ battery or change bypass settings to test this.
 
 Fully restart HA. Keep only the intended integration directory inside
 `custom_components`; backup copies with the same manifest can load old code.
-Record the commit for main builds, even if the displayed version is beta.5.
+For a main build, report the commit or source ID as well as the displayed version.
 [Installation and rollback](INSTALLATION.md).
 
 ## Still stuck?

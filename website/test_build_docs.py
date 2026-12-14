@@ -27,6 +27,43 @@ class DocumentationBuildTests(unittest.TestCase):
         for name in build_docs.SPEC["assets"]:
             build_docs.source_path("docs/images/" + name)
 
+    def test_core_user_paths_match_home_assistant_menu_labels(self):
+        """Check the actual labels used in both guides, not just the section titles."""
+        component = ROOT / "custom_components/eybond_local"
+        for language in ("en", "uk"):
+            labels = "strings.json" if language == "en" else "translations/uk.json"
+            ui = json.loads((component / labels).read_text())
+            flow = json.loads((component / f"flow_translations/{language}.json").read_text())
+            actions = flow["common"]["dynamic"]
+            steps = ui["options"]["step"]
+            menu = steps["init"]["menu_options"]
+            paths = {
+                "getting-started": [
+                    ui["config"]["step"]["collector_network"]["menu_options"]["auto"],
+                    menu["runtime"],
+                ],
+                "compatibility": [menu["inverter_protocol"], menu["experimental_map"]],
+                "learning": [
+                    menu["cloud_tools"],
+                    steps["cloud_tools"]["menu_options"]["shadow_learning"],
+                    actions["cloud_learning_method_read_only"],
+                    actions["cloud_learning_method_active"],
+                    actions["shadow_learning_restore_action"],
+                    actions["cloud_learning_protected_retry_action"],
+                ],
+                "help": [
+                    menu["diagnostics"],
+                    steps["diagnostics"]["menu_options"]["create_support_package"],
+                    steps["create_support_package"]["data"]["live_capture"],
+                ],
+            }
+            for slug, expected in paths.items():
+                page = next(p for p in build_docs.SPEC["pages"] if p["slug"] == slug)
+                guide = " ".join((ROOT / page[language]["source"]).read_text().split())
+                for label in expected:
+                    with self.subTest(language=language, slug=slug, label=label):
+                        self.assertIn(label, guide)
+
     def test_rewrites_markdown_html_badges_and_references(self):
         text = '''[Setup](docs/user/GETTING_STARTED.md#check-readings-before-controls)
 <img src="docs/images/device-overview.png" alt="Example">

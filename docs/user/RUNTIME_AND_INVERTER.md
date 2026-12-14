@@ -4,6 +4,13 @@ EyeBond Local adds the collector first and identifies the inverter while the
 integration is running. This guide explains what happens after setup and how to
 use **Polling and inverter detection**.
 
+| Task | Section |
+|---|---|
+| Check which protocol matched | [Detection and driver selection](#polling-and-inverter-detection) · [Manual maps](COMPATIBILITY.md#maps) |
+| Change the interval or understand delayed settings | [Sensor refresh mode](#sensor-refresh-mode) |
+| Find a missing control | [Control mode](#control-mode) · [Disabled and unavailable entities](#available-unavailable-and-disabled-entities) |
+| A setting did not stick | [Unconfirmed Modbus writes](#unconfirmed-modbus-writes) |
+
 ## What happens after setup
 
 1. Home Assistant owns one verified collector session.
@@ -16,6 +23,10 @@ use **Polling and inverter detection**.
 The inverter may appear after the collector. A slow protocol or a Full scan can
 take more than one normal polling interval. **Poll Context** shows whether the
 integration is detecting an inverter, reading it, or only checking the collector.
+
+If G-ASCII is identified only after startup, its sensors can appear later on
+the same entry. Wait for a successful read before checking which entities
+are enabled. Re-adding the collector is unnecessary.
 
 ### PI30 sensor categories
 
@@ -70,7 +81,7 @@ change inverter settings.
 
 ## Brand and model on the enclosure
 
-In current `main`, open **Settings → Devices & Services → EyeBond Local →
+Open **Settings → Devices & Services → EyeBond Local →
 Configure → Inverter display** to enter an optional **Brand on the enclosure**
 and **Model on the enclosure**. For example, an Anenji-branded inverter can keep
 the detected Sandisolar / Protocol 4 technical profile while showing its retail
@@ -115,13 +126,15 @@ collector endpoint or cloud profile.
 
 - **Fast: first confirmed protocol** is the normal default. It stops after the
   first reliable driver match and gives the shortest setup time.
-- **Full scan: check all protocols** tests every supported driver. Use it when
+- **Full scan: check all protocols** checks all eligible automatic drivers. Use it when
   an inverter is known to answer through more than one protocol, or when a
   developer asks for a complete comparison.
 
 Full scan can take noticeably longer. It is not a deeper network scan and does
 not search more collector IP addresses; it only checks more inverter protocols
-through the already connected collector.
+through the already connected collector. It does not try every transport or
+select a manual-only map. Use **Configure → Choose experimental inverter map**
+only for [a matching documented variant](COMPATIBILITY.md#maps).
 
 ### PI30 flag command case
 
@@ -200,6 +213,7 @@ known values without being reported as freshly measured.
 ### PI30: a missed reply during polling
 
 If one PI30 request fails, readings returned by the other requests still update.
+This partial-read policy is separate from a [complete loss of inverter readings](TROUBLESHOOTING.md#readings-are-unavailable-stale-or-zero).
 The last confirmed basic readings and operating mode can remain visible for up
 to two minutes, or three polling intervals if that is longer. If they still
 cannot be read, only the affected readings become unavailable. They return
@@ -248,7 +262,7 @@ Check the actual setting before another write. For support, keep the debug log
 around the failure and any subsequent normal command; do not repeat a one-shot
 action such as battery equalization just to reproduce the error.
 
-For SMG settings, newer development builds also retain
+For SMG settings, RC2 also retains
 `runtime_capability_write_confirmation` in Support Archive diagnostics when
 the acknowledgement fails. `write_status` describes the acknowledgement;
 `first_full_poll_value` and `latest_full_poll_value` describe independent normal
@@ -259,7 +273,7 @@ before a restart, reconnect or another setting write replaces the evidence.
 
 ## MUST PV/PH18 power and energy corrections
 
-The unreleased test build corrects several readings in the MUST PV/PH18 map:
+RC2 corrects several readings in the MUST PV/PH18 map:
 
 - **Load Power** uses the load measurement, not the inverter converter's power.
   The existing entity ID is retained. **Inverter Power** is a separate signed
@@ -294,7 +308,7 @@ just to clear the old total.
 
 ### PV3300 direction and load percentage
 
-For a device identified as **MUST PV3300**, the test build also corrects **Load
+For a device identified as **MUST PV3300**, RC2 also corrects **Load
 Percent** and the signs used for battery/grid energy flows. Positive **Battery
 Power** and **Battery Current** mean charging; negative means discharging.
 Positive **Grid Power** means import; negative means export. The manufacturer's
@@ -347,7 +361,7 @@ to your exact model and battery.
 PV3300 and PV3900 devices with supported BMS communication now expose **Battery State of
 Charge** directly from the BMS, not an estimate from battery voltage. Separate
 **BMS Battery Voltage**, **BMS Battery Current** and **BMS Battery Temperature**
-appear under inverter diagnostics. Update the main test build and restart HA;
+appear under inverter diagnostics. After updating and restarting HA,
 there is no need to re-add the device or enable Full Control for these readings.
 
 These BMS readings do not replace the inverter's existing battery measurements.
@@ -361,20 +375,20 @@ continues; after a failure or an empty BMS response the integration retries afte
 one minute, or five minutes if the device explicitly rejects the command/address.
 A genuine 0% SOC with valid BMS data remains 0%. PV3900 adds only the BMS
 readings; unlike PV3300, it keeps the common load-percentage and direction
-conventions. Other MUST models keep their existing map. A Support Archive also includes a separate bounded raw BMS read
-for troubleshooting.
+conventions. Other MUST models keep their existing map. On PV3300, [optional live diagnostics](SUPPORT_ARCHIVE.md#optional-live-device-checks)
+can also read the raw BMS block for troubleshooting.
 
 ## SRNE partial battery / PV readings
 
 Some SRNE firmware rejects a combined battery/PV request while answering smaller
-documented groups. The test build tries those groups only after an explicit
+documented groups. The SRNE driver tries those groups only after an explicit
 unsupported-address reply, not after a timeout. Available readings continue
 updating; unsupported groups stay unavailable. No setup change is needed, and
 this does not add inverter controls.
 
 ## Hopewind / Bluesun profile
 
-The test build adds **Hopewind String (Protocol 0237)** telemetry, checked against
+RC2 includes **Hopewind String (Protocol 0237)** telemetry, checked against
 local register readings from a Bluesun BSM15K-B. Keep detection on **Auto**.
 The integration shows a protocol-family name because these replies do not prove
 an exact retail model.
@@ -407,15 +421,14 @@ The documented active-ratio write range stops at 100%. A firmware value such as
 Absolute-power and signed reactive/power-factor writes are not included yet;
 they need rated-power-dependent limits or additional numeric validation.
 
-Creating a Support Archive reads these settings too. It does not change those
-settings. SmartClient currently supports
+An archive with live diagnostics enabled can read these settings without
+changing them. SmartClient currently supports
 read-only cloud analysis, not active control learning; selecting Full Control
 does not bypass that limitation.
 
 ## EyeBond 09C1 family
 
-The unreleased test code includes this read-only profile for the protocol
-captured on a ZL Power GSIII. Keep detection on **Auto**. A matching inverter
+This read-only profile matches the protocol captured on a ZL Power GSIII. Keep detection on **Auto**. A matching inverter
 appears as **EyeBond 09C1 family**: the replies identify the protocol, not a
 unique retail model or serial number. A similar brand/model name alone is not
 enough to establish compatibility.
@@ -446,7 +459,7 @@ The channels are checked in turn, less frequently than the main readings, to
 limit extra load on the collector. Missing or outdated values become unavailable;
 they are not replaced with the other channel's value. After repeated failures,
 use **Re-check supported commands** to retry. The old `PV?` readings continue
-independently. A Support Archive includes both responses and sample ages.
+independently. When available, the Support Archive includes both responses and sample ages.
 
 For mains presence, use **Grid Available**. An absent grid during normal battery
 operation is not an inverter fault. A dashboard expecting cloud `Status` enum
@@ -465,8 +478,7 @@ under **Collector connection and cloud**.
 
 ## EyeBond Short-ASCII family
 
-This read-only profile is included in the unreleased test code. It supports
-one confirmed short-command protocol seen on some Anern and Maxinn inverters;
+This read-only profile supports one confirmed short-command protocol seen on some Anern and Maxinn inverters;
 the brand name alone does not establish compatibility.
 
 After normal collector setup, keep inverter detection on **Auto**. A matching
