@@ -9,6 +9,12 @@ the GitHub release body should be rendered from the matching version section her
 
 ### Added
 
+- Recognize **Anenji ANJ-4200W-24V-W** (Protocol 11, model 30724, 4200 W)
+  separately from other 4200 W inverters (#112). Keep aggregate readings
+  and show voltage, current, active power (W), apparent power (VA) and load
+  for each output by default. Also map PV temperature, OP2 alarms and SUF
+  priority. No new writes in Auto. See [register coverage](docs/architecture/SMG_PROTOCOL_MAPS.md#anenji-anj-4200w-24v-w).
+
 - Expand the manual, read-only EyeBond 099E/VPHB profile using the vendor
   map (#82): operating mode, solar controller charging current, status flags
   and diagnostic faults, from the same single status request. Read SOC from

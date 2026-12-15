@@ -20,7 +20,7 @@ class RuntimeInventoryTests(unittest.TestCase):
     def test_profile_names_are_derived_from_compiled_runtime_surfaces(self) -> None:
         names = runtime_profile_names()
 
-        self.assertEqual(len(names), 35)
+        self.assertEqual(len(names), 36)
         self.assertIn("modbus_catalog/fgi_5ku.json", names)
         self.assertIn("srne_modbus/smx_ii.json", names)
         self.assertIn("pi30_ascii/models/vmii_6200_31_07.json", names)
@@ -33,6 +33,7 @@ class RuntimeInventoryTests(unittest.TestCase):
         self.assertIn("modbus_smg/models/smg_6200.json", names)
         self.assertIn("modbus_smg/models/anenji_anj_6200_48pl.json", names)
         self.assertIn("modbus_smg/models/anenji_4200_protocol_1.json", names)
+        self.assertIn("modbus_smg/models/anenji_anj_4200w_24v_w.json", names)
         self.assertIn("modbus_smg/models/anenji_anj_5kw_48v_wifi.json", names)
         self.assertIn("modbus_smg/models/anenji_anj_11kw_48v_wifi_p.json", names)
         self.assertIn(
@@ -56,8 +57,8 @@ class RuntimeInventoryTests(unittest.TestCase):
         summary = inventory["summary"]
 
         self.assertEqual(summary["profiles"], len(inventory["profiles"]))
-        self.assertEqual(summary["profiles"], 35)
-        self.assertEqual(summary["capabilities"], 1352)
+        self.assertEqual(summary["profiles"], 36)
+        self.assertEqual(summary["capabilities"], 1393)
         # The separate PV3300 surface adds 27 controls: four owner-confirmed,
         # 23 untested. The common MUST surface remains wholly untested.
         # Exact Aninerel promotion adds five conditional, untested controls;
@@ -68,10 +69,11 @@ class RuntimeInventoryTests(unittest.TestCase):
         # The exact EASUN SMX-II restoration adds 35 legacy controls:
         # two previously tested and 33 conditional/untested. DF00 is deferred.
         # The 5KU write replay independently pins the tested subset.
-        self.assertEqual(summary["validation_state_counts"], {"tested": 503, "untested": 849})
+        # Issue #112 adds 40 conditional controls and one blocked topology selector.
+        self.assertEqual(summary["validation_state_counts"], {"tested": 503, "untested": 890})
         self.assertEqual(
             summary["support_tier_counts"],
-            {"blocked": 31, "conditional": 852, "standard": 469},
+            {"blocked": 32, "conditional": 892, "standard": 469},
         )
 
         profile_by_key = {item["profile_key"]: item for item in inventory["profiles"]}
@@ -97,6 +99,10 @@ class RuntimeInventoryTests(unittest.TestCase):
         self.assertIn("smg_modbus", profile_by_key)
         self.assertIn("modbus_smg_6200", profile_by_key)
         self.assertIn("modbus_smg_anenji_4200_protocol_1", profile_by_key)
+        self.assertEqual(
+            profile_by_key["modbus_smg_anenji_anj_4200w_24v_w"]["validation_state_counts"],
+            {"untested": 41},
+        )
         self.assertIn("modbus_smg_anenji_anj_5kw_48v_wifi", profile_by_key)
         self.assertIn("modbus_smg_anenji_anj_11kw_48v_wifi_p", profile_by_key)
         self.assertIn("modbus_smg_anenji_anj_11kw_48v_wifi_p_8401", profile_by_key)

@@ -38,6 +38,7 @@ from .models import MeasurementDescription
 from .platform_context import setup_measurement_entities
 
 _DEVICE_CLASS_MAP: dict[str, SensorDeviceClass] = {
+    "apparent_power": getattr(SensorDeviceClass, "APPARENT_POWER", "apparent_power"),
     "battery": SensorDeviceClass.BATTERY,
     "current": SensorDeviceClass.CURRENT,
     "energy": SensorDeviceClass.ENERGY,

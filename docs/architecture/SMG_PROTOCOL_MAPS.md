@@ -36,6 +36,49 @@ limited, not presented as complete vendor documentation. The sanitized
 `tests/fixtures/smg_protocol_11_7904.json` replay covers the unknown 6200 W
 fingerprint from issue #41. A read capture does not verify writes.
 
+## Anenji ANJ-4200W-24V-W
+
+The [#112 capture](https://github.com/groove-max/ha-eybond-local/issues/112)
+has layout 11 (184), model 30724 / `0x7804` (171) and 4200 W (643).
+All three are required. Neither the power nor EyeBond devcode 6514 alone
+selects this profile. The field IDs in the owner's cloud metadata match
+EyeBond agreement 1972 (source record `register_map_eybond_1972`). This
+shared XML is a map, not a successful local read or write.
+
+| Reading | Output 1 | Output 2 | Total |
+| --- | --- | --- | --- |
+| Voltage (0.1 V) | 210 (existing `output_voltage`) | 244 | — |
+| Current (0.1 A) | 235 | 236 | 211 |
+| Active power (W) | 237 | 239 | 213 |
+| Apparent power (VA) | 238 | 240 | 214 |
+| Load (%) | 242 | 243 | 225 |
+
+The initial archive covers the totals, output 1 voltage, PV temperature (228),
+LCD icons (231, high byte bits 2–5, active low) and settings through 353.
+The [three follow-up samples](https://github.com/groove-max/ha-eybond-local/issues/112#issuecomment-7752941815)
+show 94/125, 143/165 and 139/166 at 239/240. Output 2 voltage times current
+gives about 125, 166 and 166 VA respectively. This supports 239 = W and
+240 = VA, unlike the OP2 6200 profile. The DessMonitor export is consistent
+with that order but was sampled 21–29 seconds earlier, not simultaneously.
+
+The two outputs are not assumed to be independent AC phases. Normal polls
+and live support captures request **235–240** and **242–244** separately;
+identification does not require them. Register 241 is not in the map.
+A rejected block leaves its readings unavailable, never computed from totals.
+All ten output readings and four totals are enabled by default.
+
+Register 301 adds SUF (4), not ZEC. The agreement also covers battery
+type (322), float delay (330), mains output and lithium activation (338–339),
+SOC thresholds (341–344), discharge limit (351), OP1 cutoff (352),
+OP2 overload threshold (353), and one-shot equalization (425).
+OP2 permission (354) is XML-only. Exclude it from the poll, support capture
+and controls: a capability alone can trigger an out-of-block read, and a
+timeout would interrupt telemetry. Equalization is restricted
+to FLD and the one-shot action additionally requires equalization enabled.
+The single topology at 300 is not editable and 307 is not a documented
+control. Remote on/off share 420. The profile uses the documented FC16
+in Full Control only; no FC06 or verified flags carry over from 30721.
+
 ## Numeric limits and shared battery maps
 
 The seven shared battery-voltage templates intentionally have no `minimum` or

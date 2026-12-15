@@ -1,0 +1,291 @@
+{
+  "extends": "../protocols/communication_protocol_11.json",
+  "profile_key": "modbus_smg_anenji_anj_4200w_24v_w",
+  "title": "Anenji ANJ-4200W-24V-W (0x7804, unverified writes)",
+  "driver_key": "modbus_smg",
+  "protocol_family": "modbus_smg",
+  "capability_defaults": {
+    "tested": false,
+    "provenance": "doc_backed",
+    "support_tier": "conditional",
+    "write_function": 16,
+    "support_notes": "EyeBond 1972 lists FC16. No write or readback has been verified on layout 11 / model 0x7804. Full Control only."
+  },
+  "capability_removals": [
+    "power_saving_mode"
+  ],
+  "preset_removals": [
+    "off_grid_self_consumption",
+    "hybrid_pv_with_grid_backup"
+  ],
+  "conditions": {
+    "flooded_battery": {
+      "key": "battery_type",
+      "operator": "eq",
+      "value": "FLD",
+      "effect": "hide",
+      "reason": "Only expose equalization for a confirmed flooded battery. USER does not identify the chemistry."
+    },
+    "equalization_enabled": {
+      "key": "battery_equalization_enabled",
+      "operator": "eq",
+      "value": true,
+      "effect": "disable",
+      "reason": "Enable equalization before requesting a one-shot cycle."
+    }
+  },
+  "capabilities": [
+    {
+      "key": "output_mode",
+      "choices": [
+        {"value": 0, "label": "Single"}
+      ],
+      "support_tier": "blocked",
+      "support_notes": "The only listed mode is Single. No alternate output topology is documented."
+    },
+    {
+      "key": "output_source_priority",
+      "choices": [
+        {"value": 0, "label": "Utility First (UTI)"},
+        {"value": 1, "label": "Solar First (SOL)"},
+        {"value": 2, "label": "Solar-Battery-Utility (SBU)"},
+        {"value": 3, "label": "Solar-Utility-Battery (SUB)"},
+        {"value": 4, "label": "SUF"}
+      ],
+      "note": "EyeBond 1972 lists SUF = 4. No ZEC or export behaviour is inferred."
+    },
+    {
+      "key": "output_rating_voltage",
+      "value_kind": "enum",
+      "divisor": null,
+      "multiplier": null,
+      "minimum": null,
+      "maximum": null,
+      "unit": null,
+      "device_class": null,
+      "read_key": "output_rating_voltage_setting",
+      "choices": [
+        {"value": 2200, "label": "220 V"},
+        {"value": 2300, "label": "230 V"},
+        {"value": 2400, "label": "240 V"}
+      ],
+      "note": "Only the discrete values in EyeBond 1972 are available. Read the numeric rating separately."
+    },
+    {
+      "key": "output_rating_frequency",
+      "value_kind": "enum",
+      "divisor": null,
+      "multiplier": null,
+      "minimum": null,
+      "maximum": null,
+      "unit": null,
+      "device_class": null,
+      "read_key": "output_rating_frequency_setting",
+      "choices": [
+        {"value": 5000, "label": "50 Hz"},
+        {"value": 6000, "label": "60 Hz"}
+      ],
+      "note": "Only the discrete values in EyeBond 1972 are available. Read the numeric rating separately."
+    },
+    {
+      "key": "battery_equalization_mode",
+      "visible_if": [
+        "flooded_battery"
+      ]
+    },
+    {
+      "key": "battery_equalization_voltage",
+      "visible_if": [
+        "flooded_battery"
+      ]
+    },
+    {
+      "key": "battery_equalization_time",
+      "visible_if": [
+        "flooded_battery"
+      ]
+    },
+    {
+      "key": "battery_equalization_timeout",
+      "visible_if": [
+        "flooded_battery"
+      ]
+    },
+    {
+      "key": "battery_equalization_interval",
+      "visible_if": [
+        "flooded_battery"
+      ]
+    },
+    {
+      "key": "battery_type",
+      "register": 322,
+      "value_kind": "enum",
+      "group": "battery",
+      "choices": [
+        {"value": 0, "label": "AGM"},
+        {"value": 1, "label": "FLD"},
+        {"value": 2, "label": "USER"},
+        {"value": 4, "label": "Li2"},
+        {"value": 6, "label": "Li4"},
+        {"value": 8, "label": "LiB"}
+      ],
+      "enabled_default": false,
+      "advanced": true,
+      "requires_confirm": true,
+      "change_summary": "Selects the battery chemistry."
+    },
+    {
+      "key": "float_charge_wait_time",
+      "register": 330,
+      "value_kind": "u16",
+      "group": "charging",
+      "unit": "min",
+      "step": 1,
+      "enabled_default": false,
+      "advanced": true,
+      "requires_confirm": true,
+      "change_summary": "Sets the constant-pressure to float wait time."
+    },
+    {
+      "key": "automatic_mains_output_enabled",
+      "register": 338,
+      "value_kind": "enum",
+      "group": "output",
+      "choices": [
+        {"value": 0, "label": "Manual Boot Required"},
+        {"value": 1, "label": "Auto Output"}
+      ],
+      "enabled_default": false,
+      "advanced": true,
+      "requires_confirm": true,
+      "change_summary": "Enables output before the unit is booted."
+    },
+    {
+      "key": "lithium_auto_activation",
+      "register": 339,
+      "value_kind": "enum",
+      "group": "battery",
+      "choices": [
+        {"value": 0, "label": "Disabled"},
+        {"value": 1, "label": "Enabled"}
+      ],
+      "enabled_default": false,
+      "advanced": true,
+      "requires_confirm": true,
+      "change_summary": "Enables automatic lithium battery activation."
+    },
+    {
+      "key": "low_dc_protection_soc_ac_mode",
+      "register": 341,
+      "value_kind": "u16",
+      "group": "battery",
+      "unit": "%",
+      "step": 1,
+      "enabled_default": false,
+      "advanced": true,
+      "requires_confirm": true,
+      "change_summary": "Low DC protection SOC in AC mode.",
+      "minimum": 0,
+      "maximum": 100
+    },
+    {
+      "key": "low_dc_recovery_soc_ac_mode",
+      "register": 342,
+      "value_kind": "u16",
+      "group": "battery",
+      "unit": "%",
+      "step": 1,
+      "enabled_default": false,
+      "advanced": true,
+      "requires_confirm": true,
+      "change_summary": "Low DC recovery SOC in AC mode.",
+      "minimum": 0,
+      "maximum": 100
+    },
+    {
+      "key": "op1_offgrid_soc_protection",
+      "register": 343,
+      "value_kind": "u16",
+      "group": "battery",
+      "unit": "%",
+      "step": 1,
+      "enabled_default": false,
+      "advanced": true,
+      "requires_confirm": true,
+      "change_summary": "OP1 SOC protection in off-grid mode.",
+      "minimum": 0,
+      "maximum": 100
+    },
+    {
+      "key": "battery_low_cutoff_soc",
+      "register": 344,
+      "value_kind": "u16",
+      "group": "battery",
+      "unit": "%",
+      "step": 1,
+      "enabled_default": false,
+      "advanced": true,
+      "requires_confirm": true,
+      "change_summary": "Battery low cut-off SOC.",
+      "minimum": 0,
+      "maximum": 100
+    },
+    {
+      "key": "max_discharge_current_protection",
+      "register": 351,
+      "value_kind": "u16",
+      "group": "battery",
+      "unit": "A",
+      "step": 1,
+      "enabled_default": false,
+      "advanced": true,
+      "requires_confirm": true,
+      "change_summary": "Maximum discharge current protection."
+    },
+    {
+      "key": "op1_offgrid_battery_low_voltage",
+      "register": 352,
+      "value_kind": "scaled_u16",
+      "group": "battery",
+      "unit": "V",
+      "step": 1,
+      "divisor": 10,
+      "enabled_default": false,
+      "advanced": true,
+      "requires_confirm": true,
+      "change_summary": "OP1 off-grid battery low-voltage protection."
+    },
+    {
+      "key": "op2_overload_warning_percent",
+      "register": 353,
+      "value_kind": "u16",
+      "group": "output",
+      "unit": "%",
+      "step": 1,
+      "enabled_default": false,
+      "advanced": true,
+      "requires_confirm": true,
+      "change_summary": "OP2 overload alarm threshold."
+    },
+    {
+      "key": "equalization_activate_now",
+      "register": 425,
+      "value_kind": "action",
+      "group": "battery",
+      "action_value": 1,
+      "enabled_default": false,
+      "advanced": true,
+      "requires_confirm": true,
+      "change_summary": "Forces an equalization charge once.",
+      "title": "Equalization Now",
+      "visible_if": [
+        "flooded_battery"
+      ],
+      "editable_if": [
+        "equalization_enabled"
+      ],
+      "note": "One-shot action. Acceptance does not confirm that a cycle ran."
+    }
+  ]
+}
