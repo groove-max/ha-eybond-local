@@ -9,6 +9,7 @@ are different stages; identify which one stopped.
 | What you see | Where to start |
 |---|---|
 | No collector listed | [First connection](GETTING_STARTED.md). On a routed subnet, include the known IP. |
+| Readings return only after a manual scan | [Compare the saved discovery port with the current route](#scan-only). |
 | Connected collector, no inverter values | Check detection status and [whether the model needs a manual map](COMPATIBILITY.md#maps). |
 | HA updates, vendor app does not | [Check the connection mode and last sample time](#cloud-updates-stop). |
 | Recovery requested after learning | [Restore the connection](LEARNING.md#recovery), not another learning run. |
@@ -25,6 +26,21 @@ callback or verified identity. [Connection guide](GETTING_STARTED.md) and
 Check the PN, particularly when several collectors share a TCP listener.
 An existing sibling collector reconnecting does not confirm a response from the
 target. If setup could not create an entry, note the exact error and time.
+
+<a id="scan-only"></a>
+## Readings return only after a manual scan
+
+After a network move, a scan can find the collector on UDP `58899` while
+automatic reconnection still uses the port saved for the previous route.
+
+1. Match the PN to the existing entry. Open **Configure → Polling and inverter detection → Connection settings → UDP discovery port**.
+2. Compare the saved port with the current route. For example, a router
+   might have forwarded `58898` to `58899`. Keep the external port if you
+   still use that route. On a direct LAN connection with the standard
+   discovery port, use `58899` instead.
+3. Save and check that readings resume without starting another scan.
+   Leave the TCP listener (normally `8899`), cloud destination and driver
+   unchanged. If the port already matches, check the [return route](REMOTE_SETUP.md).
 
 ## Collector exists but inverter sensors do not
 
@@ -73,16 +89,23 @@ before requesting a callback if practical; do not deliberately prolong an outage
 <a id="cloud-updates-stop"></a>
 ## Cloud updates stop while HA works
 
-First distinguish intentional disconnection (**Home Assistant only**, proxy
-transition or a learning protection hold) from **Cloud + Home Assistant**.
-Some users see cloud telemetry pause in the latter mode while HA readings keep
-changing. Its cause and a general fix remain unconfirmed; neither a restart nor
-a longer interval is a proven universal solution.
+Check that the entry is using **Cloud + Home Assistant**. The collector
+may be intentionally disconnected from the cloud in **Home Assistant only**,
+during a proxy switch or while a learning run awaits recovery.
 
-If polling runs about every 10 seconds, try a temporary 30-second interval in
-**Configure → Polling and inverter detection**. Leave the mode and other
-settings alone. Compare gaps over equal periods, then restore the previous
-polling policy. This checks for a possible link to polling load, not the cause.
+In **Cloud + Home Assistant**, some collectors stop updating the vendor app
+while HA readings keep changing. There is no confirmed general cause or fix.
+
+To check whether polling frequency affects the gaps, note your current
+settings under **Configure → Polling and inverter detection**. If readings
+normally refresh every 10 seconds, try 30 seconds temporarily:
+
+- From automatic polling, set **Sensor refresh mode → Manual**, submit
+  and enter the new interval on **Manual refresh interval**.
+- If already on Manual, change **Poll interval** on the same form.
+
+Keep the connection mode and other settings unchanged. Compare gaps over
+equal periods, then restore the previous refresh mode and interval.
 
 When practical, collect a Support Archive during the event before restarting.
 Report the version/commit, mode, local time/time zone, last cloud data time,
@@ -93,18 +116,19 @@ collector merely to prepare a report.
 
 ## Missing settings or changes that revert
 
-Start with **Auto**. **Full Control** only exposes available controls; it cannot
-create a missing map or guarantee a write. For a cloud setting that is absent
-locally, see [Write Controls learning](LEARNING.md). A rejected or unconfirmed
-write needs read-back and diagnostics, not arbitrary wider limits or repeated
-commands. Avoid simultaneous changes from HA and the vendor app.
+Check **Control mode** and whether HA has disabled the entity. **Full control**
+cannot add a missing map or guarantee a write. For settings available only
+in the vendor app, see [Write Controls learning](LEARNING.md). If a write
+is rejected or unconfirmed, check the actual value before doing anything
+else. Avoid repeated commands or simultaneous edits in HA and the app.
 
 On the **Anenji 4200 (Protocol 1)** profile, programs **08** (nominal output
 voltage) and **09** (nominal output frequency) are editable only when the
 inverter reports **Standby**. Check the operating-mode sensor, not just the
 front-panel switch. If the reported mode is **Bypass**, both selectors stay
 unavailable even with the switch off. There is no need to disconnect the
-battery or change bypass settings to test this.
+battery or change bypass settings to test this. For old numeric entity IDs,
+see [migrating programs 08/09](INSTALLATION.md#anenji-08-09).
 
 ## After replacing files
 

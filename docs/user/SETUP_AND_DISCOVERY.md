@@ -174,7 +174,7 @@ These are setup routes. The normal product choice after setup is shown as
 
 An older entry may have worked without storing the collector's identity. After
 updating, TCP connections alone cannot bind it safely to the integration. The
-options dialog explains when this repair is needed. Full scan, Full Control,
+options dialog explains when this repair is needed. Full scan, Full control,
 or forcing an inverter driver cannot replace collector identity confirmation.
 
 If an older installation still shows **EyeBond Setup Pending** or reports that
@@ -210,7 +210,7 @@ and total generated energy. Generation is not household load; DC input is not
 assumed to be solar (the tested capture comes from a wind installation).
 The power value is not yet established as an instantaneous LCD reading.
 Temperature, frequency, status flags and controls are not qualified and are
-not exposed just because their registers return zeros. Full Control does not
+not exposed just because their registers return zeros. Full control does not
 add controls to this read-only map; active learning is not enabled for it.
 
 The decoder has been tested against captured cloud RTU replies. This does not

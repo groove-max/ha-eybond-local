@@ -565,6 +565,7 @@ class SmgModbusDriver(ModbusWriteErrorMixin, InverterDriver):
         live_fields = _specs_for_block(schema.spec_set("live"), live_block_start, live_block_count)
         config_fields = _specs_for_block(schema.spec_set("config"), config_block_start, config_block_count)
         aux_config_fields = schema.spec_set("aux_config")
+        supplemental_fields = schema.spec_sets.get("supplemental", ())
         fault_code_names = schema.bit_labels_for("fault_code_names")
         warning_code_names = schema.bit_labels_for("warning_code_names")
 
@@ -575,18 +576,29 @@ class SmgModbusDriver(ModbusWriteErrorMixin, InverterDriver):
 
         live_block = await session.read_holding(live_block_start, live_block_count)
         values = _decode_block(live_block_start, live_block, live_fields)
-        # SMG reports a few watts of signed idle noise in the load-power
-        # register. Load consumption cannot be negative, so keep the signed
-        # schema decoding (which prevents 0xFFFD becoming 65533 W) and expose
-        # the physical value as zero.
-        output_power = values.get("output_power")
-        if isinstance(output_power, (int, float)) and not isinstance(output_power, bool):
-            values["output_power"] = max(0, output_power)
         values.update(status_values)
 
         config_block = await session.read_holding(config_block_start, config_block_count)
         values.update(_decode_block(config_block_start, config_block, config_fields))
         values.update(await _read_optional_specs(session, aux_config_fields))
+        # Read disjoint model extensions only during polling, never for identity.
+        # A rejected range must not turn into a series of single-register probes.
+        supplemental_blocks = []
+        for start, count, specs in _group_optional_specs(supplemental_fields):
+            try:
+                words = await session.read_holding(start, count)
+            except Exception as exc:
+                if not _is_explicit_optional_register_rejection(exc):
+                    raise
+                continue
+            supplemental_blocks.append((start, words))
+            values.update(_decode_block(start, words, specs))
+        # Signed idle noise is not negative load (or 65533 W). Never fill a
+        # missing output with zero, or derive an individual load from the total.
+        for key in ("output_power", "output1_power", "output2_power"):
+            power = values.get(key)
+            if isinstance(power, (int, float)) and not isinstance(power, bool):
+                values[key] = max(0, power)
         missing_probe_details = await _read_missing_optional_probe_details(session, inverter)
         if missing_probe_details:
             inverter.details.update(missing_probe_details)
@@ -639,17 +651,18 @@ class SmgModbusDriver(ModbusWriteErrorMixin, InverterDriver):
             (status_block_start, status_block),
             (live_block_start, live_block),
             (config_block_start, config_block),
+            *supplemental_blocks,
         )
         # A few learned controls (e.g. Boot method reg 406, Output control reg 420) sit OUTSIDE
         # the polled blocks; read those single registers directly so they too report state.
-        # The aux_config registers were already fetched above, so exclude them from the budget.
-        aux_registers = frozenset(
+        # Do not retry optional ranges (including rejected ones) via this path.
+        attempted_registers = frozenset(
             spec.register + offset
-            for spec in aux_config_fields
+            for spec in (*aux_config_fields, *supplemental_fields)
             for offset in range(max(int(getattr(spec, "word_count", 1) or 1), 1))
         )
         extra_blocks = await _read_out_of_block_capability_registers(
-            session, inverter.capabilities, polled_blocks, already_read=aux_registers
+            session, inverter.capabilities, polled_blocks, already_read=attempted_registers
         )
         all_polled_blocks = polled_blocks + extra_blocks
         _apply_capability_read_back(values, inverter.capabilities, all_polled_blocks)
@@ -2101,7 +2114,12 @@ def _support_capture_ranges(schema_name: str | None = None) -> tuple[tuple[int, 
         for register in sorted({value for value in schema.scalar_registers.values() if value > 0})
     )
     planned.extend(_support_capture_policy(schema_name).ranges)
-    return _merge_capture_ranges(planned)
+    # Preserve the same extension boundaries as normal polling. Merging an
+    # unsupported tail into a known-good block would lose the base evidence.
+    return _merge_capture_ranges(planned) + tuple(
+        (start, count)
+        for start, count, _ in _group_optional_specs(schema.spec_sets.get("supplemental", ()))
+    )
 
 
 def _support_capture_policy(

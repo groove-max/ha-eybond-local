@@ -21,15 +21,19 @@ On success, open the **inverter** device, not just the collector. Check that a l
 
 ## If the scan finds nothing
 
-Check the chosen interface and collector Wi-Fi. For another routed subnet,
-use **Add known collector IPs to scan** or manual setup: broadcasts normally do
-not cross routers. In manual setup, the advertised callback address must be
-reachable **from the collector**, not merely from your browser.
+Check the chosen interface and collector Wi-Fi. Broadcasts usually do not
+cross routers. For another subnet, choose **Device not found? Advanced setup**
+and then **Add known collector IPs to scan** or **Enter address manually**.
+The HA callback address must be reachable **from the collector**, not just
+from your browser.
 
 UDP discovery normally uses port 58899; the collector then opens a TCP callback
 to HA's listener, normally 8899. A successful UDP response alone does not prove
 the TCP return path or identity handshake. Do not expose ports to the Internet
 just to make a local scan work; use a VPN for remote setups where practical.
+
+Already configured, but only a scan brings readings back?
+[Check the saved discovery port](TROUBLESHOOTING.md#scan-only).
 
 [Detailed discovery](SETUP_AND_DISCOVERY.md) · [Routed / NAT networks](REMOTE_SETUP.md)
 
@@ -43,10 +47,15 @@ Compare battery voltage, PV and load with the inverter display. Leave automatic
 polling enabled initially. A stale or unavailable reading needs diagnosis,
 not a faster polling interval.
 
-- **Read-only:** no local writes.
-- **Auto:** verified controls for a sufficiently confident match.
-- **Full Control:** available controls including untested ones; not a guarantee
-  of support or permission to try arbitrary electrical settings.
+The driver determines how HA reads the inverter. **Sensor refresh mode**
+sets how often it does so. **Control mode** separately determines what
+you can change:
+
+- **Read only:** no local writes.
+- **Auto:** tested controls for a confident match, plus any learned controls
+  you explicitly enabled for this device.
+- **Full control:** may also show untested settings. Visibility does not
+  guarantee that the inverter accepts a command.
 
 Change only values you understand and verify the inverter's read-back. If a
 setting is missing, [learning](LEARNING.md) may help; you do not need to enable

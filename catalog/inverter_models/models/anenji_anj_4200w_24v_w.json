@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "model_key": "anenji_anj_4200w_24v_w",
+  "manufacturer": "Anenji",
+  "model": "ANJ-4200W-24V-W",
+  "aliases": [],
+  "lifecycle": "experimental",
+  "variants": [
+    {
+      "variant_key": "layout11_model30724",
+      "label": "Protocol 11 / 0x7804 / 4200 W, dual output",
+      "device_descriptor_keys": [
+        "anenji_anj_4200w_24v_w"
+      ],
+      "known_firmware": []
+    }
+  ],
+  "validation": {
+    "hardware": "captured",
+    "telemetry": "partial",
+    "controls": "none"
+  },
+  "coverage": {
+    "runtime_control_surface": "available",
+    "smartess_control_surface": "cloud_catalog",
+    "vendor_register_map": "partial",
+    "notes": [
+      "Output 1 voltage and the aggregate current, active power, apparent power and load retain their existing keys. Additional per-output readings come from separate optional requests, not by subtracting one output from the total.",
+      "Includes PV temperature, LCD icons, OP2 alarms and the SUF priority. The output topology is fixed and remote on/off are separate actions. No writes are verified for Auto."
+    ]
+  },
+  "known_limitations": [
+    "Register 354 (OP2 output permission) is documented but not confirmed locally; it is not polled or exposed as a control. The outputs need not be separate AC phases.",
+    "Controls require Full Control and device verification. Model 30721 write evidence does not apply."
+  ],
+  "knowledge_summary": "Dual-output SMG profile for Protocol 11 / model 30724 / 4200 W. Three local samples and the owner's DessMonitor export support separate voltage, current, active power, apparent power and load on both outputs. All ten readings and four totals are enabled by default.",
+  "source_keys": [
+    "github_issue_112",
+    "register_map_eybond_1972"
+  ]
+}

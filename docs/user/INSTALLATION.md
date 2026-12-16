@@ -13,7 +13,7 @@ EyeBond Local is a **custom integration** for Home Assistant (HA), not an app or
 <a id="upgrade"></a>
 ## Updating and going back
 
-1. Note the **Integration build** shown at the top of **Configure**, your operating mode and a few entity IDs used by automations. Keep a current HA backup. If a capture or learning run is active, finish it and check the recovery status first.
+1. Note **Integration build** at the top of **Configure**. If your version has no build label, use the installed version in HACS. Record the operating mode and a few entity IDs used by automations. Keep a current HA backup. If a capture or learning run is active, finish it and check the recovery status first.
 2. Install the chosen version **over the existing installation** through HACS, or replace the complete component directory manually. Do not delete the integration entry or its storage files.
 3. **Restart Home Assistant**, not just the integration. Open **Configure** again and verify the version. If available, keep the commit and short `sha256:` source ID. They identify the integration, not the collector firmware.
 4. Confirm fresh values on the existing entities and check that the intended controls, polling interval and mode are still selected. If you use the vendor cloud, check the time of a **new** reading there separately.
@@ -22,11 +22,28 @@ EyeBond Local is a **custom integration** for Home Assistant (HA), not an app or
 
 - Keep the existing collector, driver and settings. An update does not require re-pairing, learning or a test write. If the collector arrives late, let detection finish before checking for new sensors.
 - After a sustained loss of inverter readings, stale values now become **unavailable** even if the collector heartbeat continues. [Check which link failed](TROUBLESHOOTING.md).
-- **Anenji 4200, single output, Protocol 1 (0x3501):** output voltage and frequency (08/09) are now selectors. Update dashboards and automations that used numeric entities or `number.set_value` to use the new `select` entities and their options. Editing requires Standby, not Bypass.
+- **Anenji 4200:** [review any automations for output voltage and frequency](#anenji-08-09) on the two profiles below.
+- **Anenji ANJ-4200W-24V-W, Protocol 11 (30724):** [check the two outputs](COMPATIBILITY.md#anenji-30724). No changes to monitoring automations are needed.
 - The default support ZIP now uses saved data. If asked for a fresh interrogation, enable live device diagnostics explicitly. [Archive options](HELP.md).
 - An old learning recovery request is **not** an instruction to run learning again. Follow the [connection recovery steps](LEARNING.md#recovery).
 
-If an update fails, keep the log and build ID, check for duplicate folders, then reinstall the previously working version and restart. Restore the matching backup if needed. Replacing files does not undo changes to a physical collector endpoint or settle a pending recovery.
+<a id="anenji-08-09"></a>
+### Anenji 4200: nominal output voltage and frequency
+
+Only review these steps if you used the old **controls**, not the measurement sensors. Check the detected profile, not just the wattage:
+
+- **Protocol 1**, single output (`0x3501` / `13569`, listed as ANJ-4000W-24V): programs 08/09 now use selectors. Editing requires **Standby**, not Bypass.
+- **Protocol 11**, ANJ-4200W-24V-W (`0x7804` / `30724`): the same two settings also become selectors if you enabled them under **Full control** on the generic profile. The new map does not offer the generic power-saving switch or changes to output topology. Review any references to those controls. This does not apply to model 30721.
+
+1. Open the inverter device in HA. Find the new `select` entities for nominal output voltage and frequency. Copy their actual IDs, not the IDs of the measurement sensors.
+2. Replace the old `number` entities on dashboards. In automations change `number.set_value` to `select.select_option`, target the new ID and replace `value` with `option`.
+3. Use the exact option text, including the unit. For example, `'230 V'` and `'50 Hz'` illustrate the format, not recommended settings. Review state triggers, conditions and templates that expect a number.
+
+You can review these references without changing mode or sending a test command.
+
+### If the update fails
+
+Keep the log and build ID, check for duplicate folders, then reinstall the previously working version and restart. Restore the matching backup if needed. Replacing files does not undo changes to a physical collector endpoint or settle a pending recovery.
 
 ## Install with HACS
 

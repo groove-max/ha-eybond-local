@@ -101,7 +101,7 @@ _REQUIRED_USER_GUIDE_MARKERS = {
         "Read-only analysis",
     ),
     REPO_ROOT / "docs" / "user" / "KEVOLT_DEYE_CONTROLS.md": (
-        "Full Control",
+        "Full control",
         "What write confirmation means",
         "Intentionally unavailable operations",
     ),

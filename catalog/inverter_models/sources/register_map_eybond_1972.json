@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "source_key": "register_map_eybond_1972",
+  "kind": "register_map",
+  "title": "EyeBond agreement 1972 for devcode 6514",
+  "reference": "sha256:d6bc2705cadb921da2272c1926b9703596109b37479a42f325ed2c01611fe7f0",
+  "captured_at": "2026-12-14",
+  "visibility": "public",
+  "summary": "Decoded XML from downloadAgreement for devcode 6514. Field identifiers match the cloud metadata in issue #112. FC03 segments end at 240 and resume at 242. The XML lists OP2 active power before apparent power, output permission at 354, and FC16 for setting changes. This shared agreement does not identify a retail model or confirm a successful write.",
+  "assertions": [
+    "register_map"
+  ]
+}

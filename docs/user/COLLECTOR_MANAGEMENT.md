@@ -103,20 +103,16 @@ connection request, the diagnostics report a clear reason:
 
 ## Control mode is a different setting
 
-Do not confuse **Collector connection and cloud** with **Control Mode**.
-
 - **Collector connection and cloud** decides whether the collector normally
   uses its cloud service or connects directly to Home Assistant.
-- **Control Mode** decides how much write access Home Assistant gets on the inverter side.
+- **Polling and inverter detection → Control mode** decides which inverter
+  settings Home Assistant can change.
 
-The control modes are:
-
-- **`Read-only`** — monitoring only
-- **`Auto`** — verified controls appear automatically when detection confidence is high
-- **`Full Control`** — expose available controls manually for advanced users who understand the risk
-
-For most people, leaving the detected operating profile unchanged and using
-`Auto` control mode is the safest normal setup.
+Choose **Read only** for monitoring. **Auto** shows tested controls on a
+confident match and learned controls you explicitly enabled. **Full control**
+may also expose untested settings. None of these choices changes the
+collector's destination. See [control mode](RUNTIME_AND_INVERTER.md#control-mode)
+for write confirmation and model-specific limits.
 
 ## Everyday collector actions
 

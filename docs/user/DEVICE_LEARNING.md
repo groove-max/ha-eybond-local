@@ -309,7 +309,7 @@ the new built-in equivalent. Matching a register address alone is not enough
 for this preservation rule.
 
 For Aninerel ANL-4200T-24L-W-PRO, the four additional SOC thresholds and maximum
-discharge-current protection are available in **Full Control** without learning.
+discharge-current protection are available in **Full control** without learning.
 They remain **untested**; already activated equivalent learned controls retain
 their existing activation rules. No model-specific range is assumed when the
 capture did not provide one.
@@ -339,7 +339,7 @@ while learning temporarily routes the collector through Home Assistant. Moving
 to a local address does not change which cloud account you should use.
 
 Select and apply the controls you want to try. Selected learned controls are
-available in Auto or Full Control; Read Only still blocks all writes. Learning
+available in Auto or Full control; Read only still blocks all writes. Learning
 identifies the local commands but blocks the test writes, so it does **not** prove
 that the real inverter accepted them. Tell the maintainer which controls you
 actually tested and share a fresh Support Archive afterward. You can also share

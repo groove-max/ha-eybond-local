@@ -56,12 +56,20 @@ chosen profile separately from telemetry.
 
 After active learning, HA stops sending test commands and attempts to restore the collector's previous endpoint. If a reply is missing or delivery is unclear, HA keeps filtering briefly (normally 30 seconds; at most 60 seconds of observation if more writes arrive). The command is not retried or marked as confirmed. After an HA restart, recovery uses the saved endpoint without restarting learning.
 
-Endpoint verification checks the collector's settings, not the freshness of vendor-cloud telemetry. If the collector is unreachable or the saved destination cannot be verified, open **Expand device support** and choose **Retry restoring the collector connection** when offered. This is separate from repeating learning.
+Open **Configure → Expand device support**. If recovery is pending, you
+may see the result directly instead of the usual learning menu.
 
-**Repeat learning with protection kept on** starts another filtered test. It is
-not a way to reconnect the vendor app. Use it only if you want another test
-and the wizard offers it. If the recovery action is missing or fails, save
-the status and a [Support Archive](SUPPORT_ARCHIVE.md). Do not delete recovery
-files, force an endpoint or repeatedly restart HA.
+- **Retry restoring the collector connection** checks the saved destination
+  and tries to restore it. Use this when the collector is reachable again.
+  You do not need to repeat learning.
+- **Repeat learning with protection kept on** starts another filtered test.
+  Choose this only if you actually want another test and the wizard offers it.
+
+A verified destination confirms the collector's settings, not a cloud update.
+If the previous destination was the vendor cloud, check for a **new** reading
+in the app separately. If recovery is unavailable or fails, save the status
+and a [Support Archive](HELP.md). Do not delete recovery files, force an
+endpoint or repeatedly restart HA.
+
 The [detailed learning reference](DEVICE_LEARNING.md) covers provider/transport
 limitations and the exact recovery states.

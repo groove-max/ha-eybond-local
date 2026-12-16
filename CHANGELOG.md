@@ -7,71 +7,84 @@ the GitHub release body should be rendered from the matching version section her
 
 ## [Unreleased]
 
-## [0.3.0-rc.2]
+## [0.3.0-rc.2] - 2026-12-16
 
-### Upgrading from RC1
+**RC2 is a release candidate, not the final 0.3.0.** It improves reconnection,
+inverter detection and recovery after learning. Cloud Bridge and continuous
+Bluetooth polling are not included.
 
-This candidate focuses on recovering local readings, keeping settings across
-restarts and restoring the collector connection after learning. It is **not**
-the final 0.3.0 release and does not include Cloud Bridge or continuous BLE polling.
+### Updating from RC1
 
-- Update the complete integration, restart Home Assistant and **keep the existing
-  entry**. Check the build at the top of **Configure**, then confirm fresh values
-  on the entities used by your automations. No new scan or learning run is required.
-- **Anenji 4200, single-output Protocol 1 (0x3501):** review automations and
-  dashboards for programs 08/09. Output voltage and frequency now use selectors
-  (`select`) instead of numbers. Use the new entity IDs and options, not
-  `number.set_value`. Editing requires reported Standby, not Bypass.
-- A connected collector is not proof of fresh inverter data. After a complete
-  read outage, cached measurements expire after three polling intervals (minimum
-  60 seconds), at the next snapshot. Estimated energy stops accumulating from
-  expired power. This can make a previously hidden outage visible.
+Update in place, **keep the existing entry** and restart Home Assistant.
+Check **Integration build** at the top of **Configure** and confirm fresh
+readings on the entities your automations use. No new scan, learning run
+or test write is needed.
 
-### Connections and controls
+- **Anenji 4200 controls:** if you automated nominal output voltage or
+  frequency, check the new `select` IDs and replace `number.set_value` with
+  `select.select_option` using the exact option text. This affects single-output
+  Protocol 1 (`0x3501`, programs 08/09, editable only in Standby) and users
+  who enabled these controls on the generic Protocol 11 profile for model
+  30724. Other Protocol 11 models are not affected by this change.
+- **Stale readings:** after a complete loss of inverter data, measurements
+  expire at the next snapshot after three polling intervals (minimum 60 s).
+  A collector heartbeat alone no longer keeps them available. Estimated
+  energy stops accumulating from expired power.
 
-- G-ASCII sensors can appear after delayed Auto detection and survive restart
-  without a new scan (#110, #111). The collector heartbeat now waits its turn
-  alongside inverter requests (#39). Recovery handles additional empty FC4
-  replies, mixed AT/binary framing and specific unwrapped Modbus responses
-  (#6, #89, #92, #106). Shared listeners distinguish unrelated sessions from a
-  wrong collector (#105).
-- Preserve configured callback addresses and unrelated settings when switching
-  modes. Keep the chosen driver and explicit map consistent through save,
-  restart and return to Auto (#82, #93).
-- After active Shadow Learning, HA attempts to restore and verify the saved
-  destination even when a cloud response is lost. An uncertain command is
-  **not** sent again or counted as confirmed. Check recovery separately from
-  learning results and vendor-app timestamps (#46, #94, #95).
-- A support archive uses saved data by default. Live device queries and cloud
-  refresh are separate choices. Supported BLE diagnostics inspect an existing
-  collector; they do not replace its network connection.
+### What changed
 
-### Device coverage
+- HA keeps the configured callback address across restarts. G-ASCII sensors
+  can appear after delayed detection. Some collectors still have gaps when
+  using Cloud + Home Assistant.
+- After active learning, HA attempts to restore the previous destination
+  even if the cloud reply was lost. Check recovery before starting another
+  run. Do not repeat an unconfirmed one-shot action.
+- **Anenji ANJ-4200W-24V-W** (Protocol 11, model 30724) now shows voltage,
+  current, active power, apparent power and load for each output. The four
+  totals keep their existing entity IDs. No learning or test writes are needed.
+- Added Anern FGI-S5000 and SRNE SMX-II support, updated Anenji controls
+  and expanded read-only coverage for LVYUAN, Xindun LS-T, 099E/VPHB and Q1.
+  [Check your variant](https://groove-max.github.io/ha-eybond-local/en/devices/)
+  before choosing a manual map.
+- Support archives use saved data by default. Live device checks and cloud
+  refresh are separate options.
 
-- Added Anern FGI-S5000 (5KU), SRNE SMX-II support and model-specific
-  Anenji improvements. Control availability depends on the exact variant.
-- New or expanded **read-only** profiles include LVYUAN, Xindun LS-T,
-  099E/VPHB and Q1. These require the correct explicit selection. Do not
-  choose a map just because a similar model answers the same query.
-- Corrected PI18 fault queries, 09C1 values and SMG power-flow reporting.
-  Updated sensors do not rewrite historical HA statistics.
+**Verification:** The 24-hour run on SMG 6200 (Cloud + HA) and FGI-S5000
+(HA only) preceded the Anenji addition. SMG reconnected automatically
+three times. After we checked three local captures, the Anenji owner
+[confirmed both sets of readings and all four totals](https://github.com/groove-max/ha-eybond-local/issues/112#issuecomment-7774819028).
+These checks do not establish cloud uptime or verify control writes.
 
-### Limits of this candidate
+[Upgrade guide](https://groove-max.github.io/ha-eybond-local/en/installation/#upgrade) · [Оновлення українською](https://groove-max.github.io/ha-eybond-local/uk/installation/#upgrade)
 
-Some collector firmware still has gaps during simultaneous local and cloud
-use. A successful rollback does not mean every cloud provider or inverter can
-complete Write Controls. Keep unverified controls opt-in and check readback;
-do not repeat a one-shot action after a lost acknowledgement.
-
-Upgrade checks use representative saved entries from 0.1.53, beta.5 and
-RC1 on HA 2026.2 and 2026.9. Recorded traffic replay covers SMG 6200 and
-PI30 MAX only. Check the [model catalog](https://groove-max.github.io/ha-eybond-local/en/devices/)
-for hardware evidence and limitations on other variants.
+<!-- release-notes:end -->
 
 <details>
 <summary>Technical changes, model evidence and diagnostic formats</summary>
 
+#### Validation scope
+
+- Upgrade tests use representative saved entries from 0.1.53, beta.5 and
+  RC1 on HA 2026.2 and 2026.9. Recorded traffic replay covers SMG 6200 and
+  PI30 MAX; the PI18 fixture is synthetic.
+- The 24-hour HA 2026.12.1 run on `5bdc4555` covered SMG 6200 in Cloud +
+  Home Assistant and Anern FGI-S5000 via an ESP collector in Home Assistant
+  Only. It checked local availability and automatic recovery. Restoring a
+  connection does not verify a pending command.
+- The Protocol 11 / 30724 changes came later. Their regression tests use
+  output registers from three read-only captures and synthetic identity
+  data. They do not count as a third full-device recording.
+- Check the [model catalog](https://groove-max.github.io/ha-eybond-local/en/devices/)
+  for evidence and limits by variant. Sensor corrections do not rewrite
+  historical HA statistics.
+
 #### Added
+
+- Recognize **Anenji ANJ-4200W-24V-W** (Protocol 11, model 30724, 4200 W)
+  separately from other 4200 W inverters (#112). Keep aggregate readings
+  and show voltage, current, active power (W), apparent power (VA) and load
+  for each output by default. Also map PV temperature, OP2 alarms and SUF
+  priority. No new writes in Auto. See [register coverage](docs/architecture/SMG_PROTOCOL_MAPS.md#anenji-anj-4200w-24v-w).
 
 - Expand the manual, read-only EyeBond 099E/VPHB profile using the vendor
   map (#82): operating mode, solar controller charging current, status flags

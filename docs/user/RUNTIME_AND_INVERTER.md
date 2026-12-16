@@ -45,7 +45,7 @@ The first periodic check becomes due after one minute of runtime. Each group is
 then read no more often than once a minute, with at most one extra request per
 normal poll; a long polling interval can make updates take longer.
 
-These checks only read values and also run in Read-only mode. They follow live
+These checks also run with **Read only** selected. They follow live
 telemetry and are deferred when live reads fail or startup/control-readback work
 is active. Each request is limited to three seconds. A failed settings read keeps
 the last known values and is retried on a later settings cycle; it does not by
@@ -161,7 +161,7 @@ Do not delete and re-add the device or switch its entire profile to MAX for this
 If a Full scan confirms multiple protocols, the options menu shows
 **Choose inverter protocol**. Select the protocol that matches the expected
 model and readings. The selection deliberately changes Control mode to
-**Read-only** while the runtime confirms the chosen driver. Review the new
+**Read only** while the runtime confirms the chosen driver. Review the new
 readings first, then change Control mode back to **Auto** if they are correct.
 
 You can return to **Auto** later to run detection again.
@@ -226,7 +226,7 @@ last confirmed basic readings. Retained values are not new measurements.
 
 ### PI30: charge-current settings
 
-In **Full Control**, compatible PI30 inverters can show **Max Total Charge
+In **Full control**, compatible PI30 inverters can show **Max Total Charge
 Current** and **Max Utility Charge Current**. The first limits total battery
 charging current; the second limits charging from the grid. They are dropdowns,
 not unrestricted number inputs: available values come from the inverter itself.
@@ -238,7 +238,7 @@ after acquisition succeeds or the retry limit is reached; they are not added
 to every poll. You do not need to remove and add the device again.
 
 For devices without an existing model-specific control map, these controls are
-marked **untested** until local writes are confirmed. Enabling Full Control does
+marked **untested** until local writes are confirmed. Enabling Full control does
 not change any inverter setting. If the inverter cannot supply a valid list of
 choices, the corresponding new control is not offered. Existing model-specific
 controls are unchanged. A readable buzzer/backlight state does not guarantee
@@ -273,7 +273,9 @@ before a restart, reconnect or another setting write replaces the evidence.
 
 ## MUST PV/PH18 power and energy corrections
 
-RC2 corrects several readings in the MUST PV/PH18 map:
+The MUST PV/PH18 corrections below were already in RC1. If you are
+upgrading from RC1, you do not need to replace these entities again.
+If you are coming from an older build, check the following:
 
 - **Load Power** uses the load measurement, not the inverter converter's power.
   The existing entity ID is retained. **Inverter Power** is a separate signed
@@ -308,17 +310,17 @@ just to clear the old total.
 
 ### PV3300 direction and load percentage
 
-For a device identified as **MUST PV3300**, RC2 also corrects **Load
+For a device identified as **MUST PV3300**, the map corrects **Load
 Percent** and the signs used for battery/grid energy flows. Positive **Battery
 Power** and **Battery Current** mean charging; negative means discharging.
 Positive **Grid Power** means import; negative means export. The manufacturer's
 app may use the opposite convention. Native **Inverter Power** is a separate
 measurement and keeps its original sign.
 
-Already added, confirmed PV3300 devices receive the corrected map after updating
-and restarting HA; do not remove and re-add them. Existing entity IDs and
-history are kept. Earlier battery charge/discharge estimates are not repaired
-retroactively. Other MUST models keep their existing interpretation.
+When upgrading from an older generic map, confirmed PV3300 devices pick
+up the corrected map on restart. Do not remove and re-add them. Existing
+entity IDs and history are kept, but earlier battery charge/discharge estimates
+are not repaired retroactively. Other MUST models keep their interpretation.
 
 Custom or learned maps are not rewritten. A learned map tied to the older
 generic MUST schema may stop applying after the base map changes; it needs to
@@ -328,9 +330,10 @@ MUST AC current readings are named **Inverter Current**, **Grid Current**, and
 **Load Current**. The first two were previously called **Output Current** and
 **AC Output Current**; entity IDs and history are kept. Grid Current can be zero
 when the grid is disconnected. If the other currents stay at zero despite a
-load, create a Support Archive: for PV3300 it compares the combined response
-with individual reads. The integration does not replace a reported zero with
-an estimated current.
+load, start with a [Support Archive](HELP.md). Only the
+[optional live checks](SUPPORT_ARCHIVE.md#optional-live-device-checks)
+compare the combined PV3300 response with individual reads. The integration
+does not replace a reported zero with an estimated current.
 
 ### MUST controls and battery percentage
 
@@ -343,17 +346,17 @@ reports successful local changes and HA readback, not independent validation of
 physical behavior or every supported value. The other 23 PV3300 controls and
 all controls on other MUST variants remain **untested** locally.
 
-To opt in to untested controls, open **Configure → Polling and inverter detection → Control mode → Full Control**.
+To opt in to untested controls, open **Configure → Polling and inverter detection → Control mode → Full control**.
 The controls belong to the inverter device's configuration section, not the
-collector. Selecting Full Control does not send a command or change inverter
+collector. Selecting Full control does not send a command or change inverter
 settings. **Off-Grid Output** is specifically the off-grid output enable; it is
 not a general inverter power switch or the separate cloud **Ongrid Switch**.
 
-**Upgrade note:** older builds incorrectly treated 20 cloud-listed controls as
-tested. Only the four PV3300 controls above now qualify for **Auto**. Use Full
-Control if you choose to test the others; review automations that referenced the
-earlier controls. Updating and restarting HA refreshes confirmed PV3300 bindings
-without re-adding the device. **Read Only** still blocks all controls. Telemetry
+**Upgrading from before RC1:** older builds incorrectly treated 20
+cloud-listed controls as tested. Only the four PV3300 controls above
+qualify for **Auto** by default. Review automations that referenced the
+earlier controls. Restarting HA refreshes confirmed PV3300 bindings without
+re-adding the device. **Read only** still blocks all controls. Telemetry
 and the selected control mode are not changed. No local hardware qualification
 is implied by the existing broad setpoint limits; use only settings appropriate
 to your exact model and battery.
@@ -362,7 +365,7 @@ PV3300 and PV3900 devices with supported BMS communication now expose **Battery 
 Charge** directly from the BMS, not an estimate from battery voltage. Separate
 **BMS Battery Voltage**, **BMS Battery Current** and **BMS Battery Temperature**
 appear under inverter diagnostics. After updating and restarting HA,
-there is no need to re-add the device or enable Full Control for these readings.
+there is no need to re-add the device or enable Full control for these readings.
 
 These BMS readings do not replace the inverter's existing battery measurements.
 **BMS Battery Current** keeps the manufacturer's signed value; do not assume it
@@ -388,7 +391,7 @@ this does not add inverter controls.
 
 ## Hopewind / Bluesun profile
 
-RC2 includes **Hopewind String (Protocol 0237)** telemetry, checked against
+The **Hopewind String (Protocol 0237)** profile provides telemetry checked against
 local register readings from a Bluesun BSM15K-B. Keep detection on **Auto**.
 The integration shows a protocol-family name because these replies do not prove
 an exact retail model.
@@ -404,11 +407,11 @@ default. Only enable channels actually present on your inverter; the family
 map includes more channels than some models have. Cloud analysis remains a
 separate feature and is not required for local telemetry.
 
-**Full Control** additionally exposes three **untested** settings: active-power
+**Full control** additionally exposes three **untested** settings: active-power
 regulation mode, active-power ratio (0–100%), and reactive-power regulation mode.
 The register addresses and current values were confirmed on a BSM15K-B, but
-local writes still need owner validation. Auto and Read-only do not expose these
-controls. Updating or selecting Full Control does not change any settings.
+local writes still need owner validation. Auto and Read only do not expose these
+controls. Updating or selecting Full control does not change any settings.
 
 Changing a regulation mode uses the inverter's existing setpoint; it does not
 set a new limit automatically. The existing kW, power-factor and reactive-ratio
@@ -423,7 +426,7 @@ they need rated-power-dependent limits or additional numeric validation.
 
 An archive with live diagnostics enabled can read these settings without
 changing them. SmartClient currently supports
-read-only cloud analysis, not active control learning; selecting Full Control
+read-only cloud analysis, not active control learning; selecting Full control
 does not bypass that limitation.
 
 ## EyeBond 09C1 family
@@ -469,7 +472,7 @@ local mains-presence signal and is not synthesized here.
 If a PV, output-frequency or rated-values request fails, that group's old values
 become unavailable while basic readings can continue. If the main status request
 fails, normal connection recovery applies. No inverter serial, battery percentage,
-measured power or energy counters are guessed. **Full Control** does not add
+measured power or energy counters are guessed. **Full control** does not add
 controls: a verified command map is not available for this profile yet.
 
 This is separate from the Short-ASCII profile below. Local inverter support also
@@ -533,7 +536,7 @@ enabled; other drivers ignore it). Live PV keys stay unavailable until a sample
 arrives, and a soft miss omits them. Labelled held-estimate entities may
 retain the last sample. Held PV entities are off by default. This profile
 does not provide grid frequency or inverter controls.
-Selecting **Full Control** does not add undocumented settings. If readings are
+Selecting **Full control** does not add undocumented settings. If readings are
 missing or implausible, create a Support Archive for review; it can include the
 optional raw replies. Do not select a similar retail model by guesswork.
 
@@ -552,12 +555,21 @@ The current 0925 profile has no decoded clock fields or time controls for its
 `time_settings` range, so ordinary polling no longer requests that unused range.
 An older saved `block:time_settings` diagnostic can remain; it is not a new
 communication failure or proof that the inverter has no clock settings. Neither
-of these diagnostics overrides an explicit **Read-only** choice.
+of these diagnostics overrides an explicit **Read only** choice.
+
+For **Anenji ANJ-4200W-24V-W, Protocol 11** (model `30724`), RC2 adds
+[separate readings for both outputs](COMPATIBILITY.md#anenji-30724).
+Use the reported totals, not the sum of the two apparent powers. This
+profile does not inherit verified controls from another 4200 W model.
+
+For **Anenji 4200, single-output Protocol 1** (model `0x3501`), RC2
+uses selectors for programs 08/09. See [migrating existing automations](INSTALLATION.md#anenji-08-09).
+These controls are editable only in reported Standby.
 
 For **Anenji ANJ-6200-48PL** (layout 2/model `0x2300`), Output Source Priority
 uses **SUB / SBU / SUF / ZEC**, not the SMG 6200 mode names. The owner has confirmed
 all four selections in HA and on the inverter display, so this selector is
-available in **Auto** as well as Full Control; Read-only still blocks it.
+available in **Auto** as well as Full control; Read only still blocks it.
 This confirms switching the setting, not the electrical operation of grid export
 or the CT installation. SUF permits grid export; ZEC requires the external CT
 configuration described in the inverter manual. A corrected label
@@ -579,14 +591,15 @@ promise that every listed setting is enabled in your current Control mode.
 If another diagnostic text is too long for a Home Assistant state, its full
 text is available in the `full_value` attribute and in the Support Archive.
 
-Control mode is independent from the collector's cloud connection profile.
+Open **Configure → Polling and inverter detection → Control mode**.
+This setting is independent of the collector's cloud connection.
 
-- **Read-only** hides inverter writes and keeps monitoring.
-- **Auto** exposes controls confirmed for the detected model and is recommended.
-- **Full Control** exposes every available driver control, including advanced
-  items. It does not turn an unverified control into a tested one. Operations
-  explicitly marked blocked, such as an unvalidated factory reset or counter
-  erase, remain unavailable even in Full Control.
+- **Read only** hides inverter writes and keeps monitoring.
+- **Auto** exposes tested controls for a confident match, plus learned controls
+  you explicitly activated for this device.
+- **Full control** can also expose untested settings. Some entities still
+  need to be enabled individually. Explicitly blocked operations, such as
+  an unvalidated factory reset or counter erase, remain unavailable.
 
 The inverter itself is the final authority for a write. EyeBond Local sends the
 requested value and checks readback when the protocol supports confirmation. A
@@ -600,7 +613,7 @@ rather than showing the requested value as confirmed.
 
 Some experimental models have a large document-backed settings surface whose
 writes have not yet been confirmed on that exact hardware. Those entities stay
-hidden in Auto mode and disabled by default even after Full Control is selected.
+hidden in Auto mode and disabled by default even after Full control is selected.
 Enable only the individual settings you intend to test. Kevolt 8 kW users
 should read [Kevolt / Deye-Compatible Advanced Controls](KEVOLT_DEYE_CONTROLS.md)
 before enabling them.
@@ -616,7 +629,7 @@ The reported protocol number also selects a version-specific telemetry and
 control map for an inverter model that is not yet listed in the catalog. Normal
 monitoring starts without pretending that a similar commercial model was
 detected. All document-backed controls remain marked untested and are available
-only after the user explicitly selects Full Control; Auto mode stays
+only after the user explicitly selects Full control; Auto mode stays
 monitoring-only. Protocol 3/5 and Protocol 4/6 use their documented
 output-register locations, and fields documented only for Protocol 3/4 are not
 projected on Protocol 5/6. An exact catalog model still takes priority when
@@ -629,10 +642,10 @@ protocol 2 has its own documented GM6200 settings, including schedules and the
 inverter clock. Protocol 11 support is based on the common documented map and
 device captures, not a complete vendor specification for that number.
 
-To try these settings, select **Full Control** under the inverter's control
+To try these settings, select **Full control** under the inverter's control
 settings. Some controls become visible immediately; advanced settings remain
 disabled until you enable the individual entity. All generic-profile controls
-are marked **untested**. Selecting Full Control does not itself send any
+are marked **untested**. Selecting Full control does not itself send any
 settings to the inverter. Operations explicitly marked blocked remain
 unavailable. Share a support archive and the settings you actually verified if
 you want to help confirm support for your model.

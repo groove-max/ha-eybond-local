@@ -1,0 +1,100 @@
+{
+  "extends": "../protocols/communication_protocol_11.json",
+  "schema_key": "modbus_smg_anenji_anj_4200w_24v_w",
+  "title": "Anenji ANJ-4200W-24V-W (0x7804, dual output)",
+  "driver_key": "modbus_smg",
+  "protocol_family": "modbus_smg",
+  "blocks": [
+    {"key": "config", "start": 300, "count": 54}
+  ],
+  "enum_tables": {
+    "output_source_priority": {"4": "SUF"},
+    "battery_type_1972": {"0": "AGM", "1": "FLD", "2": "USER", "4": "Li2", "6": "Li4", "8": "LiB"},
+    "auto_output_1972": {"0": "Manual Boot Required", "1": "Auto Output"},
+    "lcd_icon": {"0": "On", "1": "Off"}
+  },
+  "bit_labels": {
+    "fault_code_names": {
+      "6": "Output Over Voltage",
+      "12": "DCDC Over Current",
+      "13": "Over Current or Surge",
+      "16": "Reserved / Vendor-Specific Fault Bit 16",
+      "20": "DCDC Current Zero Bias Too Large",
+      "22": "Output Low Voltage",
+      "24": "Output 2 Current Offset Too High"
+    },
+    "warning_code_names": {
+      "2": "Mains Over Voltage",
+      "16": "CAN Communication Lost",
+      "21": "Main Output Overload",
+      "22": "Output 2 Load Above Configured Threshold",
+      "23": "Output 2 Overload"
+    }
+  },
+  "spec_sets": {
+    "live": [
+      {"key": "pv_temperature", "register": 228, "signed": true, "unavailable_values": [-1]},
+      {"key": "lcd_battery_icon", "register": 231, "bitmask": "0x0400", "enum_table": "lcd_icon", "unavailable_values": [65535]},
+      {"key": "lcd_pv_icon", "register": 231, "bitmask": "0x0800", "enum_table": "lcd_icon", "unavailable_values": [65535]},
+      {"key": "lcd_grid_icon", "register": 231, "bitmask": "0x1000", "enum_table": "lcd_icon", "unavailable_values": [65535]},
+      {"key": "lcd_load_icon", "register": 231, "bitmask": "0x2000", "enum_table": "lcd_icon", "unavailable_values": [65535]}
+    ],
+    "supplemental": [
+      {"key": "output1_current", "register": 235, "divisor": 10},
+      {"key": "output2_current", "register": 236, "divisor": 10},
+      {"key": "output1_power", "register": 237, "signed": true, "unavailable_values": [-1]},
+      {"key": "output1_va", "register": 238},
+      {"key": "output2_power", "register": 239, "signed": true, "unavailable_values": [-1]},
+      {"key": "output2_va", "register": 240},
+      {"key": "output1_load_percent", "register": 242},
+      {"key": "output2_load_percent", "register": 243},
+      {"key": "output2_voltage", "register": 244, "divisor": 10}
+    ],
+    "config": [
+      {"key": "output_mode", "enum_table": null, "enum_map": {"0": "Single"}},
+      {"key": "battery_type", "enum_table": "battery_type_1972"},
+      {"key": "float_charge_wait_time", "register": 330},
+      {"key": "automatic_mains_output_enabled", "enum_table": "auto_output_1972"},
+      {"key": "lithium_auto_activation", "register": 339, "enum_table": "enabled_disabled"},
+      {"key": "low_dc_protection_soc_ac_mode", "register": 341},
+      {"key": "low_dc_recovery_soc_ac_mode", "register": 342},
+      {"key": "op1_offgrid_soc_protection", "register": 343},
+      {"key": "battery_low_cutoff_soc", "register": 344},
+      {"key": "max_discharge_current_protection", "register": 351},
+      {"key": "op1_offgrid_battery_low_voltage", "register": 352, "divisor": 10},
+      {"key": "op2_overload_warning_percent", "register": 353}
+    ]
+  },
+  "measurement_descriptions": [
+    {"key": "output_voltage", "name": "Output 1 Voltage"},
+    {"key": "output_current", "name": "Total Output Current"},
+    {"key": "output_power", "name": "Total Output Active Power"},
+    {"key": "output_va", "name": "Total Output Apparent Power", "device_class": "apparent_power", "enabled_default": true},
+    {"key": "load_percent", "name": "Total Load Percent"},
+    {"key": "output1_current", "name": "Output 1 Current", "unit": "A", "device_class": "current", "state_class": "measurement"},
+    {"key": "output2_current", "name": "Output 2 Current", "unit": "A", "device_class": "current", "state_class": "measurement"},
+    {"key": "output1_power", "name": "Output 1 Power", "unit": "W", "device_class": "power", "state_class": "measurement"},
+    {"key": "output1_va", "name": "Output 1 Apparent Power", "unit": "VA", "device_class": "apparent_power", "state_class": "measurement"},
+    {"key": "output2_power", "name": "Output 2 Power", "unit": "W", "device_class": "power", "state_class": "measurement"},
+    {"key": "output2_va", "name": "Output 2 Apparent Power", "unit": "VA", "device_class": "apparent_power", "state_class": "measurement"},
+    {"key": "output1_load_percent", "name": "Output 1 Load Percent", "unit": "%", "state_class": "measurement", "icon": "mdi:gauge"},
+    {"key": "output2_load_percent", "name": "Output 2 Load Percent", "unit": "%", "state_class": "measurement", "icon": "mdi:gauge"},
+    {"key": "output2_voltage", "name": "Output 2 Voltage", "unit": "V", "device_class": "voltage", "state_class": "measurement"},
+    {"key": "pv_temperature", "name": "PV Module Temperature", "unit": "°C", "device_class": "temperature", "state_class": "measurement", "enabled_default": false},
+    {"key": "float_charge_wait_time", "name": "Float Charge Wait Time", "unit": "min", "diagnostic": true, "live": false, "enabled_default": false},
+    {"key": "lithium_auto_activation", "name": "Lithium Auto Activation", "diagnostic": true, "live": false, "enabled_default": false},
+    {"key": "low_dc_protection_soc_ac_mode", "name": "Low DC Protection SOC in AC Mode", "unit": "%", "diagnostic": true, "live": false, "enabled_default": false},
+    {"key": "low_dc_recovery_soc_ac_mode", "name": "Low DC Recovery SOC in AC Mode", "unit": "%", "diagnostic": true, "live": false, "enabled_default": false},
+    {"key": "op1_offgrid_soc_protection", "name": "OP1 Off-Grid SOC Protection", "unit": "%", "diagnostic": true, "live": false, "enabled_default": false},
+    {"key": "battery_low_cutoff_soc", "name": "Battery Low Cut-Off SOC", "unit": "%", "diagnostic": true, "live": false, "enabled_default": false},
+    {"key": "max_discharge_current_protection", "name": "Maximum Discharge Current Protection", "unit": "A", "diagnostic": true, "live": false, "enabled_default": false},
+    {"key": "op1_offgrid_battery_low_voltage", "name": "OP1 Off-Grid Battery Low Voltage", "unit": "V", "diagnostic": true, "live": false, "enabled_default": false},
+    {"key": "op2_overload_warning_percent", "name": "OP2 Overload Warning", "unit": "%", "diagnostic": true, "live": false, "enabled_default": false}
+  ],
+  "binary_sensor_descriptions": [
+    {"key": "lcd_battery_icon", "name": "LCD Battery Icon", "diagnostic": true, "enabled_default": false},
+    {"key": "lcd_pv_icon", "name": "LCD PV Icon", "diagnostic": true, "enabled_default": false},
+    {"key": "lcd_grid_icon", "name": "LCD Grid Icon", "diagnostic": true, "enabled_default": false},
+    {"key": "lcd_load_icon", "name": "LCD Load Icon", "diagnostic": true, "enabled_default": false}
+  ]
+}

@@ -51,11 +51,11 @@ Use `main` only for a specific change. [Replace the whole component and verify i
 
 ## After setup
 
-Leave automatic polling on initially. **Read-only** is for monitoring. **Auto** exposes verified controls when identification is confident. **Full Control** may expose untested settings; it does not add an unknown protocol or guarantee a successful write.
+Leave automatic polling on initially. **Control mode** is separate: use **Read only** for monitoring or **Auto** for tested controls on a confident match and any controls you activated after learning. **Full control** can expose untested settings; it cannot add an unknown protocol or guarantee a write.
 
 ### Device learning
 
-Missing a setting that works in the vendor app? [Write Controls](docs/user/LEARNING.md) can verify and offer additions for a supported device. It temporarily reroutes the collector. Read-only analysis gathers evidence without adding controls. Neither is required for normal operation.
+Missing a setting that works in the vendor app? Check the control mode and disabled entities on the inverter first. [Write Controls](docs/user/LEARNING.md) temporarily reroutes the collector to verify additional settings on supported devices. Read-only analysis gathers evidence without adding controls. Neither is required for normal operation.
 
 ## Troubleshooting
 
