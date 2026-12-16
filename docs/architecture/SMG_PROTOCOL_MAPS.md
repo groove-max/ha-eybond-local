@@ -66,6 +66,10 @@ and live support captures request **235–240** and **242–244** separately;
 identification does not require them. Register 241 is not in the map.
 A rejected block leaves its readings unavailable, never computed from totals.
 All ten output readings and four totals are enabled by default.
+The [owner's test on `4f7609e9eec4`](https://github.com/groove-max/ha-eybond-local/issues/112#issuecomment-7774819028)
+confirmed that both sets of readings appear and the four totals update.
+The screenshot shows zero readings on Output 1, not a test of that output
+under load. No writes were verified.
 
 Register 301 adds SUF (4), not ZEC. The agreement also covers battery
 type (322), float delay (330), mains output and lithium activation (338–339),

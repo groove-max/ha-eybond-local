@@ -6,10 +6,13 @@ It creates one ZIP file with the information needed to understand the problem wi
 
 ## When to create one
 
-Create a Support Archive when:
+If setup failed before creating an entry, there is no archive to download.
+Report the step, exact message, time and time zone, and any existing redacted
+log instead. Do not add a second entry to obtain an archive.
 
-- setup fails;
-- setup repeatedly cannot verify the collector identity or recovery path;
+From an existing entry, create a Support Archive when:
+
+- HA cannot verify the collector identity or recovery path;
 - the collector was added but runtime detection did not identify the inverter;
 - sensors are missing or unavailable;
 - controls are missing;
@@ -39,7 +42,8 @@ If the inverter or connected loads lost power, do not repeat the event for suppo
 6. Download the generated ZIP from the signed link shown by Home Assistant. The
    link is short-lived and scoped to this archive; it is not a public `/local`
    file.
-7. Attach it to the GitHub issue.
+7. [Review the contents](#privacy-expectations) before sharing the ZIP. Attach
+   the reviewed file to your issue, not the signed download link.
 
 If the link has expired or returns you to the Home Assistant dashboard, create
 the archive again and use the new link. The ZIP is not exposed as a permanent
@@ -91,18 +95,17 @@ capture. Older unbound diagnostics are not automatically imported.
 The manifest records why an attachment was omitted (for example, identity
 mismatch, expired capture or unavailable cache). Protocol candidates are
 structural research hints, not confirmation of device support or decoded
-telemetry. Including these saved files adds no device queries; the archive's
-normal evidence reads described below are unchanged. See
+telemetry. Including these saved files adds no device queries. See
 [Diagnostic commands](DIAGNOSTIC_COMMANDS.md#results-and-downloads) for limits.
 
-For current development builds, **Configure → Integration build** and the
+In RC2, **Integration build** at the top of **Configure** and the
 archive include the source fingerprint and, for archive installations, the Git
 commit. The manifest version alone can be identical across several `main`
 builds. A commit is declared provenance, not proof that no files were edited;
 the separate fingerprint identifies the component's runtime sources. It is
 captured at startup and does not replace the required restart after an update.
 
-If the **Retry restoring collector connection** action is missing after failed
+If the **Retry restoring the collector connection** action is missing after failed
 learning, create a fresh archive without starting another learning session. The
 export checks whether a recovery record is present, readable and belongs to this
 entry, and compares it with the cached state. This check does not change the
@@ -123,28 +126,13 @@ unreadable or oversized history is reported as unavailable without blocking the
 archive; inspection reads at most 32 MiB of traces across the retained runs.
 Neither `review_required` nor `no_hold` confirms that cloud service is restored.
 This check does not approve recovery, clear protection or change the endpoint;
-maintainer review and the normal owned restoration remain separate. Other
-existing support-archive checks may still read the device as described below.
+maintainer review and the normal connection recovery are separate.
 
 If traffic capture fails while reading the collector's server address, create
 the archive just after that attempt. It includes the last collector-management
 result and, when available, which read failed and whether the connection changed
 during it. A later collector-settings action can replace that result. There is
 no need to change the endpoint manually to collect this information.
-
-For the **EyeBond Short-ASCII family** in the test code, creating an archive
-also requests the basic `MP/Q1/MD` replies and optional `F/RB` replies. It keeps
-the returned bytes, including malformed responses, and records failed requests.
-It does not enable PV polling or inverter controls. This is a new diagnostic
-snapshot, not a continuous recording: if a reading jumps, also report when it
-happened and which sensor was affected. A later archive may no longer contain
-the response that caused that jump.
-
-For **SRNE** devices in the test code, an archive can also check smaller battery
-and solar-data groups if the inverter rejects the combined register block.
-This adds at most 15 seconds of read-only diagnostics and stops early if
-communication fails. The archive keeps both the original failure and the extra
-results. It does not change normal polling or automatically add missing sensors.
 
 For **SMG/Anenji** devices, the runtime probe log also records which existing
 register read prevented detection after the model was recognized, when that
@@ -154,7 +142,27 @@ exception text. This diagnostic does not add reads or retries, change the
 selected map, or bypass validation. A model recognized from its identity words
 alone is not proof that the rest of the device can be read successfully.
 
-For **Hopewind String (Protocol 0237)**, the test build also checks whether two
+### Optional live device checks
+
+Only **Run live device diagnostics for this archive** requests fresh device
+data in RC2. The default ZIP does not initiate the checks below. Which checks
+run depends on the detected profile and earlier responses. A zero reading,
+an unanswered request and a check that did not run mean different things.
+
+For the **EyeBond Short-ASCII family**, a live check requests the basic `MP/Q1/MD` replies and optional `F/RB` replies. It keeps
+the returned bytes, including malformed responses, and records failed requests.
+It does not enable PV polling or inverter controls. This is a new diagnostic
+snapshot, not a continuous recording: if a reading jumps, also report when it
+happened and which sensor was affected. A later archive may no longer contain
+the response that caused that jump.
+
+For **SRNE** devices, a live check can try smaller battery
+and solar-data groups if the inverter rejects the combined register block.
+This adds at most 15 seconds of read-only diagnostics and stops early if
+communication fails. The archive keeps both the original failure and the extra
+results. It does not change normal polling or automatically add missing sensors.
+
+For **Hopewind String (Protocol 0237)**, the live check tests whether two
 documented power-control setting groups can be read. For **MUST PV3300**, if all
 three AC current registers in the combined block are zero, it reads them
 individually for comparison. Each check has a six-second total limit and stops

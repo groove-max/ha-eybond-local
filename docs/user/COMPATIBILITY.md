@@ -31,11 +31,44 @@ Not every unit sold under one model name has the same firmware or register map.
 Likewise `VMII-NXPW5KW` is a shared PI30 firmware identity, not a unique brand
 or a reliable power rating. The collector and inverter are different devices.
 
+<a id="maps"></a>
+## Auto, a manual driver or an experimental map?
+
+Start with **Auto**. A full scan compares supported automatic candidates, not every model in the catalog. **Configure → Choose inverter protocol** appears if several protocols matched. This is different from choosing an experimental map.
+
+| Hardware or symptom | What to select |
+|---|---|
+| A compatible family is detected and values look right | Keep the working driver. A different retail name alone is not a reason to switch. |
+| Anenji 4200, single-output Protocol 1 (`0x3501`) | [Review automations for programs 08/09](INSTALLATION.md#anenji-08-09). |
+| Anenji ANJ-4200W-24V-W, Protocol 11 (`30724`) | [Check separate Output 1 and Output 2 readings](#anenji-30724). Do not select a different 4200 W profile by wattage alone. |
+| 099E/VPHB or a Q1-only device | Choose the matching manual read-only driver under **Polling and inverter detection** only after checking the protocol. |
+| LVYUAN TY-SIC-6.5KBE-W1 or Xindun LS-T (094B) | Use **Configure → Choose experimental inverter map** for the exact variant. These maps are read-only. Return the map selector to automatic to remove the choice. |
+| Anern FGI-S5000 (5KU, 24 V) without a factory logger | See the [tested ESP32-C3 collector example](https://github.com/groove-max/esp-eybond-collector/blob/main/docs/integrations/anern-fgi-s5000/README.md). Do not copy the wiring to another model based on the socket shape. |
+
 **VS10048AMN with a 48 V lead-acid bank (24 × 2 V):** if the manual Q1
 driver already shows the five basic readings, open **Configure → Choose
 experimental inverter map → VS10048AMN (Q1, 48 V / 24 × 2 V)** to add battery
 voltage from the same poll. The generic Q1 driver does not infer cell count.
 Do not select this map for another model just because it answers Q1.
+
+<a id="anenji-30724"></a>
+## Anenji ANJ-4200W-24V-W: both outputs
+
+RC2 recognizes **Protocol 11, model 30724 (`0x7804`), 4200 W**. The similarly
+named model 30721 uses a different map. If RC1 showed **SMG Protocol 11
+(Unverified Variant)**, keep the entry and driver, restart HA after updating
+and let detection finish. No learning or test write is required.
+
+Open the **inverter** device. **Output 1** and **Output 2** each have voltage
+(V), current (A), active power (W), apparent power (VA) and load (%).
+Output 1 voltage reuses the existing voltage sensor. The four totals
+(A, W, VA, %) retain their IDs and come directly from the inverter. The
+outputs are not necessarily different AC phases.
+
+If a reading is missing, check the detected model and disabled entities
+before [creating a support archive](HELP.md). The new readings do not enable
+writes in **Auto**. OP2 output permission is not exposed on this model.
+If you enabled settings on the generic profile, [check your control automations](INSTALLATION.md#anenji-08-09).
 
 ## If your model is not listed
 
@@ -54,7 +87,4 @@ inverter into an EyeBond device or add vendor-cloud access.
 
 ## Scope of the website
 
-The catalog follows current main's reviewed records, not a promise that every
-entry works on the latest tagged beta. [Choose the appropriate build](INSTALLATION.md).
-Cloud Bridge 0.4 remains separate development; it is not advertised here as
-an available solution to all cloud disconnections.
+The website reflects reviewed records on `main`. [Check the installed version](INSTALLATION.md) before relying on a feature. The 0.3 series does not include Cloud Bridge or continuous BLE polling.

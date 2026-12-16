@@ -11,21 +11,13 @@ EyeBond Local usually creates two devices in Home Assistant for one installation
 
 <p align="center"><img src="../images/collector-management.png" alt="Collector device page" width="320"></p>
 
-If you are looking for Wi-Fi, reconnect, proxy capture, or collector mode settings, start with the collector device.
+For connection settings, open **Settings → Devices & Services → EyeBond Local → Configure** on the existing entry. The device page shows entities and buttons, not the full configuration menu.
 
 ## Getting the collector online
 
-The collector should be on the same network as Home Assistant before normal setup.
+For first setup, [connect the collector to Wi-Fi](SETUP_AND_DISCOVERY.md#choose-the-first-step) using the vendor app or the supported Bluetooth setup in HA. HA and the collector need a working network route in both directions.
 
-Common ways to do this:
-
-- Use the vendor app, such as SmartESS / SmartValue, to connect the collector to Wi-Fi.
-- Use EyeBond Local Bluetooth Wi-Fi setup, if your collector supports it.
-- Connect to the Wi-Fi access point broadcast by the collector, then run setup from there.
-
-The collector access point name usually contains the collector identifier. Some collectors use `12345678` as the default access-point password.
-
-After the device is added, you can change the collector Wi-Fi from the collector device page.
+On an existing entry, use **Configure → Change collector Wi-Fi** while the current connection is still working. Keep the old network available until you can confirm the new one.
 
 If you change the collector network and it receives a new IP address, keep the
 existing entry. Wait for the collector to reconnect, then reload the entry if
@@ -100,29 +92,27 @@ connection request, the diagnostics report a clear reason:
   path, the server the collector points at, and any firewall in between. If TCP
   already reaches Home Assistant, keep the entry and use **Reconfigure** for the
   [guided identity repair](SETUP_AND_DISCOVERY.md#repairing-an-older-unidentified-entry).
-- **identity mismatch** — a *different* collector answered. Check you are
-  targeting the right collector.
-- **already bound to another entry** — this collector is already owned by
-  another Home Assistant entry; remove the duplicate.
+- **identity mismatch** — HA received a new, different collector identity.
+  Verify the target IP and PN before retrying. An unrelated connection from a
+  collector already assigned to a different entry on the same listener is not
+  proof that the target answered.
+- **already bound to another entry** — find the existing entry with that PN
+  and check its connection settings. Do not delete it to force a new pairing.
 
 <p align="center"><img src="../images/settings.png" alt="EyeBond Local configuration menu" width="480"></p>
 
 ## Control mode is a different setting
 
-Do not confuse **Collector connection and cloud** with **Control Mode**.
-
 - **Collector connection and cloud** decides whether the collector normally
   uses its cloud service or connects directly to Home Assistant.
-- **Control Mode** decides how much write access Home Assistant gets on the inverter side.
+- **Polling and inverter detection → Control mode** decides which inverter
+  settings Home Assistant can change.
 
-The control modes are:
-
-- **`Read-only`** — monitoring only
-- **`Auto`** — verified controls appear automatically when detection confidence is high
-- **`Full Control`** — expose available controls manually for advanced users who understand the risk
-
-For most people, leaving the detected operating profile unchanged and using
-`Auto` control mode is the safest normal setup.
+Choose **Read only** for monitoring. **Auto** shows tested controls on a
+confident match and learned controls you explicitly enabled. **Full control**
+may also expose untested settings. None of these choices changes the
+collector's destination. See [control mode](RUNTIME_AND_INVERTER.md#control-mode)
+for write confirmation and model-specific limits.
 
 ## Everyday collector actions
 
@@ -194,7 +184,7 @@ For the full user guide, see [Collector Proxy Capture](PROXY_CAPTURE.md).
 
 ### Run diagnostic commands (advanced)
 
-This is a developer-directed tool for adding or debugging support for a specific model. Most users never need it. It is available under the integration's **Support and diagnostics** menu, and the same tool is available as the `eybond_local.run_diagnostic_commands` action under *Developer Tools → Actions*.
+This is a developer-directed tool for adding or debugging support for a specific model. Most users never need it. It is available under **Configure → Diagnostics and service tools → Run diagnostic commands**, and the same tool is available as the `eybond_local.run_diagnostic_commands` action under *Developer Tools → Actions*.
 
 It runs a small scenario of `read` / `write` / `write_bit` / `ascii` commands directly against the inverter over the existing collector connection, and returns the raw result plus a redacted file you can share with a developer. It does **not** change the integration's saved settings, and runs one scenario per device at a time. See [Diagnostic Commands](DIAGNOSTIC_COMMANDS.md) for the complete safety and result-download guide.
 

@@ -2,82 +2,63 @@
 
 [Українська](INSTALLATION.uk.md)
 
-EyeBond Local is a custom Home Assistant integration, not an app/add-on. HACS is
-optional. You need a supported EyeBond-compatible collector, working network
-access and a backup before changing an existing installation.
+EyeBond Local is a **custom integration** for Home Assistant (HA), not an app or add-on. Choose one installation method. **Already have a device?** [Update the existing entry](#upgrade) instead of adding it again.
 
 ## Choose the version first
 
-| Channel | Current publication | Use it when |
-|---|---|---|
-| Current release | [0.3.0-rc.1](https://github.com/groove-max/ha-eybond-local/releases/tag/v0.3.0-rc.1) | You want the tested 0.3 release snapshot; it remains an RC with documented qualification limits. No beta switch is required. |
-| Older releases | [0.1.53](https://github.com/groove-max/ha-eybond-local/releases/tag/v0.1.53), [0.3.0-beta.5](https://github.com/groove-max/ha-eybond-local/releases/tag/v0.3.0-beta.5) | You deliberately need a historical version; newer fixes are absent. |
-| Current `main` | Unreleased 0.3 development | A maintainer asks you to check a newer fix, or you deliberately choose development code. |
-| Cloud Bridge 0.4 | Separate development | Not part of these installation instructions or the public 0.3 feature set. |
+- **Normal use:** use the [latest published release](https://github.com/groove-max/ha-eybond-local/releases/latest). Check the tag in HACS before downloading. A version marked **RC** is still a release candidate, even when offered without the beta switch.
+- **Testing a fix:** use [the exact build requested by the maintainer](#testing-main). The website follows `main`; a catalog entry or a menu described here may be newer than your installed version.
+- **Returning to an older build:** use a specific [published tag](https://github.com/groove-max/ha-eybond-local/releases) and your matching backup. Cloud Bridge and regular Bluetooth polling are outside the 0.3 series.
 
-GitHub's **Latest release** points to RC1. It is deliberately published without
-the prerelease flag so HACS can offer it in the ordinary release channel. The
-name still means release candidate, not final 0.3.0; read its known limitations.
+<a id="upgrade"></a>
+## Updating and going back
 
-RC1 is not a superset of newer `main` snapshots. Experimental 099E/VPHB telemetry,
-new Anenji 4200 controls from #88 and query-only BLE inspection remain on `main`.
-If you installed `main` for those features, keep that build rather than replace
-it with RC1. The `main` manifest may still say beta.5: report the commit/source
-ID as well as the version. These guides can describe newer development features;
-check the [release notes](https://github.com/groove-max/ha-eybond-local/releases)
-for the scope of your installed version.
+1. Note **Integration build** at the top of **Configure**. If your version has no build label, use the installed version in HACS. Record the operating mode and a few entity IDs used by automations. Keep a current HA backup. If a capture or learning run is active, finish it and check the recovery status first.
+2. Install the chosen version **over the existing installation** through HACS, or replace the complete component directory manually. Do not delete the integration entry or its storage files.
+3. **Restart Home Assistant**, not just the integration. Open **Configure** again and verify the version. If available, keep the commit and short `sha256:` source ID. They identify the integration, not the collector firmware.
+4. Confirm fresh values on the existing entities and check that the intended controls, polling interval and mode are still selected. If you use the vendor cloud, check the time of a **new** reading there separately.
+
+### Moving from RC1 to RC2
+
+- Keep the existing collector, driver and settings. An update does not require re-pairing, learning or a test write. If the collector arrives late, let detection finish before checking for new sensors.
+- After a sustained loss of inverter readings, stale values now become **unavailable** even if the collector heartbeat continues. [Check which link failed](TROUBLESHOOTING.md).
+- **Anenji 4200:** [review any automations for output voltage and frequency](#anenji-08-09) on the two profiles below.
+- **Anenji ANJ-4200W-24V-W, Protocol 11 (30724):** [check the two outputs](COMPATIBILITY.md#anenji-30724). No changes to monitoring automations are needed.
+- The default support ZIP now uses saved data. If asked for a fresh interrogation, enable live device diagnostics explicitly. [Archive options](HELP.md).
+- An old learning recovery request is **not** an instruction to run learning again. Follow the [connection recovery steps](LEARNING.md#recovery).
+
+<a id="anenji-08-09"></a>
+### Anenji 4200: nominal output voltage and frequency
+
+Only review these steps if you used the old **controls**, not the measurement sensors. Check the detected profile, not just the wattage:
+
+- **Protocol 1**, single output (`0x3501` / `13569`, listed as ANJ-4000W-24V): programs 08/09 now use selectors. Editing requires **Standby**, not Bypass.
+- **Protocol 11**, ANJ-4200W-24V-W (`0x7804` / `30724`): the same two settings also become selectors if you enabled them under **Full control** on the generic profile. The new map does not offer the generic power-saving switch or changes to output topology. Review any references to those controls. This does not apply to model 30721.
+
+1. Open the inverter device in HA. Find the new `select` entities for nominal output voltage and frequency. Copy their actual IDs, not the IDs of the measurement sensors.
+2. Replace the old `number` entities on dashboards. In automations change `number.set_value` to `select.select_option`, target the new ID and replace `value` with `option`.
+3. Use the exact option text, including the unit. For example, `'230 V'` and `'50 Hz'` illustrate the format, not recommended settings. Review state triggers, conditions and templates that expect a number.
+
+You can review these references without changing mode or sending a test command.
+
+### If the update fails
+
+Keep the log and build ID, check for duplicate folders, then reinstall the previously working version and restart. Restore the matching backup if needed. Replacing files does not undo changes to a physical collector endpoint or settle a pending recovery.
 
 ## Install with HACS
 
-1. Install HACS separately if you do not already use it.
-2. Open HACS, then **Custom repositories** in its menu.
-3. Add `https://github.com/groove-max/ha-eybond-local`, category **Integration**.
-4. Find **EyeBond Local**, select the intended version and download it. RC1 does
-   not require enabling beta versions; older prereleases may need that option.
-5. Restart Home Assistant, then **Settings → Devices & Services → Add Integration → EyeBond Local**.
-
-[Open repository in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=groove-max&repository=ha-eybond-local&category=integration).
-This is a custom repository, not a claim of inclusion in HACS's default list.
+1. Open HACS and choose **Custom repositories**. Add `https://github.com/groove-max/ha-eybond-local` with category **Integration**. [Open repository in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=groove-max&repository=ha-eybond-local&category=integration).
+2. Find **EyeBond Local**, check the version and download it. Restart HA.
+3. For a new installation only, open **Settings → Devices & Services → Add Integration → EyeBond Local**. Continue to [first connection](GETTING_STARTED.md).
 
 ## Manual installation
 
-1. Download the ZIP for your chosen release from the links above.
-2. Copy only `custom_components/eybond_local/` into your HA configuration's
-   `custom_components/` directory.
-3. Verify the final path is `config/custom_components/eybond_local/manifest.json`.
-4. Fully restart HA, then add the integration.
+Download the ZIP for your chosen release. Extract only `custom_components/eybond_local/` into the HA configuration directory, so the manifest is at `<config>/custom_components/eybond_local/manifest.json`. Replace the old folder as a unit; do not merge files. Restart HA.
 
-Do not nest another repository or `custom_components` folder inside it. Keep
-backups **outside** `custom_components`: renaming a backup directory there does
-not prevent HA from discovering its unchanged manifest.
+Keep backups **outside** `custom_components`. Even a renamed folder there can still contain a discoverable manifest. If this is a new installation, [add the collector](GETTING_STARTED.md).
 
 ## Testing main
 
-Back up HA, download the [main ZIP](https://github.com/groove-max/ha-eybond-local/archive/refs/heads/main.zip),
-and replace the complete existing `eybond_local` directory with the one from
-the archive. Do not mix files from different versions. Fully restart HA;
-reloading the entry does not reload every Python module. Do not delete/re-add
-devices merely to update the code. Include the tested commit in your report.
+Prefer the exact commit ZIP from your issue. The [main ZIP](https://github.com/groove-max/ha-eybond-local/archive/refs/heads/main.zip) changes whenever a commit lands. Follow the manual replacement and restart steps, then report the build from **Configure**, the startup log or a Support Archive.
 
-After restarting, open **Configure**: **Integration build** shows the version,
-the commit when archive metadata is available, and a short `sha256:` source ID.
-These are integration identifiers, not the collector's firmware version. The
-same identity is in the startup log and Support Archive. GitHub archive/HACS
-archive installations carry the commit automatically. A raw file copy or HACS
-fallback download can lack it; the source ID still distinguishes the component
-files. Local edits change that ID even when the embedded commit stays the same.
-The identity is captured at startup: fully restart HA after replacing files.
-
-A manually installed main snapshot does not automatically follow future main
-commits. Published HACS updates and main snapshots are different channels.
-
-## Updating and going back
-
-Keep a HA backup and note the previously installed version. Update through HACS
-or replace the full directory manually, then restart and check readings.
-To go back, reinstall the chosen published version, restart, and restore your
-backup if necessary. Replacing code does not itself resolve a learning
-protection hold or undo an endpoint change: follow the recovery status shown
-by the integration, not a forced reset.
-
-Next: [first connection](GETTING_STARTED.md) and [compatibility](COMPATIBILITY.md).
+The version number may be unchanged across many commits. If a raw file copy or fallback download has no embedded commit, use the source ID. Local edits can change the source ID even when the embedded commit is unchanged. A manually installed snapshot does not follow future commits automatically.

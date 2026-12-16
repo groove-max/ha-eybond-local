@@ -152,6 +152,10 @@ differences. Do not carry an old deployment's BUILD_INFO file into a new build.
 ## Writing Good Release Notes
 
 - Keep release notes user-facing.
+- For a long entry, put `<!-- release-notes:end -->` on its own line between the
+  user summary and the detailed changes. The renderer publishes only the summary
+  and a link to the changelog at that release tag. Keep both parts nonempty.
+  Without the marker the entire version section is published as before.
 - Prefer grouped bullets under `Added`, `Changed`, `Fixed`, and `Docs`.
 - Mention breaking changes or required reconfiguration explicitly.
 - Call out newly supported hardware, controls, diagnostics, or important workflow changes.

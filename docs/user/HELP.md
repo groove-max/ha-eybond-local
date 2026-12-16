@@ -13,7 +13,11 @@ Both English and Ukrainian reports are welcome.
 - Main commit if installed manually; the manifest version alone may be unchanged.
 - What works, what fails, and whether the vendor app still updates.
 - Time and time zone for an outage or screenshot.
-- A fresh **Support Archive** from **Configure → Diagnostics and service tools → Create support archive**.
+- If you have an integration entry, a **Support Archive** from **Configure → Diagnostics and service tools → Create support archive**.
+
+## Which archive should I send?
+
+In RC2, start with the default ZIP during the problem, before restarting. Leave **Run live device diagnostics for this archive** off and do not request a cloud refresh. This uses the saved state without starting another poll. Only request a live check if support needs one. Download the ZIP while the link is valid; share the reviewed file, not the HA download link.
 
 If the AC output or connected loads lost power, existing logs and the time of the event are enough. Do not repeat the incident to collect evidence. On 0.3.0 RC1, creating an archive itself starts device queries. On builds with the **Run live device diagnostics for this archive** option, leave it off.
 

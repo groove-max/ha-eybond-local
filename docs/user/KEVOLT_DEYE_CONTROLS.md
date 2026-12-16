@@ -22,7 +22,7 @@ Assistant entity registry by default.
 
 1. Open **Settings → Devices & Services → EyeBond Local → Configure → Polling
    and inverter detection**.
-2. Change **Control mode** to **Full Control**.
+2. Change **Control mode** to **Full control**.
 3. Open the inverter's entity list.
 4. Enable only the specific setting you intend to test.
 5. Record its current value before changing it, then make one small change and

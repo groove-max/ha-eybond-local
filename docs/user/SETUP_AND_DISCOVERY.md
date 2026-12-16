@@ -7,41 +7,6 @@ integration is running.
 
 ## Before you start
 
-### MarsRock grid-tie: limited manual read profile
-
-The **MarsRock grid-tie (manual; read-only)** driver (`marsrock_grid_tie`)
-is available for the captured SUN-style register map, not every MarsRock or
-SUN-branded inverter. Select it explicitly in the driver's settings; automatic
-detection deliberately does not select it. Keep your existing collector entry.
-
-It exposes grid voltage, DC input voltage, protocol-reported generation power
-and total generated energy. Generation is not household load; DC input is not
-assumed to be solar (the tested capture comes from a wind installation).
-The power value is not yet established as an instantaneous LCD reading.
-Temperature, frequency, status flags and controls are not qualified and are
-not exposed just because their registers return zeros. Full Control does not
-add controls to this read-only map; active learning is not enabled for it.
-
-The decoder has been tested against captured cloud RTU replies. This does not
-prove the collector's local callback tunnel works: the existing transport
-adapter uses the standard Modbus tunnel, or raw Modbus on an AT session.
-If explicit selection still leaves the inverter unidentified, collect a support
-archive rather than changing endpoint, UART settings or trying other write maps.
-Field testing is still needed before calling this profile hardware-confirmed.
-
-For an identified inverter, creating a support archive also performs a bounded
-read-only comparison of five candidate registers (60, 94, 99, 107 and 110) and
-small samples of documented energy/fault history. It takes up to 25 seconds,
-with one-second pauses between planned reads. Regular polling waits for this
-capture; no settings or collector endpoint are changed. An illegal-address reply
-is recorded and skipped; a timeout or other communication error stops the plan.
-The archive keeps zero, missing and failed reads distinct. These observations
-do not enable sensors or controls automatically. When sharing the archive,
-include the approximate capture time, LCD temperature/power and whether the
-inverter was generating. There is no need to force generation or change settings.
-
-### Network prerequisites
-
 - Put the collector on Wi-Fi or Ethernet where Home Assistant can reach it.
 - Keep the collector powered and connected to the inverter.
 - If possible, use a Home Assistant network interface on the same subnet.
@@ -50,23 +15,24 @@ inverter was generating. There is no need to force generation or change settings
 If the collector is at another site or behind NAT, read the
 [Remote / NAT Setup Guide](REMOTE_SETUP.md) before entering advanced addresses.
 
-### If the collector is not on your network yet
+### Choose the first step
 
-The first setup screen offers two normal paths:
+- **Yes, the collector is already on my network** starts local discovery.
+  Use this after connecting the collector with its vendor app, too.
+- **No, connect the collector to Wi-Fi using Bluetooth first** is for compatible
+  collectors. Select the collector and supply the Wi-Fi network and password.
+  HA needs a nearby Bluetooth adapter or an active ESPHome Bluetooth Proxy.
+  Continue with network discovery once the collector has joined Wi-Fi.
+- **Enable background discovery** watches for collectors. It does not configure
+  their Wi-Fi. [How background discovery works](#background-discovery).
 
-- **Bluetooth Wi-Fi setup** — choose the collector, select or enter the Wi-Fi
-  network, and send its credentials. Home Assistant then returns to the normal
-  network scan. This needs a local Bluetooth adapter or an ESPHome Bluetooth
-  Proxy near the collector.
-- **Collector access point** — connect the Home Assistant host to the Wi-Fi
-  network broadcast by the collector, then continue with the normal scan. The
-  network name usually contains the collector identifier and some collectors
-  use `12345678` as the default password.
+If the manufacturer's instructions use the collector's own access point,
+complete those steps outside HA first. Do not move the HA server off its LAN
+to search for the collector.
 
-You can also use the vendor app to put the collector on Wi-Fi first. Bluetooth
-can also be used for a [query-only collector information check](DIAGNOSTIC_COMMANDS.md#collector-information-over-bluetooth)
-from an existing entry's diagnostic tools. Normal monitoring remains local
-network traffic; this check does not configure or restore a TCP callback.
+On an existing entry, [Inspect collector over Bluetooth](DIAGNOSTIC_COMMANDS.md#collector-information-over-bluetooth)
+is a separate read-only check. In 0.3, Bluetooth does not carry regular
+inverter readings or restore a missing TCP callback.
 
 ## Normal setup
 
@@ -208,7 +174,7 @@ These are setup routes. The normal product choice after setup is shown as
 
 An older entry may have worked without storing the collector's identity. After
 updating, TCP connections alone cannot bind it safely to the integration. The
-options dialog explains when this repair is needed. Full scan, Full Control,
+options dialog explains when this repair is needed. Full scan, Full control,
 or forcing an inverter driver cannot replace collector identity confirmation.
 
 If an older installation still shows **EyeBond Setup Pending** or reports that
@@ -232,6 +198,41 @@ A successful check repairs the existing entry and reloads it; it does not add
 a duplicate or change the cloud/control mode. Failure leaves the entry intact.
 Inverter detection starts afterward and is a separate check.
 
+## MarsRock grid-tie: limited manual read profile
+
+The **MarsRock grid-tie (manual; read-only)** driver (`marsrock_grid_tie`)
+is available for the captured SUN-style register map, not every MarsRock or
+SUN-branded inverter. Select it explicitly in the driver's settings; automatic
+detection deliberately does not select it. Keep your existing collector entry.
+
+It exposes grid voltage, DC input voltage, protocol-reported generation power
+and total generated energy. Generation is not household load; DC input is not
+assumed to be solar (the tested capture comes from a wind installation).
+The power value is not yet established as an instantaneous LCD reading.
+Temperature, frequency, status flags and controls are not qualified and are
+not exposed just because their registers return zeros. Full control does not
+add controls to this read-only map; active learning is not enabled for it.
+
+The decoder has been tested against captured cloud RTU replies. This does not
+prove the collector's local callback tunnel works: the existing transport
+adapter uses the standard Modbus tunnel, or raw Modbus on an AT session.
+If explicit selection still leaves the inverter unidentified, collect a support
+archive rather than changing endpoint, UART settings or trying other write maps.
+Field testing is still needed before calling this profile hardware-confirmed.
+
+A default [Support Archive](SUPPORT_ARCHIVE.md) uses saved evidence only.
+If support asks for a live comparison, choose **Run live device diagnostics
+for this archive**. For this identified inverter, the opt-in check performs a bounded
+read-only comparison of five candidate registers (60, 94, 99, 107 and 110) and
+small samples of documented energy/fault history. It takes up to 25 seconds,
+with one-second pauses between planned reads. Regular polling waits for this
+capture; no settings or collector endpoint are changed. An illegal-address reply
+is recorded and skipped; a timeout or other communication error stops the plan.
+The archive keeps zero, missing and failed reads distinct. These observations
+do not enable sensors or controls automatically. When sharing the archive,
+include the approximate capture time, LCD temperature/power and whether the
+inverter was generating. There is no need to force generation or change settings.
+
 ## Common problems
 
 | Problem | What to try |
@@ -239,7 +240,7 @@ Inverter detection starts afterward and is a separate check.
 | Nothing is found | Retry with the correct Home Assistant interface. Check collector power, Wi-Fi, and subnet. |
 | Only an address is shown | Select it and let the identity check run. Do not assume the reply IP is the final collector identity. |
 | A connected collector needs an address | Choose the route Home Assistant can actually reach; the incoming peer may be a router or NAT address. |
-| The collector connected but did not identify itself | Retry once with the collector stable. If it repeats, create a Support Archive. |
+| The collector connected but did not identify itself | Check the [manual identity options](#manual-setup). If no entry was created, share the exact error and the time of the attempt. |
 | The collector did not reconnect in time | Keep the flow open and retry. Check callback routing and Wi-Fi before scanning again. |
 | `Invalid flow specified` appears after the device was created | Refresh **Devices & Services** first. If the entry exists, do not add it again; create a Support Archive because the flow should close cleanly. |
 | Only the collector device appears afterward | Continue with [Runtime Detection and Entities](RUNTIME_AND_INVERTER.md). |

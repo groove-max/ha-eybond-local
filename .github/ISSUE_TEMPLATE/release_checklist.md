@@ -27,6 +27,7 @@ assignees: groove-max
 
 - [ ] Render release notes from `CHANGELOG.md` with `python3 tools/render_release_notes.py vX.Y.Z --output .local/release-notes/vX.Y.Z.md`.
 - [ ] Summarize user-visible changes.
+- [ ] Check that the rendered summary includes required migration steps and the full changelog link uses the intended tag.
 - [ ] Call out any breaking changes or required reconfiguration.
 - [ ] Mention newly supported hardware, controls, or diagnostics if applicable.
 - [ ] Mention known limitations that still require Support Archive reports.

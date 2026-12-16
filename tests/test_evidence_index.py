@@ -94,7 +94,7 @@ class EvidenceIndexTests(unittest.TestCase):
             markdown,
         )
         self.assertIn(
-            "| `pi30` | `pi30_ascii_pi30_max` | `pi30` | `20` | `0` | `1` | `1` | `0` | `0` | `evidence_backed` | PI30 4200 |",
+            "| `pi30` | `pi30_ascii_pi30_max` | `pi30` | `20` | `0` | `1` | `1` | `0` | `0` | `evidence_backed` | VMII-NXPW5KW |",
             markdown,
         )
 

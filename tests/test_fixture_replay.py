@@ -215,6 +215,7 @@ class FixtureReplayTests(unittest.TestCase):
         self.assertEqual(context.inverter.protocol_family, "pi18")
         self.assertEqual(context.inverter.model_name, "PI18 5000")
         self.assertEqual(values["operating_mode"], "Hybrid")
+        self.assertTrue(values["line_fail_warning"])
         self.assertEqual(values["pv_generation_sum"], 1234)
         self.assertTrue(values["buzzer_enabled"])
 
@@ -228,7 +229,11 @@ class FixtureReplayTests(unittest.TestCase):
 
         self.assertEqual(context.inverter.driver_key, "pi30")
         self.assertEqual(context.inverter.protocol_family, "pi30")
-        self.assertEqual(context.inverter.model_name, "PI30 4200")
+        # QMN supplies the identity; QPIRI gives the separate power rating.
+        # Neither should change the verified MAX control surface.
+        self.assertEqual(context.inverter.model_name, "VMII-NXPW5KW")
+        self.assertEqual(context.inverter.details["model_number"], "VMII-NXPW5KW")
+        self.assertEqual(context.inverter.details["output_rating_active_power"], 4200)
         self.assertEqual(context.inverter.variant_key, "pi30_max")
         self.assertEqual(context.inverter.profile_name, "pi30_ascii/models/pi30_max.json")
         self.assertEqual(context.inverter.register_schema_name, "pi30_ascii/models/pi30_max.json")

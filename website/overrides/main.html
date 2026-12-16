@@ -22,7 +22,7 @@
   {% endif %}
 {% endblock %}
 {% block announce %}
-  {{ config.extra.version_notice }}
+  <a href="{{ config.extra.upgrade_url }}">{{ config.extra.version_notice }} →</a>
 {% endblock %}
 {% block content %}
   <nav class="language-switch" aria-label="Language / Мова">

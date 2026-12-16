@@ -58,14 +58,35 @@ def main() -> None:
         page.on("pageerror", lambda error: errors.append(str(error)))
         screenshot_dir = ROOT / "build/docs-browser"
         screenshot_dir.mkdir(exist_ok=True)
+        core_routes = [
+            language + "/" + (item["slug"] + "/" if item["slug"] else "")
+            for item in SPEC["pages"] if "uk" in item for language in ("en", "uk")
+        ]
+        anchors = {
+            "installation": "upgrade",
+            "compatibility": "maps",
+            "learning": "recovery",
+            "troubleshooting": "cloud-updates-stop",
+        }
         for width, label in ((1365, "desktop"), (390, "mobile")):
             page.set_viewport_size({"width": width, "height": 900})
-            for route in ("en/", "uk/", "en/compatibility/", "uk/learning/", "en/devices/"):
+            for route in [*core_routes, "en/devices/"]:
                 response = page.goto(BASE + route, wait_until="networkidle")
                 assert response and response.status == 200, route
                 assert page.locator("main h1").count() == 1, route
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), f"Horizontal overflow: {route} {width}"
                 assert page.locator("main img").evaluate_all("imgs => imgs.filter(i => new URL(i.src).origin === location.origin).every(i => i.complete && i.naturalWidth > 0)"), f"Broken image: {route}"
+                language, section = route.split("/")[:2]
+                upgrade = BASE + language + "/installation/#upgrade"
+                banner = page.locator(".md-banner a")
+                assert banner.get_attribute("href") == upgrade, f"Wrong upgrade link: {route}"
+                if not section:
+                    banner.click()
+                    page.wait_for_url(upgrade)
+                    assert page.locator("main #upgrade").count() == 1
+                if section in anchors:
+                    anchor = anchors[section]
+                    assert page.locator(f"main #{anchor}").count() == 1, f"Missing target: {route}#{anchor}"
             page.goto(BASE + "en/learning/", wait_until="networkidle")
             page.locator('.language-switch a[hreflang="uk"]').click()
             page.wait_for_url(BASE + "uk/learning/")

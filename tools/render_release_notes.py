@@ -11,6 +11,7 @@ import sys
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CHANGELOG_PATH = REPO_ROOT / "CHANGELOG.md"
+RELEASE_NOTES_END_RE = re.compile(r"^<!-- release-notes:end -->[ \t]*\r?$", re.MULTILINE)
 VERSION_HEADER_RE = re.compile(r"^## \[(?P<version>[^\]]+)\](?: - .+)?$", re.MULTILINE)
 
 
@@ -31,9 +32,18 @@ def extract_release_notes(changelog_text: str, version: str) -> str:
 
         start = match.end()
         end = matches[index + 1].start() if index + 1 < len(matches) else len(changelog_text)
-        body = changelog_text[start:end].strip()
+        sections = RELEASE_NOTES_END_RE.split(changelog_text[start:end])
+        body = sections[0].strip()
         if not body:
             raise ValueError(f"Changelog section for version {target} is empty")
+        if len(sections) > 1:
+            if len(sections) != 2 or not sections[1].strip():
+                raise ValueError(f"Invalid release notes boundary for version {target}")
+            # The tagged changelog stays accurate after main moves on.
+            body += (
+                "\n\n[Full changelog and technical details]"
+                f"(https://github.com/groove-max/ha-eybond-local/blob/v{target}/CHANGELOG.md)"
+            )
         return body + "\n"
 
     raise ValueError(f"Version {target} was not found in {CHANGELOG_PATH.name}")

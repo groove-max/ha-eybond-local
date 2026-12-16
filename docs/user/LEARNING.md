@@ -11,7 +11,7 @@ cloud provider. It is not required for ordinary local monitoring.
 
 | Task | Result |
 |---|---|
-| Read-only / Analyze device data | Cloud metadata and evidence for diagnosis. Does not automatically add entities or controls. |
+| Read-only / Analyze device data (diagnostics) | Cloud metadata and evidence for diagnosis. Does not automatically add entities or controls. |
 | Write Controls / Verify additional local controls | Protected active verification; eligible, locally confirmed items can be applied to the device. |
 
 For a missing cloud setting, choose active verification when offered; read-only
@@ -20,7 +20,7 @@ of every possible value, all settings or compatibility with another inverter.
 
 ## Before active learning
 
-- Confirm stable local readings and sufficient HA memory. The current test
+- Confirm stable local readings and sufficient HA memory. The active
   workflow requires 400 MiB of available RAM, not merely total installed RAM.
 - Close the vendor app and avoid concurrent changes from another integration.
 - Accept the endpoint change and possible interruption of cloud access.
@@ -33,9 +33,9 @@ assume that every failure is safe to retry immediately.
 
 ## Run and review
 
-Open **Configure → Expand device support** and select active control
-verification. Names can vary by version/language. Choose the offered cloud
-source, read the notices and sign in for this session. The password is not
+Open **Configure → Expand device support → Analyze cloud data and device capabilities**. For settings, choose **Verify additional local controls (advanced)**. If the wizard shows a recovery request, [restore the connection first](#recovery). A local-only ESP collector has no vendor-cloud learning menu.
+
+Choose the offered cloud source, read the notices and sign in for this session. The password is not
 saved. Some accounts work through both SmartESS and DESSMonitor; use only a
 source the wizard offers and confirms for the device.
 
@@ -51,15 +51,25 @@ work. Compare the candidate readings before choosing it; stay on the existing
 profile if no compatible map is confirmed. Learning must be supported by the
 chosen profile separately from telemetry.
 
+<a id="recovery"></a>
 ## Recovery and protected retry
 
-After active learning, HA stops sending test commands and restores the collector's previous endpoint. If a reply is missing or delivery is unclear, HA keeps filtering briefly (normally 30 seconds; at most 60 seconds of observation if more writes arrive). The command is not retried or marked as confirmed. After an HA restart, recovery uses the saved endpoint without restarting learning.
+After active learning, HA stops sending test commands and attempts to restore the collector's previous endpoint. If a reply is missing or delivery is unclear, HA keeps filtering briefly (normally 30 seconds; at most 60 seconds of observation if more writes arrive). The command is not retried or marked as confirmed. After an HA restart, recovery uses the saved endpoint without restarting learning.
 
-Endpoint verification checks the collector's settings, not the freshness of vendor-cloud telemetry. If the collector is unreachable or the saved destination cannot be verified, use **Retry restoring the collector connection** or share a Support Archive.
+Open **Configure → Expand device support**. If recovery is pending, you
+may see the result directly instead of the usual learning menu.
 
-Use a protected retry only when the wizard offers it. Do not delete recovery
-files, force a cloud endpoint, or repeatedly restart to remove the hold.
-If preparation fails, retain the status and make one [Support Archive](SUPPORT_ARCHIVE.md).
+- **Retry restoring the collector connection** checks the saved destination
+  and tries to restore it. Use this when the collector is reachable again.
+  You do not need to repeat learning.
+- **Repeat learning with protection kept on** starts another filtered test.
+  Choose this only if you actually want another test and the wizard offers it.
+
+A verified destination confirms the collector's settings, not a cloud update.
+If the previous destination was the vendor cloud, check for a **new** reading
+in the app separately. If recovery is unavailable or fails, save the status
+and a [Support Archive](HELP.md). Do not delete recovery files, force an
+endpoint or repeatedly restart HA.
+
 The [detailed learning reference](DEVICE_LEARNING.md) covers provider/transport
-limitations and the exact recovery states. Published beta.5 may predate newer
-workflow fixes: [check the installed channel](INSTALLATION.md).
+limitations and the exact recovery states.

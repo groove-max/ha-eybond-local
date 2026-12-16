@@ -67,6 +67,31 @@ once the batch stabilizes, the current HA lane for lifecycle changes, and the
 full unit/release gate once at the terminal boundary. This preserves both
 failure boundaries without multiplying the same wall-clock waits.
 
+## Local replay checks
+
+Release readiness counts only release-scope recordings. A report can have no
+blockers and still be `incomplete`: profiles without recordings have not passed
+a hardware replay. The experimental PI18 example is **synthetic** and does not
+count as field evidence.
+
+When the private reference catalog and its Markdown exports are available,
+also run the opt-in tests below. Work in the candidate worktree with its own
+`.local/generated/` exports (coverage, validation, evidence and readiness).
+Do not commit captures or generated private reports.
+
+```bash
+EYBOND_ENABLE_LOCAL_FIXTURE_TESTS=1 python3 -m unittest \
+  tests.test_fixture_coverage tests.test_fixture_validation \
+  tests.test_evidence_index tests.test_release_readiness \
+  tests.test_fixture_replay tests.test_schema
+```
+
+For an older **synthetic** PI18 example, the fault query key is now
+`^P006FWS` (#99), not `^P005FWS`. Use the corrected example in a separate
+candidate catalog if comparing RC1 and RC2. Never rewrite a real capture to
+match the driver. For PI30 MAX, compare the model reported by `QMN` separately
+from the power rating in `QPIRI`; a wattage is not a model identifier.
+
 ## CI cadence
 
 Every push and pull request runs the full stub-based quality gate and the

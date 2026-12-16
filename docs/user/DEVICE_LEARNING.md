@@ -4,6 +4,12 @@ Device learning is an advanced support flow for inverters that work in Home Assi
 
 Most users do not need to run it. Use it when the integration offers it for your device, or when a developer asks for it while adding support for your model.
 
+**First time here?** [Choose between analysis and active verification](LEARNING.md),
+then check the [prerequisites](#before-you-start) and [steps](#how-to-start).
+If a run stopped, check [connection recovery](#if-learning-fails) before
+trying again. See also [memory limits](#if-preparation-reports-insufficient-memory)
+and [different local and cloud protocols](#when-cloud-and-local-profiles-use-different-protocols).
+
 ## What it can help with
 
 Device learning can use more than one information source for your exact
@@ -38,67 +44,6 @@ within one run. This reduces repeated connections but cannot prevent every cloud
 timeout. If a test command's result is uncertain, the run stops without sending
 that command again automatically. Cancelling can take a little time because HA
 waits for an already started request to finish before connection cleanup.
-
-## If preparation reports insufficient memory
-
-Active learning currently requires at least 400 MiB of available RAM reported
-by Linux `MemAvailable`. This is conservative admission headroom, not a claim
-that learning itself allocates 400 MiB. A memory-blocked attempt sends no test
-controls; it does not establish a cloud-protocol mismatch or remove any previous
-protection hold. The result shows the measured availability and the threshold;
-the Support Archive preserves the same numeric reason.
-
-Free memory by stopping nonessential workloads, or increase the host/VM memory
-allocation, before retrying. Changing the inverter profile or repeating the same
-run without changing memory availability will not resolve this blocker. Keep the
-existing connection settings and check the connection/protection status shown
-by the wizard. Do not delete recovery files to bypass it.
-
-## When cloud and local profiles use different protocols
-
-Some inverters support several protocols. During framed EyeBond preparation,
-the integration inspects cloud reads independently of the current driver.
-If the protocol, route or learning readiness cannot be confirmed, it stops
-before sending test controls and reports the problem.
-Once the previous collector connection is restored, the result can offer
-**Check cloud protocol compatibility (read-only)**. Candidates come from the
-drivers' declared wire capabilities, not a fixed list of models. This checks
-supported maps on the observed cloud address without changing the endpoint,
-UART or current profile.
-This includes **SmartESS 0925**. Where its catalog requires a separate tunnel
-address for the identity check, only that specific read is allowed; the inverter
-unit address is unchanged. A cloud device code alone does not select a profile.
-
-During learning, a split-route driver can also use the additional tunnel
-addresses it successfully read while collecting that run's seed. This covers
-0925's separate data and configuration routes without treating address 255 as
-a universal alias. The driver, device code and inverter unit must still match;
-unproven routes stop preparation before test controls are sent.
-
-A reply to one register request is not enough: the check must identify a supported
-profile and obtain comparable live readings. Compare the displayed values with
-your inverter before explicitly choosing the candidate profile. The default is
-**Keep current profile**. Switching reloads the integration and repeats identification;
-available entities may change. It does not automatically run learning or change
-the control mode. Check the new readings, then start **Write Controls** again
-only if the selected profile supports learning. Reading telemetry does not
-prove write support; profiles without learning support are labelled accordingly.
-
-If no compatible profile is confirmed, keep your current profile and share a Support Archive.
-Do not select an arbitrary map. You can also return to the previous driver through the
-runtime driver setting. A pending connection restoration or learning protection
-must be resolved before this switch is offered.
-
-The recognizer covers Modbus RTU, native PI30, PI18, G-ASCII, addressed
-short-ASCII and 09C1 read grammars. A command shared by several dialects remains
-ambiguous; it never automatically selects a driver. Unknown data does not invent
-a map. The archive includes bounded validated read samples, route coordinates,
-candidate-check results and structural diagnostics (length/digest for unknown
-payloads, rather than arbitrary text that could contain credentials).
-
-An observed raw command without a verified tunnel route is diagnostic evidence,
-not permission to reuse or guess another route. The common profile mechanism
-does not introduce new physical transports or translate commands between codecs.
 
 ## When to use it
 
@@ -245,8 +190,7 @@ Learned native PI30 controls preserve exact command case and padding. Numeric
 controls require consistent command/value samples and use cloud limits when
 provided; observed test values are not invented limits. Drafts remain scoped to
 the device and untested. A synthetic learning ACK is not physical write/readback
-confirmation. This preparation path does not yet implement native PI30 learning
-inside a persistent Cloud Bridge session.
+confirmation.
 
 After activation, learned PI30 settings with a known QFLAG/QPIRI readback are
 updated from fresh inverter replies, including changes made outside HA. Cloud
@@ -365,7 +309,7 @@ the new built-in equivalent. Matching a register address alone is not enough
 for this preservation rule.
 
 For Aninerel ANL-4200T-24L-W-PRO, the four additional SOC thresholds and maximum
-discharge-current protection are available in **Full Control** without learning.
+discharge-current protection are available in **Full control** without learning.
 They remain **untested**; already activated equivalent learned controls retain
 their existing activation rules. No model-specific range is assumed when the
 capture did not provide one.
@@ -395,7 +339,7 @@ while learning temporarily routes the collector through Home Assistant. Moving
 to a local address does not change which cloud account you should use.
 
 Select and apply the controls you want to try. Selected learned controls are
-available in Auto or Full Control; Read Only still blocks all writes. Learning
+available in Auto or Full control; Read only still blocks all writes. Learning
 identifies the local commands but blocks the test writes, so it does **not** prove
 that the real inverter accepted them. Tell the maintainer which controls you
 actually tested and share a fresh Support Archive afterward. You can also share
@@ -414,14 +358,11 @@ an older learned control with the corrected command type.
 
 ## If learning fails
 
-If Home Assistant says it could not confirm restoration of the collector
-connection, open **Configure → Expand device support → Analyze cloud data and
-device capabilities** and choose **Retry restoring the collector connection**.
-Before any cloud test command, a failed preparation may safely restore the
-previous endpoint. With such a saved pending recovery, opening **Expand device support** takes you to
-that recovery screen, even after reopening Home Assistant. An already-open
-learning form also checks recovery before proceeding. If you instead see only
-new-learning consent, do not start it to try to recover: share a screenshot and
+Open **Configure → Expand device support**. If the wizard offers **Retry
+restoring the collector connection**, choose that action. You may need to open
+**Analyze cloud data and device capabilities** to see the recovery request.
+Recovery can also appear directly after reopening HA. If you expected a
+recovery action but see only new-learning consent, do not start it to try to recover: share a screenshot and
 a fresh Support Archive so the saved state can be checked.
 Home Assistant checks the collector's current connection settings first. If
 the saved endpoint is already restored and applied, it does not rewrite it or
@@ -498,6 +439,67 @@ What to do:
 3. Make sure the vendor app for the same account is closed.
 4. Make sure the collector Wi-Fi is stable.
 5. Create a Support Archive and attach it to the issue.
+
+## If preparation reports insufficient memory
+
+Active learning currently requires at least 400 MiB of available RAM reported
+by Linux `MemAvailable`. This is conservative admission headroom, not a claim
+that learning itself allocates 400 MiB. A memory-blocked attempt sends no test
+controls; it does not establish a cloud-protocol mismatch or remove any previous
+protection hold. The result shows the measured availability and the threshold;
+the Support Archive preserves the same numeric reason.
+
+Free memory by stopping nonessential workloads, or increase the host/VM memory
+allocation, before retrying. Changing the inverter profile or repeating the same
+run without changing memory availability will not resolve this blocker. Keep the
+existing connection settings and check the connection/protection status shown
+by the wizard. Do not delete recovery files to bypass it.
+
+## When cloud and local profiles use different protocols
+
+Some inverters support several protocols. During framed EyeBond preparation,
+the integration inspects cloud reads independently of the current driver.
+If the protocol, route or learning readiness cannot be confirmed, it stops
+before sending test controls and reports the problem.
+Once the previous collector connection is restored, the result can offer
+**Check cloud protocol compatibility (read-only)**. Candidates come from the
+drivers' declared wire capabilities, not a fixed list of models. This checks
+supported maps on the observed cloud address without changing the endpoint,
+UART or current profile.
+This includes **SmartESS 0925**. Where its catalog requires a separate tunnel
+address for the identity check, only that specific read is allowed; the inverter
+unit address is unchanged. A cloud device code alone does not select a profile.
+
+During learning, a split-route driver can also use the additional tunnel
+addresses it successfully read while collecting that run's seed. This covers
+0925's separate data and configuration routes without treating address 255 as
+a universal alias. The driver, device code and inverter unit must still match;
+unproven routes stop preparation before test controls are sent.
+
+A reply to one register request is not enough: the check must identify a supported
+profile and obtain comparable live readings. Compare the displayed values with
+your inverter before explicitly choosing the candidate profile. The default is
+**Keep current profile**. Switching reloads the integration and repeats identification;
+available entities may change. It does not automatically run learning or change
+the control mode. Check the new readings, then start **Write Controls** again
+only if the selected profile supports learning. Reading telemetry does not
+prove write support; profiles without learning support are labelled accordingly.
+
+If no compatible profile is confirmed, keep your current profile and share a Support Archive.
+Do not select an arbitrary map. You can also return to the previous driver through the
+runtime driver setting. A pending connection restoration or learning protection
+must be resolved before this switch is offered.
+
+The recognizer covers Modbus RTU, native PI30, PI18, G-ASCII, addressed
+short-ASCII and 09C1 read grammars. A command shared by several dialects remains
+ambiguous; it never automatically selects a driver. Unknown data does not invent
+a map. The archive includes bounded validated read samples, route coordinates,
+candidate-check results and structural diagnostics (length/digest for unknown
+payloads, rather than arbitrary text that could contain credentials).
+
+An observed raw command without a verified tunnel route is diagnostic evidence,
+not permission to reuse or guess another route. The common profile mechanism
+does not introduce new physical transports or translate commands between codecs.
 
 ## ESP EyeBond Collector note
 

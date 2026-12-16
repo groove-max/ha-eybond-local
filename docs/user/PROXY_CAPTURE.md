@@ -37,7 +37,7 @@ If you are not sure, stop and create a Support Archive instead.
 **Read-only control mode also blocks collector changes**, including the temporary
 server-address change needed for capture. If a developer has asked for a capture,
 open **Configure → Polling and inverter detection** and select **Control mode →
-Auto**. Leave the connection profile at **Cloud + Home Assistant**. Full Control
+Auto**. Leave the connection profile at **Cloud + Home Assistant**. Full control
 is not needed, and changing this setting does not itself send inverter commands.
 After capture and confirmed restoration you can return to Read-only.
 

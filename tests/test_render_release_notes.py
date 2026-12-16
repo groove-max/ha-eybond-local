@@ -57,6 +57,34 @@ class RenderReleaseNotesTests(unittest.TestCase):
             "### Added\n\n- First public release.\n\n### Fixed\n\n- Workflow validation.\n",
         )
 
+    def test_marked_section_links_to_tag_and_leaves_older_notes_intact(self) -> None:
+        changelog = (
+            "## [Unreleased]\n\nWork in progress.\n"
+            "## [0.3.0-rc.2] - 2026-12-01\n\nUpgrade in place.\n\n"
+            "<!-- release-notes:end -->\n\n<details>Technical evidence</details>\n"
+            "## [0.3.0-rc.1]\n\n<details>Original notes</details>\n"
+        )
+        for version in ("v0.3.0-rc.2", "0.3.0-rc.2"):
+            self.assertEqual(
+                _MODULE.extract_release_notes(changelog, version),
+                "Upgrade in place.\n\n[Full changelog and technical details]"
+                "(https://github.com/groove-max/ha-eybond-local/blob/v0.3.0-rc.2/CHANGELOG.md)\n",
+            )
+        self.assertEqual(
+            _MODULE.extract_release_notes(changelog, "0.3.0-rc.1"),
+            "<details>Original notes</details>\n",
+        )
+
+    def test_inline_marker_does_not_truncate_notes(self) -> None:
+        body = "Explain `<!-- release-notes:end -->` here.\n\nKeep this paragraph.\n"
+        self.assertEqual(_MODULE.extract_release_notes(f"## [1.0]\n{body}", "1.0"), body)
+
+    def test_rejects_empty_or_ambiguous_release_notes(self) -> None:
+        marker = "<!-- release-notes:end -->"
+        for body in (f"{marker}\nOnly details", f"Summary\n{marker}", f"A\n{marker}\nB\n{marker}\nC"):
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                _MODULE.extract_release_notes(f"## [1.0]\n{body}\n## [0.9]\nOlder", "1.0")
+
     def test_extract_release_notes_raises_for_missing_version(self) -> None:
         changelog = "# Changelog\n\n## [0.1.43] - 2026-04-15\n\n### Added\n\n- First public release.\n"
 

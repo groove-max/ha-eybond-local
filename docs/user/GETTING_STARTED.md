@@ -2,36 +2,44 @@
 
 [Українська](GETTING_STARTED.uk.md)
 
-[Install EyeBond Local](INSTALLATION.md), connect the collector to its Wi-Fi
-network and keep its inverter cable/settings unchanged for the first test.
+[Install EyeBond Local](INSTALLATION.md). If you are updating a working system, [check the existing entry](INSTALLATION.md#upgrade) instead of running a second setup.
+
+Three separate checks matter: **the collector is reachable**, **HA verifies its identifier (PN)**, then **the inverter returns readings**. The collector can be online while the inverter is not.
 
 ## Find and add the collector
 
 1. Open **Settings → Devices & Services → Add Integration → EyeBond Local**.
-2. Choose the HA network interface that can reach the collector and start a scan.
-3. Select an identified collector. If its address needs confirmation, follow
-   that step rather than repeatedly creating new setup flows.
-4. Add the collector and allow runtime detection to identify the inverter.
+2. If the collector already uses your network, choose **Yes, the collector is already on my network**. Otherwise, use the vendor app first, or choose the Bluetooth Wi-Fi setup if supported. HA needs a nearby Bluetooth adapter or an active ESPHome Bluetooth Proxy. After provisioning, continue with the network scan.
+3. Choose the HA interface that can reach the collector. Scan and match the PN, especially if you have several loggers. Confirm the address or a collector restart only if the wizard requests it and a brief interruption is acceptable.
+4. Finish setup with automatic polling. The collector appears first. Leave the driver on **Auto** unless your model requires an explicit selection.
 
-![Collector discovery](../images/setup-03-detected-devices.png)
+![Example collector discovery screen](../images/setup-03-detected-devices.png)
 
-The collector and inverter normally become separate HA devices. A collector
-being online does not yet prove that the inverter is speaking a supported
-protocol. Give detection time and inspect its status before changing drivers.
+*Earlier interface. In 0.3 you can confirm the collector before the inverter model is known.*
+
+On success, open the **inverter** device, not just the collector. Check that a live value such as input voltage agrees with the display and keeps updating. You do not need to run learning, switch modes or enable writes to test readings.
 
 ## If the scan finds nothing
 
-Check the chosen interface and collector Wi-Fi. For another routed subnet,
-use **Add known collector IPs to scan** or manual setup: broadcasts normally do
-not cross routers. In manual setup, the advertised callback address must be
-reachable **from the collector**, not merely from your browser.
+Check the chosen interface and collector Wi-Fi. Broadcasts usually do not
+cross routers. For another subnet, choose **Device not found? Advanced setup**
+and then **Add known collector IPs to scan** or **Enter address manually**.
+The HA callback address must be reachable **from the collector**, not just
+from your browser.
 
 UDP discovery normally uses port 58899; the collector then opens a TCP callback
 to HA's listener, normally 8899. A successful UDP response alone does not prove
 the TCP return path or identity handshake. Do not expose ports to the Internet
 just to make a local scan work; use a VPN for remote setups where practical.
 
+Already configured, but only a scan brings readings back?
+[Check the saved discovery port](TROUBLESHOOTING.md#scan-only).
+
 [Detailed discovery](SETUP_AND_DISCOVERY.md) · [Routed / NAT networks](REMOTE_SETUP.md)
+
+## If only the collector appears
+
+Open **Configure → Polling and inverter detection** and check the detection status and **Poll Context**. Full scan compares compatible automatic drivers over the existing connection. It does not test every transport or select a manual map. See [which profile to choose](COMPATIBILITY.md#maps). If the casing says something different from the protocol, **Configure → Inverter display** changes the displayed brand/model only, not the selected driver or entity IDs.
 
 ## Check readings before controls
 
@@ -39,10 +47,15 @@ Compare battery voltage, PV and load with the inverter display. Leave automatic
 polling enabled initially. A stale or unavailable reading needs diagnosis,
 not a faster polling interval.
 
-- **Read-only:** no local writes.
-- **Auto:** verified controls for a sufficiently confident match.
-- **Full Control:** available controls including untested ones; not a guarantee
-  of support or permission to try arbitrary electrical settings.
+The driver determines how HA reads the inverter. **Sensor refresh mode**
+sets how often it does so. **Control mode** separately determines what
+you can change:
+
+- **Read only:** no local writes.
+- **Auto:** tested controls for a confident match, plus any learned controls
+  you explicitly enabled for this device.
+- **Full control:** may also show untested settings. Visibility does not
+  guarantee that the inverter accepts a command.
 
 Change only values you understand and verify the inverter's read-back. If a
 setting is missing, [learning](LEARNING.md) may help; you do not need to enable
