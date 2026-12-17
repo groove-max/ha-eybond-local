@@ -530,12 +530,19 @@ that request is skipped. Use **Re-check supported commands** to try it again,
 for example after connecting a BMS. Missing optional data does not prevent
 basic inverter monitoring.
 
-Stock installs do not poll PV until the options flow admits the short-ASCII
-auxiliary 0200 poll. That step writes `admit_short_ascii_mppt` (off until
-enabled; other drivers ignore it). Live PV keys stay unavailable until a sample
-arrives, and a soft miss omits them. Labelled held-estimate entities may
-retain the last sample. Held PV entities are off by default. This profile
-does not provide grid frequency or inverter controls.
+**Short-ASCII MPPT poll** is off by default. If you already enabled it for
+PV readings (`0200`), it now also reads inverter settings (`MP`) and charger
+settings (`0202`) during idle cycles. The inverter and charger can report
+different battery types. These are separate, read-only sensors. The new
+settings sensors, including the fields from the existing `RH` poll, are
+disabled by default in HA. Enabling a sensor alone does not start polling.
+
+If the same settings request drops the connection twice in a row, HA waits
+an hour before trying that request again. Basic monitoring and the other
+readings can resume after reconnect. Turn off **Short-ASCII MPPT poll** to
+stop `MP`, `0200` and `0202`. Live PV readings are unavailable without
+a fresh reply. Held-estimate entities may retain the last sample and are off
+by default. This profile does not provide grid frequency or inverter controls.
 Selecting **Full control** does not add undocumented settings. If readings are
 missing or implausible, create a Support Archive for review; it can include the
 optional raw replies. Do not select a similar retail model by guesswork.

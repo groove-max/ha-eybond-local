@@ -103,7 +103,7 @@ Documented read queries (auxiliary allow-list) are exactly:
 - runtime: `5a a5 02 00` + 16 zero bytes + `02`
 - settings: `5a a5 02 02` + 16 zero bytes + `04`
 
-Optional live MPPT uses only the runtime query
+Optional live MPPT sends the runtime query. The same admission sends the settings query on an idle cycle
 (`drivers/short_ascii_mppt_optional.py`).
 
 ## MIXED admission and claims
@@ -196,8 +196,18 @@ Sources: `drivers/short_ascii_mppt_optional.py` (`MpptHealth`, `HEALTH_KEY`),
 
 Channel health lives on `runtime_state[HEALTH_KEY]`, **not** inside
 `OptionalReads`. `optional_reads_for` rebuilds `OptionalReads` when the
-transport object changes or the wall clock goes backward; that rebuild must
-not drop health.
+transport object changes or the driver clock goes backward; that rebuild must
+not drop the 0200 framing protection.
+
+The MP retry deadline and 0202 schedule live alongside that protection but
+are independent of it. After an MP failure, wait at least 30 seconds before
+retrying MP. If 0202 is also due, give it the next eligible idle cycle first.
+A reconnect to the same collector and inverter keeps these timers, not the
+MP or 0202 readings. Changing the binding or rolling the driver clock back
+resets the idle timers. A socket loss still fails the current refresh.
+If two successive attempts of the same idle command lose the link, defer
+only that command for an hour. A completed exchange breaks the streak.
+This is runtime backoff, not a persisted unsupported-command decision.
 
 States:
 

@@ -130,6 +130,12 @@ async def test_family_telemetry_reload_and_read_failure_without_guessed_identity
     assert not any(entity.unique_id.endswith("_sync_inverter_clock") for entity in entities)
     assert registry.async_get(sensor_id("battery_soc")).disabled_by is er.RegistryEntryDisabler.INTEGRATION
     assert registry.async_get(sensor_id("pv_power")).disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    for key in ("mp_battery_type", "rh_mains_auto_start", "mppt_settings_battery_type",
+                "mppt_settings_constant_voltage"):
+        sensor = registry.async_get(sensor_id(key))
+        assert sensor.device_id == device_id
+        assert sensor.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+        assert hass.states.get(sensor.entity_id) is None
     for key in ("battery_voltage", "grid_frequency", "output_power", "serial_number"):
         assert sensor_id(key) is None, key
 
@@ -139,6 +145,7 @@ async def test_family_telemetry_reload_and_read_failure_without_guessed_identity
     await hass.async_block_till_done()
     assert {key: sensor_id(key) for key in expected} == identities
     assert registry.async_get(identities["battery_reference_voltage"]).device_id == device_id
+    assert sensor_id("mp_battery_type") != sensor_id("mppt_settings_battery_type")
     assert not entry.data.get("detected_serial")
 
     # Once the runtime reports the read/recovery failed, old live measurements

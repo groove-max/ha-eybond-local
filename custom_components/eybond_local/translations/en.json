@@ -473,12 +473,12 @@
       },
       "short_ascii_mppt": {
         "title": "Short-ASCII MPPT poll",
-        "description": "This only changes the short-ASCII auxiliary 0200 poll. Other drivers ignore it. Stock stays off until enabled.",
+        "description": "For Short-ASCII inverters only. Reads PV telemetry (0200), inverter settings (MP) and charger settings (0202). It does not change any settings.",
         "data": {
-          "admit_short_ascii_mppt": "Admit the short-ASCII auxiliary 0200 poll"
+          "admit_short_ascii_mppt": "Read solar power and settings"
         },
         "data_description": {
-          "admit_short_ascii_mppt": "Off until enabled. This asks the short-ASCII driver to poll auxiliary 0200. Other inverter drivers ignore this option."
+          "admit_short_ascii_mppt": "Off by default. If the extra requests cause disconnects, turn this off to return to basic monitoring."
         }
       },
       "cloud_tools": {

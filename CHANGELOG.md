@@ -15,11 +15,16 @@ the GitHub release body should be rendered from the matching version section her
 - Document the Anenji ANJ-4.2KW-24V-WIFI (Protocol 11, 0x7801) and separate
   the three tested controls from protected cloud command mapping (#77, #94).
   This does not change Auto controls or the dual-output 0x7804 profile.
+- Expose additional opt-in Short-ASCII settings from MP, RH and MPPT 0202
+  (#103). Keep inverter and auxiliary charger settings separate.
 
 ### Fixed
 
 - Use measured PV charging power even when the source flag reports Utility.
   Count PV only once when estimating the grid contribution to the load (#68).
+- Keep a failed Short-ASCII MP read from blocking charger settings after a
+  reconnect. Two consecutive link losses pause only the affected settings
+  request for an hour. Cached settings do not carry over (#103).
 
 ## [0.3.0-rc.2] - 2026-12-16
 
