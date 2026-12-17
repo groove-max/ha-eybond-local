@@ -23,6 +23,9 @@ the GitHub release body should be rendered from the matching version section her
 - Decode signed G-ASCII BMS current and use fresh discharge readings when
   the inverter reports zero battery current in Battery mode. This also
   restores negative battery power and battery-to-home flow (#70).
+- Correct the truncated 1,000 W / VA ratings on the 11 kW PI30 signature
+  reported for the SAKO APEX ESS. Preserve the VMII-1000 firmware identifier
+  and live load readings (#109).
 - Use measured PV charging power even when the source flag reports Utility.
   Count PV only once when estimating the grid contribution to the load (#68).
 - Keep a failed Short-ASCII MP read from blocking charger settings after a

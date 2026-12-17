@@ -16,6 +16,7 @@ from custom_components.eybond_local.drivers import pi30
 from custom_components.eybond_local.metadata.profile_loader import load_driver_profile
 from custom_components.eybond_local.payload.pi30 import Pi30Error
 from test_pi30_capability_acquisition import QPIRI, _saved_binding, _session
+from test_pi30_driver import VMII_11K_QPIRI
 
 
 class Pi30PeriodicSettingsTests(IsolatedAsyncioTestCase):
@@ -49,6 +50,18 @@ class Pi30PeriodicSettingsTests(IsolatedAsyncioTestCase):
 
     def commands(self):
         return [call.args[0] for call in self.session.request.await_args_list]
+
+    async def test_restored_vmii_binding_corrects_only_fresh_matching_ratings(self):
+        self.inverter.model_name = "VMII-1000"
+        self.session.request.side_effect = lambda cmd: VMII_11K_QPIRI if cmd == "QPIRI" else "EaDx"
+        await self.read(100)
+        first = await self.read(160)
+        self.assertEqual(first.values["output_rating_active_power"], 11000)
+        self.assertEqual(first.values["output_rating_apparent_power"], 11000)
+        self.assertNotIn("output_rating_active_power", (await self.read(170)).values)
+        self.session.request.side_effect = lambda cmd: VMII_11K_QPIRI.replace("47.8", "04.3")
+        self.assertEqual((await self.read(221)).values["output_rating_active_power"], 1000)
+        self.assertEqual(self.commands(), ["QPIRI", "QFLAG", "QPIRI"])
 
     async def test_external_changes_are_read_periodically_one_command_per_cycle(self):
         await self.read(100)
