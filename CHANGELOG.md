@@ -13,6 +13,11 @@ the GitHub release body should be rendered from the matching version section her
   seven read-only measurements. The original Wi-Fi logger remains unverified
   (#18). This is not the JSY-H4862E120-D installation in the same issue.
 
+### Fixed
+
+- Use measured PV charging power even when the source flag reports Utility.
+  Count PV only once when estimating the grid contribution to the load (#68).
+
 ## [0.3.0-rc.2] - 2026-12-16
 
 **RC2 is a release candidate, not the final 0.3.0.** It improves reconnection,

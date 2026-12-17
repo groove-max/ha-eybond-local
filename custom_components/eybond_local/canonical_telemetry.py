@@ -1016,8 +1016,10 @@ def _compute_flow_split(values: dict[str, Any]) -> dict[str, float | None] | Non
     # A direct PV-charger measurement or a documented PV charging state is
     # stronger than a guessed load-first split. Reserve that route first, but
     # cap it by both the battery sink and the total measured PV source.
+    # A contradictory Utility flag cannot invalidate a charger measurement.
+    # The PV total already includes it: do not reduce the grid deficit again.
     pv_to_battery = 0.0
-    if charge_source != "Utility" and explicit_pv_charge:
+    if explicit_pv_charge:
         desired_pv_charge = (
             battery_charge
             if pv_charging_power is None
