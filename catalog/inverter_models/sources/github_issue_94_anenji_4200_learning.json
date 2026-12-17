@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "source_key": "github_issue_94_anenji_4200_learning",
+  "kind": "github_issue",
+  "title": "Anenji ANJ-4.2KW-24V-WIFI: protected command mapping on model 0x7801",
+  "reference": "https://github.com/groove-max/ha-eybond-local/issues/94#issuecomment-6807898283",
+  "captured_at": "2026-11-11",
+  "visibility": "public",
+  "summary": "Same-unit Shadow Learning on RC1 intercepted all 90 test requests. The 87 eligible correlations cover 37 existing controls; three retries were quarantined. No inverter writes were applied and no new controls were activated.",
+  "assertions": ["register_map"]
+}

@@ -87,6 +87,17 @@ def _ok_model(key: str = "mdl_a", descriptor: str = "smg_6200", **overrides) -> 
 
 
 class RealCatalogTests(unittest.TestCase):
+    def test_anj_4200_learning_is_mapping_evidence_not_write_validation(self):
+        models = {m["model_key"]: m for m in load_models()}
+        model = models["anenji_anj_4200_24v_wifi"]
+        self.assertEqual(model["variants"][0]["device_descriptor_keys"], ["smg_variant_4200"])
+        self.assertEqual(model["coverage"]["smartess_control_surface"], "correlated")
+        self.assertEqual(model["validation"]["controls"], "partial")
+        key = "github_issue_94_anenji_4200_learning"
+        self.assertIn(key, model["source_keys"])
+        source = next(s for s in load_sources() if s["source_key"] == key)
+        self.assertEqual(source["assertions"], ["register_map"])
+
     def test_victor_6200_uses_shared_pi30_surface_with_partial_write_evidence(self):
         models = {m["model_key"]: m for m in load_models()}
         victor = models["victor_nm_pro_6_2kw"]
@@ -154,8 +165,11 @@ class RealCatalogTests(unittest.TestCase):
         }
         self.assertEqual(family, (runtime_keys - referenced) | family_default_keys)
         self.assertIn("pi30_family", family)
-        self.assertIn("smg_variant_4200", family)
         self.assertIn("modbus_smg.protocol_4_family_fallback", family)
+        # smg_variant_4200 is mapped by a model record, so it must not be
+        # reported as family-level coverage any more.
+        self.assertNotIn("smg_variant_4200", family)
+        self.assertIn("smg_variant_4200", referenced)
         # Family-level descriptors are rendered as coverage, not in Model Details.
         journal = render_markdown(runtime_catalog=RUNTIME)
         self.assertIn("## Family-Level Runtime Coverage", journal)

@@ -40,6 +40,7 @@ Start with **Auto**. A full scan compares supported automatic candidates, not ev
 |---|---|
 | A compatible family is detected and values look right | Keep the working driver. A different retail name alone is not a reason to switch. |
 | Anenji 4200, single-output Protocol 1 (`0x3501`) | [Review automations for programs 08/09](INSTALLATION.md#anenji-08-09). |
+| Anenji ANJ-4.2KW-24V-WIFI, Protocol 11 (`30721` / `0x7801`) | Keep the shared SMG 4200 profile. Only the buzzer, LCD backlight and LCD auto-return have confirmed write/readback on this model. It is not the dual-output model below. |
 | Anenji ANJ-4200W-24V-W, Protocol 11 (`30724`) | [Check separate Output 1 and Output 2 readings](#anenji-30724). Do not select a different 4200 W profile by wattage alone. |
 | 099E/VPHB or a Q1-only device | Choose the matching manual read-only driver under **Polling and inverter detection** only after checking the protocol. |
 | LVYUAN TY-SIC-6.5KBE-W1 or Xindun LS-T (094B) | Use **Configure → Choose experimental inverter map** for the exact variant. These maps are read-only. Return the map selector to automatic to remove the choice. |

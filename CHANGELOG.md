@@ -12,6 +12,9 @@ the GitHub release body should be rendered from the matching version section her
 - Add an experimental manual GOOTU GT-H4865M27P9PL (B5C3) profile with
   seven read-only measurements. The original Wi-Fi logger remains unverified
   (#18). This is not the JSY-H4862E120-D installation in the same issue.
+- Document the Anenji ANJ-4.2KW-24V-WIFI (Protocol 11, 0x7801) and separate
+  the three tested controls from protected cloud command mapping (#77, #94).
+  This does not change Auto controls or the dual-output 0x7804 profile.
 
 ### Fixed
 
