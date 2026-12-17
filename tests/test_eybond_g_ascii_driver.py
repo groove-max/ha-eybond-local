@@ -13,6 +13,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 
+from custom_components.eybond_local.canonical_telemetry import apply_canonical_measurements
 from custom_components.eybond_local.drivers.eybond_g_ascii import (  # noqa: E402
     EybondGAsciiDriver,
     _async_collect_eybond_g_ascii_values,
@@ -795,6 +796,84 @@ class EybondGAsciiDriverTests(unittest.TestCase):
         self.assertEqual(values["bms_constant_voltage_point"], 53.2)
         self.assertTrue(values["g_ascii_bms_available"])
         self.assertIn("eybond_g_ascii_gbms_fields", values)
+
+    def test_discharge_from_fresh_signed_gbms_reaches_power_and_home_flow(self) -> None:
+        # Two independent #70 samples. Both normal current fields are charge-only.
+        for raw, volts, amps, watts in (
+            ("64656", 52.4, -8.8, -461.12), ("64986", 52.9, -5.5, -290.95),
+        ):
+            with self.subTest(raw=raw):
+                responses = {
+                    "GMOD": "B",
+                    "GPDAT0": (
+                        "0 5 4020 0 00 220.0 50.0 000.0 00.00 220.0 50.0 "
+                        f"01.50 {volts} 000.0 004 0330 0250 080 000.0 000.0 0000 040.0"
+                    ),
+                    "GBAT": f"{volts} 000.00 04 42.4 43.0",
+                    "GBMS": f"00008 00000 {round(volts * 10):05d} {raw} 00217 00690 32767 32767 00000 00000 04750 00560",
+                }
+                state = {}
+                session = _DefaultingFakeEybondGAsciiSession(responses)
+                values = asyncio.run(_async_collect_eybond_g_ascii_values(
+                    session, probe=False, runtime_state=state,
+                ))
+                self.assertEqual(values["bms_current"], amps)
+                self.assertEqual(values["battery_current"], amps)
+                self.assertEqual(values["eybond_g_ascii_gbms_fields"], responses["GBMS"])
+                apply_canonical_measurements("eybond_g_ascii", values)
+                self.assertEqual(values["battery_power"], watts)
+                self.assertEqual(values["battery_to_home_power"], 250)
+                self.assertEqual(values["grid_to_home_power"], 0)
+
+                # Do not reuse the last discharge current after losing the BMS.
+                del responses["GBMS"]
+                next_values = asyncio.run(_async_collect_eybond_g_ascii_values(
+                    session, probe=False, runtime_state=state,
+                ))
+                self.assertNotIn("bms_current", next_values)
+                self.assertEqual(next_values["battery_current"], 0)
+
+    def test_gbms_discharge_requires_matching_mode_and_no_direct_current(self) -> None:
+        for mode, direct, bms, expected in (
+            ("B", "003.50", "64656", 3.5),
+            ("B", "-02.50", "64656", -2.5),
+            ("B", "000.00", "01234", 0),
+            ("L", "000.00", "64656", 0),
+            ("X", "000.00", "64656", 0),
+            ("B", "000.00", "-00880", -8.8),
+        ):
+            with self.subTest(mode=mode, direct=direct, bms=bms):
+                session = _DefaultingFakeEybondGAsciiSession({
+                    "GMOD": mode,
+                    "GBAT": f"052.4 {direct} 04 42.4 43.0",
+                    "GBMS": f"00008 00000 00524 {bms} 00217 00690 32767 32767 00000 00000 04750 00560",
+                })
+                values = asyncio.run(_async_collect_eybond_g_ascii_values(session, probe=False))
+                self.assertEqual(values["battery_current"], expected)
+
+    def test_invalid_gbms_current_does_not_create_discharge(self) -> None:
+        for raw in ("65535", "4294967295", "32767", "32768", "65536", "bad", "NaN"):
+            with self.subTest(raw=raw):
+                session = _DefaultingFakeEybondGAsciiSession({
+                    "GMOD": "B",
+                    "GBAT": "052.4 000.0 04 42.4 43.0",
+                    "GBMS": f"00008 00000 00524 {raw} 00217 00690 32767 32767 00000 00000 04750 00560",
+                })
+                values = asyncio.run(_async_collect_eybond_g_ascii_values(session, probe=False))
+                self.assertNotIn("bms_current", values)
+                self.assertEqual(values["battery_current"], 0)
+
+    def test_gbms_discharge_does_not_override_conflicting_or_missing_evidence(self) -> None:
+        for mode, voltage in (("4", "00524"), ("5", "65535"), ("5", "00000")):
+            with self.subTest(mode=mode, voltage=voltage):
+                session = _DefaultingFakeEybondGAsciiSession({
+                    "GMOD": "B",
+                    "GPDAT0": f"0 {mode} 4020 0 00 220.0 50.0 0 0 220.0 50.0 1.50 52.4 000.0",
+                    "GBMS": f"00008 00000 {voltage} 64656 00217 00690 32767 32767 00000 00000 04750 00560",
+                })
+                values = asyncio.run(_async_collect_eybond_g_ascii_values(session, probe=False))
+                self.assertEqual(values["bms_current"], -8.8)
+                self.assertEqual(values["battery_current"], 0)
 
     def test_skips_gbms_when_bms_communication_readback_is_disabled(self) -> None:
         session = _FakeEybondGAsciiSession(

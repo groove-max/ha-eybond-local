@@ -20,6 +20,9 @@ the GitHub release body should be rendered from the matching version section her
 
 ### Fixed
 
+- Decode signed G-ASCII BMS current and use fresh discharge readings when
+  the inverter reports zero battery current in Battery mode. This also
+  restores negative battery power and battery-to-home flow (#70).
 - Use measured PV charging power even when the source flag reports Utility.
   Count PV only once when estimating the grid contribution to the load (#68).
 - Keep a failed Short-ASCII MP read from blocking charger settings after a
