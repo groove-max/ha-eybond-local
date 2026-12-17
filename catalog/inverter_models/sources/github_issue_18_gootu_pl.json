@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "source_key": "github_issue_18_gootu_pl",
+  "kind": "github_issue",
+  "title": "GT-H4865M27P9PL owner report in issue 18",
+  "reference": "project-issue:18",
+  "captured_at": "2026-12-10",
+  "visibility": "public",
+  "summary": "The owner reports SmartValue protocol number 46531 and a working wired ESPHome adaptation. No local stock-logger register trace establishes model identity or telemetry on this integration.",
+  "assertions": ["commercial_identity"]
+}

@@ -1,0 +1,32 @@
+{
+  "schema_key": "gootu_b5c3_base",
+  "title": "EyeBond B5C3 (6.5K) read-only telemetry subset",
+  "driver_key": "modbus_catalog",
+  "protocol_family": "gootu_b5c3",
+  "blocks": [
+    {"key": "grid", "start": 80, "count": 3},
+    {"key": "battery", "start": 128, "count": 1},
+    {"key": "pv1", "start": 150, "count": 3},
+    {"key": "output_energy", "start": 545, "count": 2}
+  ],
+  "spec_sets": {
+    "runtime": [
+      {"key": "grid_voltage", "register": 80, "divisor": 10, "decimals": 1},
+      {"key": "grid_frequency", "register": 82, "divisor": 100, "decimals": 2},
+      {"key": "battery_voltage", "register": 128, "divisor": 10, "decimals": 1},
+      {"key": "pv1_input_voltage", "register": 150, "divisor": 10, "decimals": 1},
+      {"key": "pv1_input_current", "register": 151, "divisor": 100, "decimals": 2},
+      {"key": "pv1_input_power", "register": 152},
+      {"key": "load_energy_today", "register": 545, "word_count": 2, "combine": "u32_high_first", "divisor": 100, "decimals": 2}
+    ]
+  },
+  "measurement_descriptions": [
+    {"key": "grid_voltage", "name": "Grid Voltage", "unit": "V", "device_class": "voltage", "state_class": "measurement"},
+    {"key": "grid_frequency", "name": "Grid Frequency", "unit": "Hz", "device_class": "frequency", "state_class": "measurement"},
+    {"key": "battery_voltage", "name": "Battery Voltage", "unit": "V", "device_class": "voltage", "state_class": "measurement"},
+    {"key": "pv1_input_voltage", "name": "PV1 Voltage", "unit": "V", "device_class": "voltage", "state_class": "measurement"},
+    {"key": "pv1_input_current", "name": "PV1 Current", "unit": "A", "device_class": "current", "state_class": "measurement"},
+    {"key": "pv1_input_power", "name": "PV1 Power", "unit": "W", "device_class": "power", "state_class": "measurement"},
+    {"key": "load_energy_today", "name": "Load Energy Today", "unit": "kWh", "device_class": "energy", "state_class": "total_increasing"}
+  ]
+}

@@ -632,7 +632,7 @@ async def test_terminal_exception_rolls_back_only_this_flows_claim(
     await hass.config_entries.async_unload(boot.entry_id)
     await hass.async_block_till_done()
 
-@pytest.mark.parametrize("entry_key", ["lvyuan_ty_sic_6_5kbe_w1", "vs10048amn_q1_24_cell"])
+@pytest.mark.parametrize("entry_key", ["lvyuan_ty_sic_6_5kbe_w1", "vs10048amn_q1_24_cell", "gootu_b5c3"])
 async def test_experimental_map_save_and_reset_are_effective_after_real_reload(
     hass: HomeAssistant, collector_entry: MockConfigEntry, fake_runtime, monkeypatch, entry_key,
 ) -> None:

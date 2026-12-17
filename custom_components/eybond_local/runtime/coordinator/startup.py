@@ -177,7 +177,7 @@ class CoordinatorStartupIdentityMixin:
     def _seed_runtime_from_persisted_inverter_metadata(self) -> None:
         """Pass a confirmed persisted inverter binding into the runtime manager."""
 
-        inverter = self._prime_startup_inverter_from_persisted_metadata()
+        inverter = self._prime_startup_inverter_from_persisted_metadata(for_polling=True)
         if inverter is None:
             return
         driver_key = str(getattr(inverter, "driver_key", "") or "").strip()
@@ -225,7 +225,9 @@ class CoordinatorStartupIdentityMixin:
         )
         await self._async_remember_runtime_identity(snapshot)
 
-    def _prime_startup_inverter_from_persisted_metadata(self) -> DetectedInverter | None:
+    def _prime_startup_inverter_from_persisted_metadata(
+        self, *, for_polling: bool = False,
+    ) -> DetectedInverter | None:
         """Build a lightweight inverter identity from persisted metadata, if available.
 
         Entity platforms are constructed once during setup. When startup uses a
@@ -278,7 +280,12 @@ class CoordinatorStartupIdentityMixin:
             )
             if selected_resolution is None:
                 return None
-            _descriptor, surface = selected_resolution
+            descriptor, surface = selected_resolution
+            # Restore the HA entity surface independently from permission
+            # to poll. Without a runtime seed the hub must pass the selected
+            # map's live probe before it can read telemetry.
+            if for_polling and descriptor.probe_on_manual_startup:
+                return None
             if (
                 driver_key
                 and driver_key != DRIVER_HINT_AUTO

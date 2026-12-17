@@ -112,7 +112,7 @@ class ModbusCatalogDriver(ModbusWriteErrorMixin, InverterDriver):
         protocol = self._protocol()
         if protocol is None:
             return None
-        tree = catalog.decision_trees.get(PROTOCOL_KEY)
+        tree = catalog.probe_tree(PROTOCOL_KEY)
         if tree is None:
             return None
 

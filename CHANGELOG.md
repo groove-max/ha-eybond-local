@@ -7,6 +7,12 @@ the GitHub release body should be rendered from the matching version section her
 
 ## [Unreleased]
 
+### Added
+
+- Add an experimental manual GOOTU GT-H4865M27P9PL (B5C3) profile with
+  seven read-only measurements. The original Wi-Fi logger remains unverified
+  (#18). This is not the JSY-H4862E120-D installation in the same issue.
+
 ## [0.3.0-rc.2] - 2026-12-16
 
 **RC2 is a release candidate, not the final 0.3.0.** It improves reconnection,

@@ -1117,6 +1117,22 @@
      ]
     },
     {
+     "key": "modbus_catalog.b5c3_battery_voltage",
+     "kind": "modbus_read",
+     "register": 128,
+     "count": 1,
+     "function": 3,
+     "cost": 1,
+     "optional": true,
+     "evidence_fields": [
+      {
+       "key": "identity.b5c3_battery_decivolts",
+       "source_key": "b5c3_battery_decivolts",
+       "register": 128
+      }
+     ]
+    },
+    {
      "key": "modbus_catalog.xindun_094b_live",
      "kind": "modbus_read",
      "register": 12288,
@@ -1271,6 +1287,10 @@
     "Read-only evidence only. The capture contains no FC06/FC16 traffic, so the control surface is unverified by construction and this pack must not offer writes.",
     "Register 33290 (0x820A) is input/mains active power: mean 1842 W versus output register 91 mean 1825 W (99.1 percent, matching inverter efficiency), 151 W below mains apparent power 1940 VA at 0.95 PF, and it leads output power by one poll cycle (time-aligned correlation 0.58 with mains V times I, 0.50 with mains current). The vendor already polls it every cycle, so reading it costs no extra dongle traffic."
    ]
+  },
+  "gootu_b5c3": {
+   "ranges": [[80, 3], [128, 1], [150, 3], [545, 2]],
+   "notes": ["FC03 telemetry only, bounded to fields shared by the B5C3 map and the wired monitor. No configuration pages."]
   },
   "xindun_094b": {
    "ranges": [
@@ -1837,6 +1857,17 @@
    "tier": "partial",
    "read_only": true,
    "support_capture_policy": "lvyuan_ty_sic_6_5kbe_w1"
+  },
+  {
+   "key": "gootu_b5c3_read_only",
+   "protocol_key": "modbus_catalog",
+   "driver_key": "modbus_catalog",
+   "variant_key": "gootu_b5c3",
+   "profile_name": "",
+   "register_schema_name": "gootu_b5c3/base.json",
+   "tier": "partial",
+   "read_only": true,
+   "support_capture_policy": "gootu_b5c3"
   },
   {
    "key": "xindun_094b_read_only",
@@ -2425,6 +2456,25 @@
      "Cross-checked against the ValueCloud device snapshot for the same hardware: mains 230.9 V, load active power 1231 W, battery 54.1 V at 98 percent map onto words 80, 91, 128 and 132."
     ],
     "confidence": "capture-confirmed-read-only"
+   }
+  },
+  {
+   "entry_key": "gootu_b5c3",
+   "model_name": "GOOTU GT-H4865M27P9PL (B5C3, experimental, read-only)",
+   "surface_key": "gootu_b5c3_read_only",
+   "family_fallback": false,
+   "explicit_selection_only": true,
+   "probe_on_manual_startup": true,
+   "provisional_identity": true,
+   "provisional_reason": "The reserved public/6.5K words are both zero. Even with a plausible battery reading they do not identify a commercial model or a working Wi-Fi transport.",
+   "anchors": [
+    {"key": "identity.fgi_model_hi", "equals": 0, "required": true},
+    {"key": "identity.fgi_model_lo", "equals": 0, "required": true},
+    {"key": "identity.b5c3_battery_decivolts", "min": 100, "max": 700, "required": true}
+   ],
+   "provenance": {
+    "sources": ["EyeBond XML B5C3 (46531), FC03 0x0038/39 public/6.5K; telemetry cross-checked with the ngoyat wired monitor for the non-PL model. No local PL wire capture."],
+    "confidence": "datasheet-unconfirmed"
    }
   },
   {

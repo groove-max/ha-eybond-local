@@ -43,6 +43,7 @@ Start with **Auto**. A full scan compares supported automatic candidates, not ev
 | Anenji ANJ-4200W-24V-W, Protocol 11 (`30724`) | [Check separate Output 1 and Output 2 readings](#anenji-30724). Do not select a different 4200 W profile by wattage alone. |
 | 099E/VPHB or a Q1-only device | Choose the matching manual read-only driver under **Polling and inverter detection** only after checking the protocol. |
 | LVYUAN TY-SIC-6.5KBE-W1 or Xindun LS-T (094B) | Use **Configure → Choose experimental inverter map** for the exact variant. These maps are read-only. Return the map selector to automatic to remove the choice. |
+| GOOTU GT-H4865M27P9PL, protocol 46531 (`B5C3`) | [Experimental, read-only map](#gootu-b5c3). Not selected by Auto. The stock Wi-Fi logger is unverified. |
 | Anern FGI-S5000 (5KU, 24 V) without a factory logger | See the [tested ESP32-C3 collector example](https://github.com/groove-max/esp-eybond-collector/blob/main/docs/integrations/anern-fgi-s5000/README.md). Do not copy the wiring to another model based on the socket shape. |
 
 **VS10048AMN with a 48 V lead-acid bank (24 × 2 V):** if the manual Q1
@@ -50,6 +51,21 @@ driver already shows the five basic readings, open **Configure → Choose
 experimental inverter map → VS10048AMN (Q1, 48 V / 24 × 2 V)** to add battery
 voltage from the same poll. The generic Q1 driver does not infer cell count.
 Do not select this map for another model just because it answers Q1.
+
+<a id="gootu-b5c3"></a>
+## GOOTU GT-H4865M27P9PL: experimental B5C3 map
+
+This is **not** the JSY-H4862E120-D. A wired installation was reported to
+work, but that does not confirm that the original Wi-Fi logger forwards the
+same requests. Brief AC interruptions were reported during earlier diagnostics;
+the cause is unknown. **Do not run active tests with loads connected.**
+
+The map is under **Configure → Choose experimental inverter map**. At startup,
+including after a reload, HA checks the public 6.5 kW variant and battery
+voltage. A saved choice can restore the entities, but telemetry polling starts
+only if both checks pass. The map reads grid voltage and frequency, battery
+voltage, PV1 voltage, current and power, and today's output energy. It offers
+no controls. To remove the selection, return the map selector to automatic.
 
 <a id="anenji-30724"></a>
 ## Anenji ANJ-4200W-24V-W: both outputs

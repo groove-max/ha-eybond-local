@@ -241,7 +241,7 @@ class PersistedSurfaceGateTests(unittest.TestCase):
         catalog.devices_by_surface = {}
         self.assertFalse(self._may_bind(catalog, "test_surface"))
 
-    def test_real_catalog_blocks_both_opt_in_surfaces_from_automatic_binding(self):
+    def test_real_catalog_blocks_opt_in_surfaces_from_automatic_binding(self):
         from custom_components.eybond_local.metadata import (
             compiled_detection_catalog as module,
         )
@@ -256,6 +256,7 @@ class PersistedSurfaceGateTests(unittest.TestCase):
         self.assertEqual(
             blocked,
             {
+                "gootu_b5c3_read_only",
                 "lvyuan_ty_sic_6_5kbe_w1_read_only",
                 "vs10048amn_q1_24_cell_read_only",
                 "xindun_094b_read_only",

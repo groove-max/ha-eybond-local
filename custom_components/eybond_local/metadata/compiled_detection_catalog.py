@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 import hashlib
 import json
@@ -131,6 +131,7 @@ class CompiledDeviceDescriptor:
     # resolve it, so a plausible scan cannot turn experimental evidence into a
     # supported runtime identity.
     explicit_selection_only: bool = False
+    probe_on_manual_startup: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,6 +176,15 @@ class CompiledDetectionCatalog:
     devices_by_alias: dict[str, tuple[str, ...]]
     exact_evidence_index: dict[tuple[str, str, object], tuple[str, ...]]
     decision_trees: dict[str, DetectionDecisionTree]
+    scoped_probe_trees: dict[tuple[str, str], DetectionDecisionTree]
+
+    def probe_tree(self, protocol_key: str) -> DetectionDecisionTree | None:
+        """Choose a live register probe plan before issuing any optional reads."""
+        selected = explicitly_selected_catalog_entry()
+        return self.scoped_probe_trees.get(
+            (protocol_key, selected),
+            self.scoped_probe_trees.get((protocol_key, ""), self.decision_trees.get(protocol_key)),
+        )
 
     def probe_action_allowed(self, action: CompiledProbeAction) -> bool:
         """Do not send optional reads used solely by unselected manual maps."""
@@ -518,6 +528,7 @@ def compile_detection_catalog(
             revision=_descriptor_revision(descriptor),
             provisional_identity=descriptor.provisional_identity,
             explicit_selection_only=descriptor.explicit_selection_only,
+            probe_on_manual_startup=descriptor.probe_on_manual_startup,
         )
 
     devices_by_protocol = _group_device_keys(
@@ -540,6 +551,23 @@ def compile_detection_catalog(
         for protocol_key in protocols
     }
 
+    # Keep the full tree for static evidence/diagnostics. On a live Modbus link
+    # a manual map must not walk unrelated pages (or change the Auto tree).
+    scoped_probe_trees = {}
+    for protocol_key, protocol in protocols.items():
+        if not any(a.kind == PROBE_ACTION_MODBUS_READ for a in protocol.probe_actions):
+            continue
+        family = source.descriptors_for_protocol(protocol_key)
+        manual = tuple(d for d in family if d.explicit_selection_only)
+        if not manual:
+            continue
+        choices = {"": tuple(d for d in family if not d.explicit_selection_only)}
+        choices.update({d.key: (d,) for d in manual})
+        for selection, candidates in choices.items():
+            scoped_probe_trees[protocol_key, selection] = build_detection_decision_tree(
+                protocol_family=protocol_key, catalog=replace(source, devices=candidates),
+            )
+
     compiled = CompiledDetectionCatalog(
         schema_version=int(schema_version),
         catalog_version=str(catalog_version),
@@ -553,6 +581,7 @@ def compile_detection_catalog(
         devices_by_alias=devices_by_alias,
         exact_evidence_index=exact_evidence_index,
         decision_trees=decision_trees,
+        scoped_probe_trees=scoped_probe_trees,
     )
     validate_compiled_detection_catalog(compiled)
     return compiled

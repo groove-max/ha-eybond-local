@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "source_key": "third_party_gootu_wired_monitor",
+  "kind": "third_party_impl",
+  "title": "ngoyat wired RS232 monitor for GT-H4865M27P9 (non-PL)",
+  "reference": "github:ngoyat/Hybrid-Solar-Inverter-RS232-USB-Com@351fb993124abe9656cf09e738c243d028e7b3fb:inverter_monitor/inverter_monitor.ino",
+  "captured_at": "2026-12-10",
+  "visibility": "public",
+  "summary": "Independent implementation reads slave 1 using FC03. Its grid voltage/frequency, battery voltage, PV1 voltage/current/power and daily output energy agree with B5C3. Its SOC and load power come from different addresses.",
+  "assertions": ["register_map"]
+}

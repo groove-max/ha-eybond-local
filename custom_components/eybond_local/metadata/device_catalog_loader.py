@@ -288,6 +288,9 @@ class DeviceCatalogEntry:
     # sound for telemetry but not for automatic identity, so the user has to
     # name this exact catalog entry before the runtime may use it.
     explicit_selection_only: bool = False
+    # The manual choice can restore entities, but is not proof that the
+    # connected hardware can serve this map's telemetry.
+    probe_on_manual_startup: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -887,6 +890,11 @@ def _parse_device(
     cloud_hints = cloud_hints if isinstance(cloud_hints, dict) else {}
     entry_key = str(raw["entry_key"]).strip()
     surface = _surface_for_reference(raw, surfaces)
+    probe_on_manual_startup = raw.get("probe_on_manual_startup", False)
+    if type(probe_on_manual_startup) is not bool or (
+        probe_on_manual_startup and raw.get("explicit_selection_only") is not True
+    ):
+        raise ValueError(f"device_catalog:{entry_key}:invalid_probe_on_manual_startup")
     supersedes_raw = raw.get("detection_supersedes_protocols", [])
     if not isinstance(supersedes_raw, list):
         raise ValueError(
@@ -943,6 +951,7 @@ def _parse_device(
         detection_supersedes_protocols=tuple(detection_supersedes_protocols),
         provisional_identity=bool(raw.get("provisional_identity", False)),
         explicit_selection_only=bool(raw.get("explicit_selection_only", False)),
+        probe_on_manual_startup=probe_on_manual_startup,
     )
 
 
