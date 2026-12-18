@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 import ipaddress
 import logging
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import persistent_notification
 
@@ -108,7 +108,21 @@ from .tooling_projection import (
 from ..shadow_learning_facade import ShadowLearningRuntimeFacade
 from ..endpoint_restore import restore_collector_endpoint
 
+if TYPE_CHECKING:
+    from ...support.shadow_learning.session import ShadowLearningSessionState
+
 logger = logging.getLogger(__name__)
+
+
+def _is_no_command_restore_retry(state: ShadowLearningSessionState) -> bool:
+    """Distinguish a failed return from the first stop of a live study."""
+    if getattr(state, "protection_version", None) != 1 or state.cloud_commands_possible is not False:
+        return False
+    # A cancelled retry can leave "restoring" on disk. The first stop can
+    # have that status too, but it has no evidence of an earlier failure.
+    return state.status == "restore_failed" or (
+        state.status == "restoring" and state.restore_attempt_count > 0 and bool(state.last_restore_error)
+    )
 
 
 class CoordinatorCloudToolsMixin:
@@ -1330,6 +1344,22 @@ class CoordinatorCloudToolsMixin:
         # session has no owner id and is cleaned up without a lease.)
         if state is not None and _op_token is None:
             raise RuntimeError(_OP_BUSY)
+        get_completion = getattr(self._runtime, "shadow_learning_completion", None)
+        completion = get_completion() if callable(get_completion) else None
+        run = getattr(self, "_protected_learning_run", None)
+        if (
+            reason == "shutdown"
+            and not clear_failed_restore
+            and state is not None and state.restore_required
+            and _is_no_command_restore_retry(state)
+            and not hold_reason
+            and run is None and completion is None
+            and not self._shadow_learning_process_running()
+        ):
+            # Teardown has nothing left to drain. Leave the journal and
+            # endpoint owner intact for startup or explicit recovery.
+            return {"status": "restore_unconfirmed", "reason": reason,
+                    "restored_endpoint": "", "restore_confirmed": False}
         if state is not None:
             stopping_state = build_shadow_learning_session_state(
                 start_failure=start_failure,
@@ -1354,11 +1384,8 @@ class CoordinatorCloudToolsMixin:
             )
             await self._async_save_shadow_learning_session_state(stopping_state)
 
-        get_completion = getattr(self._runtime, "shadow_learning_completion", None)
-        completion = get_completion() if callable(get_completion) else None
         from ...support.shadow_learning.completion import CloudCommandCompletion
         from .learning_completion import async_complete_live_study
-        run = getattr(self, "_protected_learning_run", None)
         pending_stop = state is not None and hold_reason == "cloud_learning_hold_pending"
         own_ledger = (type(completion) is CloudCommandCompletion and state is not None and
                       (completion.entry_id, completion.collector_pn, "shadow_learning:" + completion.study_id)

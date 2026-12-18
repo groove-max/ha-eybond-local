@@ -6,6 +6,7 @@ import asyncio
 from dataclasses import replace
 from pathlib import Path
 import threading
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -33,6 +34,62 @@ async def recovery_context(hass, collector_entry, fake_runtime, tmp_path, monkey
     # remains labelled discard, never endpoint_verified.
     await coordinator._async_clear_shadow_learning_session_state(outcome="explicit_discard")
     await hass.config_entries.async_unload(collector_entry.entry_id)
+
+
+@pytest.mark.parametrize("status", ["restore_failed", "restoring"])
+async def test_shutdown_retains_failed_return_without_redial(recovery_context, monkeypatch, status):
+    from custom_components.eybond_local.connection import collector_endpoint_operation as authority
+    from custom_components.eybond_local.support.shadow_learning.session import load_shadow_learning_session_state
+
+    coordinator, state = recovery_context
+    operations = authority.CollectorEndpointOperationAuthority()
+    monkeypatch.setattr(authority, "COLLECTOR_ENDPOINT_OPERATION_AUTHORITY", operations)
+    pending = replace(
+        state, protection_version=1, cloud_source="smartess", status=status,
+        restore_attempt_count=12, last_restore_error="collector_not_connected",
+    )
+    await coordinator._async_save_shadow_learning_session_state(pending)
+    restore = AsyncMock(side_effect=RuntimeError("collector_not_connected"))
+    monkeypatch.setattr(coordinator, "_async_restore_proxy_capture_endpoint", restore)
+    result = await coordinator.async_stop_shadow_learning(reason="shutdown", request_refresh=False)
+    restore.assert_not_awaited()
+    assert result["restore_confirmed"] is False
+    assert operations.active_operation(state.entry_id) == authority.OPERATION_SHADOW_LEARNING
+    directory = Path(coordinator.hass.config.config_dir)
+    saved = await coordinator.hass.async_add_executor_job(
+        lambda: load_shadow_learning_session_state(directory, entry_id=state.entry_id),
+    )
+    assert saved == pending
+
+
+@pytest.mark.parametrize("status,running,reason", [
+    ("ready", True, "shutdown"),
+    ("restoring", False, "shutdown"),
+    ("restore_failed", True, "shutdown"),
+    ("restore_failed", False, "user_restore_retry"),
+])
+async def test_first_stop_live_route_and_requested_retry_still_verify_return(
+    recovery_context, monkeypatch, status, running, reason,
+):
+    coordinator, state = recovery_context
+    prior_failure = status == "restore_failed"
+    await coordinator._async_save_shadow_learning_session_state(replace(
+        state, protection_version=1, cloud_source="smartess", status=status,
+        restore_attempt_count=int(prior_failure), last_restore_error="offline" if prior_failure else "",
+    ))
+    monkeypatch.setattr(coordinator._runtime, "shadow_learning_route_running", lambda: running)
+    drain = AsyncMock()
+    restore = AsyncMock(return_value=state.original_endpoint)
+    verify = AsyncMock(return_value={"restore_confirmed": True, "observed_endpoint": state.original_endpoint})
+    monkeypatch.setattr(coordinator._runtime, "async_stop_shadow_learning_route", drain)
+    monkeypatch.setattr(coordinator, "_async_restore_proxy_capture_endpoint", restore)
+    monkeypatch.setattr(coordinator, "_async_verify_restored_collector_endpoint", verify)
+    result = await coordinator.async_stop_shadow_learning(reason=reason, request_refresh=False)
+    drain.assert_awaited_once_with(owner_id=state.route_owner_id)
+    restore.assert_awaited_once_with(state.original_endpoint)
+    verify.assert_awaited_once_with(state.original_endpoint)
+    assert result["restore_confirmed"] is True
+    assert await coordinator._async_active_shadow_learning_state(require_process=False) is None
 
 
 @pytest.mark.parametrize("worker_error", [False, True])

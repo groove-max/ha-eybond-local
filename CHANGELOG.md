@@ -20,6 +20,10 @@ the GitHub release body should be rendered from the matching version section her
 
 ### Fixed
 
+- Unloading an entry no longer starts a second endpoint recovery attempt
+  for an already failed Shadow Learning return with no possible cloud command
+  and no active session or hold. The pending return is kept for startup or
+  manual retry. Stopping a live study still restores and checks the address.
 - Decode signed G-ASCII BMS current and use fresh discharge readings when
   the inverter reports zero battery current in Battery mode. This also
   restores negative battery power and battery-to-home flow (#70).
