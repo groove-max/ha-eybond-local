@@ -356,10 +356,11 @@ Runtime descriptors with no specific commercial model record. These are generic 
 ### Aninerel — ANL-4200T-24L-W-PRO (`aninerel_anl_4200t_24l_w_pro`)
 
 - Lifecycle: experimental
-- Aliases: —
+- Aliases: Anenji ANJ-4.2KW-24V-W-Pro
 - Validation: hardware captured, telemetry partial, controls partial
 - Coverage: runtime available, cloud cloud_catalog, vendor map documented
   - Coverage notes:
+    - The Anenji W-Pro in #113 uses the same Protocol 11 / 30723 / 4200 W profile. Nine additional readings separate OP1 and OP2 without changing total readings. Enable the optional diagnostic sensors for OP1 off-grid cutoff voltage (program 31) and OP2 overload warning (program 47) in Home Assistant.
     - Binds a model-specific full-control surface over the documented classic SMG RS232 V1 map (no longer the read-only family fallback). Hardware-tested controls are visible in the default control mode; unverified controls stay full-control only.
     - A tester confirmed writes on hardware (2026-07-05); battery-voltage setpoint windows are left wide because this is a 24 V unit and the family templates carry 48 V-class windows, so the inverter's own write validation is the authority.
 - Summary: Aninerel ANL-4200T-24L-W-PRO reported via GitHub issue #3 and donor captures. It resolves exactly (SMG layout code 11) and binds a model-specific full-control surface: the family-proven SMG settings (output/charge source priority, battery voltage windows, charge-current limits, buzzer/LCD/input mode, boot mode) ship tested and a tester confirmed writes on hardware; the family's unverified extras (exit-fault action, output-rating/mode, power-saving, overload-bypass, remote turn-on/shutdown) stay untested and appear only in full control.
@@ -370,11 +371,12 @@ Runtime descriptors with no specific commercial model record. These are generic 
     - `aninerel_anl_4200t_24l_w_pro` → surface `aninerel_anl_4200t_24l_w_pro_full` (driver modbus_smg, variant aninerel_anl_4200t_24l_w_pro)
       - Protocol: modbus_smg | Detection: fingerprint (layout 11, model 30723, rated 4200)
       - Tier: full | Read-only: no | Profile: modbus_smg/models/aninerel_anl_4200t_24l_w_pro.json | Schema: modbus_smg/models/aninerel_anl_4200t_24l_w_pro.json
-      - Capabilities: 35 (tested 22, untested 13); support tiers: conditional 26, standard 9 | Telemetry: 100 measurements, 18 binary sensors
+      - Capabilities: 35 (tested 22, untested 13); support tiers: conditional 26, standard 9 | Telemetry: 111 measurements, 18 binary sensors
 - Known limitations:
+  - The W-Pro readings do not establish OP2 enable state or a write command for program 43. No switch is exposed. Earlier control tests were on the Aninerel unit, not the Anenji in #113.
   - Battery-voltage setpoint limits for this model are undocumented, so the setpoint windows are deliberately wide and rely on the inverter's own write validation.
   - The full control surface is not yet reflected as a hardware-write-validated catalog assertion (validation.controls stays partial pending a backing write-validation source).
-- Evidence: 3 source(s)
+- Evidence: 4 source(s)
 
 ### Bluesun — BSM15K-B (`bluesun_bsm15k_b`)
 

@@ -83,6 +83,26 @@ The single topology at 300 is not editable and 307 is not a documented
 control. Remote on/off share 420. The profile uses the documented FC16
 in Full Control only; no FC06 or verified flags carry over from 30721.
 
+## Anenji ANJ-4.2KW-24V-W-Pro / Aninerel ANL-4200T-24L-W-PRO
+
+The [W-Pro report in #113](https://github.com/groove-max/ha-eybond-local/issues/113)
+uses the existing layout 11, 30723 (`0x7803`), 4200 W profile. Only the
+nine readings at 235–240 and 242–244 are shared with 30724 above. The
+original output voltage, totals, entity keys, controls and defaults stay
+with the W-Pro profile. Generic Protocol 11 does not inherit these reads.
+
+Poll 352–353 separately from the W-Pro configuration block (300–343).
+These optional diagnostics are disabled by default: 352 is the OP1
+off-grid cutoff in tenths of a volt (LCD 31); 353 is the OP2 overload
+warning in percent (LCD 47). None of the three new ranges is required
+for detection. Neither a gap at 241 nor register 354 is included.
+
+At low load the owner saw 8 W on OP2 even though its current and VA
+read zero. At higher load OP2 reported 235.9 V, 4.2 A and 991 VA.
+Per-output readings and the nearest total were acquired at different
+times. Use the measured totals, not sums or differences. Voltage alone
+does not establish the setting of program 43; there is no OP2 switch.
+
 ## Numeric limits and shared battery maps
 
 The seven shared battery-voltage templates intentionally have no `minimum` or

@@ -1,5 +1,5 @@
 {
-  "extends": "../base.json",
+  "extends": "../protocols/communication_protocol_11_dual_output.json",
   "schema_key": "modbus_smg/models/aninerel_anl_4200t_24l_w_pro.json",
   "title": "Aninerel ANL-4200T-24L-W-PRO Register Schema",
   "driver_key": "modbus_smg",
@@ -27,5 +27,15 @@
       "6": "Li4",
       "8": "LiB"
     }
-  }
+  },
+  "spec_sets": {
+    "supplemental": [
+      {"key": "op1_offgrid_battery_low_voltage", "register": 352, "divisor": 10},
+      {"key": "op2_overload_warning_percent", "register": 353}
+    ]
+  },
+  "measurement_descriptions": [
+    {"key": "op1_offgrid_battery_low_voltage", "name": "OP1 Off-Grid Battery Low Voltage", "unit": "V", "diagnostic": true, "live": false, "enabled_default": false},
+    {"key": "op2_overload_warning_percent", "name": "OP2 Overload Warning", "unit": "%", "diagnostic": true, "live": false, "enabled_default": false}
+  ]
 }

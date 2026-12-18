@@ -9,6 +9,12 @@ the GitHub release body should be rendered from the matching version section her
 
 ### Added
 
+- Add separate output readings to the existing 4.2 kW W-Pro profile
+  (Protocol 11, model 30723) reported as Anenji ANJ-4.2KW-24V-W-Pro
+  (#113). Nine new sensors are enabled by default. OP1 off-grid cutoff
+  voltage and OP2 overload warning are optional read-only diagnostics.
+  The original totals and controls are unchanged. No OP2 switch is inferred
+  from voltage or load.
 - Add an experimental manual GOOTU GT-H4865M27P9PL (B5C3) profile with
   seven read-only measurements. The original Wi-Fi logger remains unverified
   (#18). This is not the JSY-H4862E120-D installation in the same issue.

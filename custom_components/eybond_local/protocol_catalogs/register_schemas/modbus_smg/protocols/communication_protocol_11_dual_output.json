@@ -1,0 +1,31 @@
+{
+  "extends": "./communication_protocol_11.json",
+  "schema_key": "modbus_smg_protocol_11_dual_output",
+  "title": "SMG Protocol 11 dual output (0x7803 and 0x7804)",
+  "driver_key": "modbus_smg",
+  "protocol_family": "modbus_smg",
+  "spec_sets": {
+    "supplemental": [
+      {"key": "output1_current", "register": 235, "divisor": 10},
+      {"key": "output2_current", "register": 236, "divisor": 10},
+      {"key": "output1_power", "register": 237, "signed": true, "unavailable_values": [-1]},
+      {"key": "output1_va", "register": 238},
+      {"key": "output2_power", "register": 239, "signed": true, "unavailable_values": [-1]},
+      {"key": "output2_va", "register": 240},
+      {"key": "output1_load_percent", "register": 242},
+      {"key": "output2_load_percent", "register": 243},
+      {"key": "output2_voltage", "register": 244, "divisor": 10}
+    ]
+  },
+  "measurement_descriptions": [
+    {"key": "output1_current", "name": "Output 1 Current", "unit": "A", "device_class": "current", "state_class": "measurement"},
+    {"key": "output2_current", "name": "Output 2 Current", "unit": "A", "device_class": "current", "state_class": "measurement"},
+    {"key": "output1_power", "name": "Output 1 Power", "unit": "W", "device_class": "power", "state_class": "measurement"},
+    {"key": "output1_va", "name": "Output 1 Apparent Power", "unit": "VA", "device_class": "apparent_power", "state_class": "measurement"},
+    {"key": "output2_power", "name": "Output 2 Power", "unit": "W", "device_class": "power", "state_class": "measurement"},
+    {"key": "output2_va", "name": "Output 2 Apparent Power", "unit": "VA", "device_class": "apparent_power", "state_class": "measurement"},
+    {"key": "output1_load_percent", "name": "Output 1 Load Percent", "unit": "%", "state_class": "measurement", "icon": "mdi:gauge"},
+    {"key": "output2_load_percent", "name": "Output 2 Load Percent", "unit": "%", "state_class": "measurement", "icon": "mdi:gauge"},
+    {"key": "output2_voltage", "name": "Output 2 Voltage", "unit": "V", "device_class": "voltage", "state_class": "measurement"}
+  ]
+}

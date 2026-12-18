@@ -17,6 +17,7 @@ from custom_components.eybond_local.fixtures.transport import FixtureTransport
 from custom_components.eybond_local.metadata.profile_loader import load_driver_profile
 from custom_components.eybond_local.metadata.register_schema_loader import load_register_schema
 from custom_components.eybond_local.models import ProbeTarget
+from custom_components.eybond_local.payload.modbus import ModbusError
 from custom_components.eybond_local.schema import capability_write_exposure_allowed
 
 
@@ -31,6 +32,13 @@ def _issue_41_registers() -> dict[int, int]:
         for item in raw["ranges"]
         for offset, value in enumerate(item["values"])
     }
+
+
+def _w_pro_registers() -> dict[int, int]:
+    registers = dict.fromkeys(range(800), 0)
+    registers.update(dict.fromkeys(range(186, 198), 0x4142))
+    registers.update({171: 30723, 184: 11, 201: 2, 320: 2300, 321: 5000, 643: 4200})
+    return registers
 
 
 def _document_protocol_2_registers() -> dict[int, int]:
@@ -230,6 +238,76 @@ class CompatibleProtocolReplayTests(unittest.IsolatedAsyncioTestCase):
                 if expected == "anenji_op2_6200":
                     self.assertEqual(inverter.profile_name, "modbus_smg/models/anenji_op2_6200.json")
                 self.assertTrue(any(c.tested for c in inverter.capabilities))
+
+    async def test_w_pro_30723_independent_outputs_and_read_boundaries(self) -> None:
+        # Issue #113: FC03 with OP2 off, then at low and higher load.
+        # Only the three disjoint ranges and the last nearby totals were reported.
+        samples = (
+            ((13, 0, 211, 306, 0, 0), (7, 0, 0), (1.3, 0, 211, 306, 0, 0, 7, 0, 0)),
+            ((13, 0, 218, 310, 8, 0), (7, 0, 2392), (1.3, 0, 218, 310, 8, 0, 7, 0, 239.2)),
+            ((14, 42, 202, 330, 866, 991), (6, 23, 2359), (1.4, 4.2, 202, 330, 866, 991, 6, 23, 235.9)),
+        )
+        keys = (
+            "output1_current", "output2_current", "output1_power", "output1_va",
+            "output2_power", "output2_va", "output1_load_percent", "output2_load_percent", "output2_voltage",
+        )
+        registers = _w_pro_registers()
+        registers.update({352: 223, 353: 50})
+        device = RecordingTransport(registers)
+        groups = [(235, 6), (242, 3), (352, 2)]
+
+        def extension_reads():
+            reads = []
+            for request in device.requests:
+                self.assertEqual(request[1], 3)
+                start = int.from_bytes(request[2:4], "big")
+                count = int.from_bytes(request[4:6], "big")
+                if (start <= 244 and start + count > 235) or (start <= 354 and start + count > 352):
+                    reads.append((start, count))
+            return reads
+
+        inverter = await self.driver.async_probe(device, self.target)
+        self.assertEqual(inverter.variant_key, "aninerel_anl_4200t_24l_w_pro")
+        self.assertEqual(extension_reads(), [])
+        self.assertEqual(len(inverter.capabilities), 35)
+        self.assertFalse({352, 353, 354}.intersection(c.register for c in inverter.capabilities))
+        for index, (words, load, expected) in enumerate(samples):
+            device._registers.update(enumerate(words, 235))
+            device._registers.update(enumerate(load, 242))
+            device.requests.clear()
+            if index == len(samples) - 1:
+                device._registers.update({210: 2350, 211: 52, 213: 1061, 214: 1222, 225: 29})
+            values = (await self.driver.async_read_values(device, inverter)).values
+            self.assertEqual(tuple(values[k] for k in keys), expected)
+            self.assertEqual(values["op1_offgrid_battery_low_voltage"], 22.3)
+            self.assertEqual(values["op2_overload_warning_percent"], 50)
+            self.assertNotIn("output2_allow_output", values)
+            self.assertEqual(extension_reads(), groups)
+        # Aggregate readings are not sums of the two asynchronous samples.
+        totals = ("output_voltage", "output_current", "output_power", "output_va", "load_percent")
+        self.assertEqual(tuple(values[k] for k in totals), (235, 5.2, 1061, 1222, 29))
+        device.requests.clear()
+        await self.driver.async_capture_support_evidence(device, inverter)
+        self.assertEqual(extension_reads(), groups)
+
+    async def test_w_pro_optional_threshold_rejection_preserves_telemetry(self) -> None:
+        registers = _w_pro_registers()
+        registers.update({213: 226, 239: 8})
+        device = RecordingTransport(registers)
+        inverter = await self.driver.async_probe(device, self.target)
+        original = device.async_send_forward
+
+        async def reject_settings(payload, **kwargs):
+            if int.from_bytes(payload[2:4], "big") == 352:
+                raise ModbusError("exception_code:2")
+            return await original(payload, **kwargs)
+
+        with patch.object(device, "async_send_forward", reject_settings):
+            values = (await self.driver.async_read_values(device, inverter)).values
+        self.assertEqual(values["output_power"], registers[213])
+        self.assertEqual(values["output2_power"], 8)
+        self.assertNotIn("op1_offgrid_battery_low_voltage", values)
+        self.assertNotIn("op2_overload_warning_percent", values)
 
     async def test_invalid_telemetry_cannot_activate_a_number_only_profile(self) -> None:
         for protocol in (1, 2, 11):

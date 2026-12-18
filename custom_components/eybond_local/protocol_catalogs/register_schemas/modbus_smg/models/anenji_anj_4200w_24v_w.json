@@ -1,5 +1,5 @@
 {
-  "extends": "../protocols/communication_protocol_11.json",
+  "extends": "../protocols/communication_protocol_11_dual_output.json",
   "schema_key": "modbus_smg_anenji_anj_4200w_24v_w",
   "title": "Anenji ANJ-4200W-24V-W (0x7804, dual output)",
   "driver_key": "modbus_smg",
@@ -39,17 +39,6 @@
       {"key": "lcd_grid_icon", "register": 231, "bitmask": "0x1000", "enum_table": "lcd_icon", "unavailable_values": [65535]},
       {"key": "lcd_load_icon", "register": 231, "bitmask": "0x2000", "enum_table": "lcd_icon", "unavailable_values": [65535]}
     ],
-    "supplemental": [
-      {"key": "output1_current", "register": 235, "divisor": 10},
-      {"key": "output2_current", "register": 236, "divisor": 10},
-      {"key": "output1_power", "register": 237, "signed": true, "unavailable_values": [-1]},
-      {"key": "output1_va", "register": 238},
-      {"key": "output2_power", "register": 239, "signed": true, "unavailable_values": [-1]},
-      {"key": "output2_va", "register": 240},
-      {"key": "output1_load_percent", "register": 242},
-      {"key": "output2_load_percent", "register": 243},
-      {"key": "output2_voltage", "register": 244, "divisor": 10}
-    ],
     "config": [
       {"key": "output_mode", "enum_table": null, "enum_map": {"0": "Single"}},
       {"key": "battery_type", "enum_table": "battery_type_1972"},
@@ -71,15 +60,6 @@
     {"key": "output_power", "name": "Total Output Active Power"},
     {"key": "output_va", "name": "Total Output Apparent Power", "device_class": "apparent_power", "enabled_default": true},
     {"key": "load_percent", "name": "Total Load Percent"},
-    {"key": "output1_current", "name": "Output 1 Current", "unit": "A", "device_class": "current", "state_class": "measurement"},
-    {"key": "output2_current", "name": "Output 2 Current", "unit": "A", "device_class": "current", "state_class": "measurement"},
-    {"key": "output1_power", "name": "Output 1 Power", "unit": "W", "device_class": "power", "state_class": "measurement"},
-    {"key": "output1_va", "name": "Output 1 Apparent Power", "unit": "VA", "device_class": "apparent_power", "state_class": "measurement"},
-    {"key": "output2_power", "name": "Output 2 Power", "unit": "W", "device_class": "power", "state_class": "measurement"},
-    {"key": "output2_va", "name": "Output 2 Apparent Power", "unit": "VA", "device_class": "apparent_power", "state_class": "measurement"},
-    {"key": "output1_load_percent", "name": "Output 1 Load Percent", "unit": "%", "state_class": "measurement", "icon": "mdi:gauge"},
-    {"key": "output2_load_percent", "name": "Output 2 Load Percent", "unit": "%", "state_class": "measurement", "icon": "mdi:gauge"},
-    {"key": "output2_voltage", "name": "Output 2 Voltage", "unit": "V", "device_class": "voltage", "state_class": "measurement"},
     {"key": "pv_temperature", "name": "PV Module Temperature", "unit": "°C", "device_class": "temperature", "state_class": "measurement", "enabled_default": false},
     {"key": "float_charge_wait_time", "name": "Float Charge Wait Time", "unit": "min", "diagnostic": true, "live": false, "enabled_default": false},
     {"key": "lithium_auto_activation", "name": "Lithium Auto Activation", "diagnostic": true, "live": false, "enabled_default": false},

@@ -3,7 +3,9 @@
   "model_key": "aninerel_anl_4200t_24l_w_pro",
   "manufacturer": "Aninerel",
   "model": "ANL-4200T-24L-W-PRO",
-  "aliases": [],
+  "aliases": [
+    "Anenji ANJ-4.2KW-24V-W-Pro"
+  ],
   "lifecycle": "experimental",
   "variants": [
     {
@@ -25,11 +27,13 @@
     "smartess_control_surface": "cloud_catalog",
     "vendor_register_map": "documented",
     "notes": [
+      "The Anenji W-Pro in #113 uses the same Protocol 11 / 30723 / 4200 W profile. Nine additional readings separate OP1 and OP2 without changing total readings. Enable the optional diagnostic sensors for OP1 off-grid cutoff voltage (program 31) and OP2 overload warning (program 47) in Home Assistant.",
       "Binds a model-specific full-control surface over the documented classic SMG RS232 V1 map (no longer the read-only family fallback). Hardware-tested controls are visible in the default control mode; unverified controls stay full-control only.",
       "A tester confirmed writes on hardware (2026-07-05); battery-voltage setpoint windows are left wide because this is a 24 V unit and the family templates carry 48 V-class windows, so the inverter's own write validation is the authority."
     ]
   },
   "known_limitations": [
+    "The W-Pro readings do not establish OP2 enable state or a write command for program 43. No switch is exposed. Earlier control tests were on the Aninerel unit, not the Anenji in #113.",
     "Battery-voltage setpoint limits for this model are undocumented, so the setpoint windows are deliberately wide and rely on the inverter's own write validation.",
     "The full control surface is not yet reflected as a hardware-write-validated catalog assertion (validation.controls stays partial pending a backing write-validation source)."
   ],
@@ -37,6 +41,7 @@
   "source_keys": [
     "documentation_classic_smg_rs232_v1",
     "github_issue_3",
-    "corpus_aninerel_anl_4200t"
+    "corpus_aninerel_anl_4200t",
+    "github_issue_113"
   ]
 }
