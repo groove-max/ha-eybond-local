@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "source_key": "third_party_jsdsolar_esphome",
+  "kind": "third_party_impl",
+  "title": "JSDSolar ESPHome wired INV-Modbus implementation",
+  "reference": "github:GamesterUnknown/ESPHome_JSDSolar_inverter@2655600304fe48d7bece577f55bdff561cfe2034:jsd-solar-inverter.yaml",
+  "captured_at": "2026-12-18",
+  "visibility": "public",
+  "summary": "FC03 load power at 0x005B is distinct from output power at 0x021C. The included V1.20 spreadsheet matches the FGI reference (Git blob d932627e5f2e7cef7c3f4b1c41027b9a68b5aba6). The SOC scale at 0x0084 differs from the B5C3 XML.",
+  "assertions": ["register_map"]
+}

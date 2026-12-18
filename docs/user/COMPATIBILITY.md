@@ -64,9 +64,18 @@ the cause is unknown. **Do not run active tests with loads connected.**
 The map is under **Configure → Choose experimental inverter map**. At startup,
 including after a reload, HA checks the public 6.5 kW variant and battery
 voltage. A saved choice can restore the entities, but telemetry polling starts
-only if both checks pass. The map reads grid voltage and frequency, battery
-voltage, PV1 voltage, current and power, and today's output energy. It offers
-no controls. To remove the selection, return the map selector to automatic.
+only if both checks pass. There are no controls. To remove the selection,
+return the map selector to automatic.
+
+The 21 default measurements cover the grid, load, battery voltage, PV1 and
+daily and lifetime energy counters for import, feed-in, load and PV. Normal
+polls read five fixed blocks and one rotating block. Allow eight successful
+polls for all counters to appear.
+
+Three optional battery diagnostics are disabled by default. Current and
+power retain the sign sent by the device; the charge direction is unconfirmed.
+The SOC register is a raw number, **not a percentage**: the two reference
+maps disagree on its scale. Do not use it as a charge threshold.
 
 <a id="anenji-30724"></a>
 ## Anenji ANJ-4200W-24V-W: both outputs

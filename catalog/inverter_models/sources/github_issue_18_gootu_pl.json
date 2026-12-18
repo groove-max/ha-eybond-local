@@ -4,8 +4,8 @@
   "kind": "github_issue",
   "title": "GT-H4865M27P9PL owner report in issue 18",
   "reference": "project-issue:18",
-  "captured_at": "2026-12-10",
+  "captured_at": "2026-12-18",
   "visibility": "public",
-  "summary": "The owner reports SmartValue protocol number 46531 and a working wired ESPHome adaptation. No local stock-logger register trace establishes model identity or telemetry on this integration.",
+  "summary": "The owner reports protocol 46531, working wired ESPHome telemetry using the JSDSolar map, and some BMS registers that do not accept writes. No per-field PL trace or stock-logger validation.",
   "assertions": ["commercial_identity"]
 }

@@ -1289,8 +1289,8 @@
    ]
   },
   "gootu_b5c3": {
-   "ranges": [[80, 3], [128, 1], [150, 3], [545, 2]],
-   "notes": ["FC03 telemetry only, bounded to fields shared by the B5C3 map and the wired monitor. No configuration pages."]
+   "ranges": [[80, 3], [128, 1], [150, 3], [545, 2], [88, 6], [551, 2], [439, 2], [445, 4], [453, 2], [615, 2], [621, 2], [129, 1], [132, 2]],
+   "notes": ["FC03 telemetry only. The rotating pages hold energy counters and battery diagnostics, not settings. No BMS, Wi-Fi or writable pages."]
   },
   "xindun_094b": {
    "ranges": [
@@ -2490,7 +2490,7 @@
     {"key": "identity.b5c3_battery_decivolts", "min": 100, "max": 700, "required": true}
    ],
    "provenance": {
-    "sources": ["EyeBond XML B5C3 (46531), FC03 0x0038/39 public/6.5K; telemetry cross-checked with the ngoyat wired monitor for the non-PL model. No local PL wire capture."],
+    "sources": ["EyeBond XML B5C3 (46531), FC03 0x0038/39 public/6.5K. Telemetry cross-checked with the JSDSolar INV-Modbus V1.20 map and wired ESPHome implementation reported by the PL owner. No stock PL logger capture."],
     "confidence": "datasheet-unconfirmed"
    }
   },

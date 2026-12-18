@@ -638,6 +638,14 @@ Successful reads prove readability, not write semantics or tested controls.
 
 ### Large register-mapped control surfaces
 
+For example, FGI 5KU and GOOTU B5C3 both extend
+`register_schemas/inv_modbus/telemetry.json`. This is a shared set of field
+definitions, not a standalone device map. Each model supplies its own FC03
+blocks. The catalog driver's `controls` spec set and `control_*` blocks also
+schedule slow **readings**, such as energy counters. They do not grant write
+access: B5C3 has no controls profile. Never inherit the FGI settings pages
+or detection rules just because the telemetry addresses match.
+
 For a catalog-driven Modbus family with many settings:
 
 - keep each writable capability in the profile and its read-back field in a

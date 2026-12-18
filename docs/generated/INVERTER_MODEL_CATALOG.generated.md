@@ -438,8 +438,9 @@ Runtime descriptors with no specific commercial model record. These are generic 
 - Validation: hardware reported, telemetry unknown, controls none
 - Coverage: runtime read_only, cloud unknown, vendor map documented
   - Coverage notes:
-    - Four FC03 reads cover the grid voltage and frequency, battery voltage, PV1 voltage/current/power and daily output energy. The energy counter is two words, high word first, in 0.01 kWh.
-- Summary: SmartValue protocol 46531 reported for this installation corresponds to EyeBond's B5C3 register map. This experimental manual profile covers only telemetry with matching addresses, units and scaling in the vendor map and the public wired monitor. The stock Wi-Fi path has not been verified. Not the PI30 installation also discussed in issue 18.
+    - 21 measurements enabled by default: grid, load, battery voltage, PV1 and daily/lifetime grid import, grid feed-in, load and PV counters. Counters are high word first, 0.01 kWh.
+    - Normal polling uses five fixed FC03 reads plus one of eight rotating pages. Three optional battery diagnostics are disabled by default.
+- Summary: SmartValue protocol 46531 corresponds to EyeBond B5C3. The owner reports using the JSDSolar wired map. This experimental manual profile shares INV-Modbus measurements with FGI, but not its identity, polling ranges or settings. Stock Wi-Fi forwarding remains unverified. Not the PI30 installation in the same issue.
 - Variants:
   - `gootu_b5c3` — EyeBond B5C3 public 6.5K (manual, read-only)
     - Descriptors: gootu_b5c3
@@ -447,13 +448,13 @@ Runtime descriptors with no specific commercial model record. These are generic 
     - `gootu_b5c3` → surface `gootu_b5c3_read_only` (driver modbus_catalog, variant gootu_b5c3)
       - Protocol: modbus_catalog | Detection: anchors (identity.fgi_model_hi=0; identity.fgi_model_lo=0; identity.b5c3_battery_decivolts=)
       - Tier: partial | Read-only: yes | Profile: — | Schema: gootu_b5c3/base.json
-      - Capabilities: no model-specific profile | Telemetry: 7 measurements, 0 binary sensors
+      - Capabilities: no model-specific profile | Telemetry: 24 measurements, 0 binary sensors
 - Known limitations:
   - A wired ESPHome adaptation is owner-reported on the PL. The reference wired monitor was tested on the non-PL. Neither proves that HA can reach these registers through the stock PL logger.
   - The explicit live probe requires the public/6.5K words and a nonzero, plausible battery voltage. A missing battery reading cannot qualify the map. These are compatibility checks, not a unique model ID.
-  - SOC and load power addresses differ between sources; battery current direction is not qualified on the PL. No controls or fallback addresses.
+  - Load power uses 0x005B, not the separate 0x021C reading. SOC at 0x0084 is raw only (1% vs 0.1%); signed battery current and power retain device polarity. No inferred charge direction, automatic fallback, BMS settings or Wi-Fi controls.
   - Brief AC interruptions were reported during RC1 support exports. The cause was not established. Do not repeat active discovery or captures on connected loads to verify this profile.
-- Evidence: 3 source(s)
+- Evidence: 5 source(s)
 
 ### Kevolt — PD0080G-TPM-EU (`kevolt_pd0080g_tpm_eu`)
 

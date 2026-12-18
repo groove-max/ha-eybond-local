@@ -1,0 +1,34 @@
+{
+  "spec_sets": {
+    "runtime": [
+      {"key": "grid_current", "register": 81, "signed": true, "divisor": 100, "decimals": 2},
+      {"key": "output_voltage", "register": 88, "signed": true, "divisor": 10, "decimals": 1},
+      {"key": "output_current", "register": 89, "signed": true, "divisor": 100, "decimals": 2},
+      {"key": "output_frequency", "register": 90, "signed": true, "divisor": 100, "decimals": 2},
+      {"key": "output_power", "register": 91, "signed": true},
+      {"key": "output_apparent_power", "register": 92, "signed": true},
+      {"key": "output_load_percent", "register": 93, "signed": true, "divisor": 10, "decimals": 1}
+    ],
+    "controls": [
+      {"key": "grid_feed_day", "register": 439, "word_count": 2, "combine": "u32_high_first", "divisor": 100, "decimals": 2},
+      {"key": "grid_feed_total", "register": 445, "word_count": 2, "combine": "u32_high_first", "divisor": 100, "decimals": 2},
+      {"key": "grid_import_day", "register": 447, "word_count": 2, "combine": "u32_high_first", "divisor": 100, "decimals": 2},
+      {"key": "grid_import_total", "register": 453, "word_count": 2, "combine": "u32_high_first", "divisor": 100, "decimals": 2},
+      {"key": "load_energy_total", "register": 551, "word_count": 2, "combine": "u32_high_first", "divisor": 100, "decimals": 2}
+    ]
+  },
+  "measurement_descriptions": [
+    {"key": "grid_current", "name": "Grid current", "unit": "A", "device_class": "current", "state_class": "measurement"},
+    {"key": "output_voltage", "name": "Output voltage", "unit": "V", "device_class": "voltage", "state_class": "measurement"},
+    {"key": "output_current", "name": "Output current", "unit": "A", "device_class": "current", "state_class": "measurement"},
+    {"key": "output_frequency", "name": "Output frequency", "unit": "Hz", "device_class": "frequency", "state_class": "measurement"},
+    {"key": "output_power", "name": "Output power", "unit": "W", "device_class": "power", "state_class": "measurement"},
+    {"key": "output_apparent_power", "name": "Output apparent power", "unit": "VA", "device_class": "apparent_power", "state_class": "measurement"},
+    {"key": "output_load_percent", "name": "Output load percent", "unit": "%", "state_class": "measurement"},
+    {"key": "grid_feed_day", "name": "Grid feed day", "unit": "kWh", "device_class": "energy", "state_class": "total_increasing"},
+    {"key": "grid_feed_total", "name": "Grid feed total", "unit": "kWh", "device_class": "energy", "state_class": "total_increasing"},
+    {"key": "grid_import_day", "name": "Grid import day", "unit": "kWh", "device_class": "energy", "state_class": "total_increasing"},
+    {"key": "grid_import_total", "name": "Grid import total", "unit": "kWh", "device_class": "energy", "state_class": "total_increasing"},
+    {"key": "load_energy_total", "name": "Load energy total", "unit": "kWh", "device_class": "energy", "state_class": "total_increasing"}
+  ]
+}

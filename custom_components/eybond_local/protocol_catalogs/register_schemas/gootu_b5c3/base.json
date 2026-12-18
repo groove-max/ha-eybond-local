@@ -1,4 +1,5 @@
 {
+  "extends": "../inv_modbus/telemetry.json",
   "schema_key": "gootu_b5c3_base",
   "title": "EyeBond B5C3 (6.5K) read-only telemetry subset",
   "driver_key": "modbus_catalog",
@@ -7,7 +8,16 @@
     {"key": "grid", "start": 80, "count": 3},
     {"key": "battery", "start": 128, "count": 1},
     {"key": "pv1", "start": 150, "count": 3},
-    {"key": "output_energy", "start": 545, "count": 2}
+    {"key": "output_energy", "start": 545, "count": 2},
+    {"key": "load", "start": 88, "count": 6},
+    {"key": "control_output_total", "start": 551, "count": 2},
+    {"key": "control_grid_feed_day", "start": 439, "count": 2},
+    {"key": "control_grid_feed_total_import_day", "start": 445, "count": 4},
+    {"key": "control_grid_import_total", "start": 453, "count": 2},
+    {"key": "control_pv_day", "start": 615, "count": 2},
+    {"key": "control_pv_total", "start": 621, "count": 2},
+    {"key": "control_battery_current", "start": 129, "count": 1},
+    {"key": "control_battery_diagnostics", "start": 132, "count": 2}
   ],
   "spec_sets": {
     "runtime": [
@@ -17,7 +27,24 @@
       {"key": "pv1_input_voltage", "register": 150, "divisor": 10, "decimals": 1},
       {"key": "pv1_input_current", "register": 151, "divisor": 100, "decimals": 2},
       {"key": "pv1_input_power", "register": 152},
-      {"key": "load_energy_today", "register": 545, "word_count": 2, "combine": "u32_high_first", "divisor": 100, "decimals": 2}
+      {"key": "load_energy_today", "register": 545, "word_count": 2, "combine": "u32_high_first", "divisor": 100, "decimals": 2, "unavailable_values": [4294967295]},
+      {"key": "output_voltage", "unavailable_values": [-1, 32767]},
+      {"key": "output_frequency", "unavailable_values": [-1, 32767]},
+      {"key": "output_power", "unavailable_values": [-1, 32767]},
+      {"key": "output_apparent_power", "unavailable_values": [-1, 32767]},
+      {"key": "output_load_percent", "unavailable_values": [-1, 32767]}
+    ],
+    "controls": [
+      {"key": "grid_feed_day", "unavailable_values": [4294967295]},
+      {"key": "grid_feed_total", "unavailable_values": [4294967295]},
+      {"key": "grid_import_day", "unavailable_values": [4294967295]},
+      {"key": "grid_import_total", "unavailable_values": [4294967295]},
+      {"key": "load_energy_total", "unavailable_values": [4294967295]},
+      {"key": "pv_energy_today", "register": 615, "word_count": 2, "combine": "u32_high_first", "divisor": 100, "decimals": 2, "unavailable_values": [4294967295]},
+      {"key": "pv_energy_total", "register": 621, "word_count": 2, "combine": "u32_high_first", "divisor": 100, "decimals": 2, "unavailable_values": [4294967295]},
+      {"key": "battery_current_signed", "register": 129, "signed": true, "divisor": 10, "decimals": 1, "unavailable_values": [32767]},
+      {"key": "battery_soc_raw", "register": 132, "unavailable_values": [32767, 65535]},
+      {"key": "battery_power_signed", "register": 133, "signed": true, "unavailable_values": [32767]}
     ]
   },
   "measurement_descriptions": [
@@ -27,6 +54,11 @@
     {"key": "pv1_input_voltage", "name": "PV1 Voltage", "unit": "V", "device_class": "voltage", "state_class": "measurement"},
     {"key": "pv1_input_current", "name": "PV1 Current", "unit": "A", "device_class": "current", "state_class": "measurement"},
     {"key": "pv1_input_power", "name": "PV1 Power", "unit": "W", "device_class": "power", "state_class": "measurement"},
-    {"key": "load_energy_today", "name": "Load Energy Today", "unit": "kWh", "device_class": "energy", "state_class": "total_increasing"}
+    {"key": "load_energy_today", "name": "Load Energy Today", "unit": "kWh", "device_class": "energy", "state_class": "total_increasing"},
+    {"key": "pv_energy_today", "name": "PV Energy Today", "unit": "kWh", "device_class": "energy", "state_class": "total_increasing"},
+    {"key": "pv_energy_total", "name": "PV Energy Total", "unit": "kWh", "device_class": "energy", "state_class": "total_increasing"},
+    {"key": "battery_current_signed", "name": "Battery Current (Device Sign)", "unit": "A", "device_class": "current", "state_class": "measurement", "diagnostic": true, "enabled_default": false},
+    {"key": "battery_soc_raw", "name": "Battery SOC (Raw Register)", "diagnostic": true, "enabled_default": false},
+    {"key": "battery_power_signed", "name": "Battery Power (Device Sign)", "unit": "W", "device_class": "power", "state_class": "measurement", "diagnostic": true, "enabled_default": false}
   ]
 }
