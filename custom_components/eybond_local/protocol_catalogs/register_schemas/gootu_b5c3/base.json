@@ -1,7 +1,7 @@
 {
   "extends": "../inv_modbus/telemetry.json",
   "schema_key": "gootu_b5c3_base",
-  "title": "EyeBond B5C3 (6.5K) read-only telemetry subset",
+  "title": "EyeBond B5C3 (6.5K) telemetry and source priorities",
   "driver_key": "modbus_catalog",
   "protocol_family": "gootu_b5c3",
   "blocks": [
@@ -10,6 +10,7 @@
     {"key": "pv1", "start": 150, "count": 3},
     {"key": "output_energy", "start": 545, "count": 2},
     {"key": "load", "start": 88, "count": 6},
+    {"key": "control_priorities", "start": 16642, "count": 3, "clear_on_error": true},
     {"key": "control_output_total", "start": 551, "count": 2},
     {"key": "control_grid_feed_day", "start": 439, "count": 2},
     {"key": "control_grid_feed_total_import_day", "start": 445, "count": 4},
@@ -17,16 +18,19 @@
     {"key": "control_pv_day", "start": 615, "count": 2},
     {"key": "control_pv_total", "start": 621, "count": 2},
     {"key": "control_battery_current", "start": 129, "count": 1},
-    {"key": "control_battery_diagnostics", "start": 132, "count": 2}
+    {"key": "control_battery_diagnostics", "start": 132, "count": 2},
+    {"key": "control_bms_status", "start": 65, "count": 1},
+    {"key": "control_bms_measurements", "start": 136, "count": 7, "read_when": {"key": "bms_connection_status", "equals": "Normal"}, "unavailable_fills": [0, 65535]}
   ],
   "spec_sets": {
     "runtime": [
       {"key": "grid_voltage", "register": 80, "divisor": 10, "decimals": 1},
       {"key": "grid_frequency", "register": 82, "divisor": 100, "decimals": 2},
       {"key": "battery_voltage", "register": 128, "divisor": 10, "decimals": 1},
-      {"key": "pv1_input_voltage", "register": 150, "divisor": 10, "decimals": 1},
-      {"key": "pv1_input_current", "register": 151, "divisor": 100, "decimals": 2},
-      {"key": "pv1_input_power", "register": 152},
+      {"key": "pv1_input_voltage", "register": 150, "divisor": 10, "decimals": 1, "word_range": [0, 32766]},
+      {"key": "pv1_input_current", "register": 151, "divisor": 100, "decimals": 2, "word_range": [0, 32766]},
+      {"key": "pv1_input_power", "register": 150, "word_count": 2, "combine": "u16_product", "divisor": 1000, "decimals": 0, "word_range": [0, 32766]},
+      {"key": "pv1_input_power_raw", "register": 152, "word_range": [0, 32766]},
       {"key": "load_energy_today", "register": 545, "word_count": 2, "combine": "u32_high_first", "divisor": 100, "decimals": 2, "unavailable_values": [4294967295]},
       {"key": "output_voltage", "unavailable_values": [-1, 32767]},
       {"key": "output_frequency", "unavailable_values": [-1, 32767]},
@@ -35,6 +39,8 @@
       {"key": "output_load_percent", "unavailable_values": [-1, 32767]}
     ],
     "controls": [
+      {"key": "setting_output_priority", "register": 16642, "enum_map": {"0": "GPB", "1": "PGB", "2": "PBG", "3": "MKS"}, "word_range": [0, 3]},
+      {"key": "setting_charging_priority", "register": 16644, "enum_map": {"0": "PNG", "1": "OPV", "2": "PVF"}, "word_range": [0, 2]},
       {"key": "grid_feed_day", "unavailable_values": [4294967295]},
       {"key": "grid_feed_total", "unavailable_values": [4294967295]},
       {"key": "grid_import_day", "unavailable_values": [4294967295]},
@@ -44,7 +50,15 @@
       {"key": "pv_energy_total", "register": 621, "word_count": 2, "combine": "u32_high_first", "divisor": 100, "decimals": 2, "unavailable_values": [4294967295]},
       {"key": "battery_current_signed", "register": 129, "signed": true, "divisor": 10, "decimals": 1, "unavailable_values": [32767]},
       {"key": "battery_soc_raw", "register": 132, "unavailable_values": [32767, 65535]},
-      {"key": "battery_power_signed", "register": 133, "signed": true, "unavailable_values": [32767]}
+      {"key": "battery_power_signed", "register": 133, "signed": true, "unavailable_values": [32767]},
+      {"key": "bms_connection_status", "register": 65, "enum_map": {"0": "Searching", "1": "Normal", "2": "Serial lock", "3": "Remote lock"}, "unavailable_values": [32767, 65535]},
+      {"key": "bms_voltage", "register": 136, "divisor": 10, "word_range": [1, 32766], "unavailable_values": [23767]},
+      {"key": "bms_current", "register": 137, "signed": true, "divisor": 10, "unavailable_values": [-32768, 32767]},
+      {"key": "bms_soc", "register": 138, "word_range": [0, 100]},
+      {"key": "bms_temperature", "register": 139, "divisor": 10, "word_range": [0, 1500]},
+      {"key": "bms_cv_voltage", "register": 140, "divisor": 10, "word_range": [1, 32766], "unavailable_values": [23767]},
+      {"key": "bms_rated_capacity", "register": 141, "divisor": 10, "word_range": [1, 32766], "unavailable_values": [23767]},
+      {"key": "bms_remaining_capacity", "register": 142, "divisor": 10, "word_range": [0, 32766], "unavailable_values": [23767]}
     ]
   },
   "measurement_descriptions": [
@@ -54,11 +68,20 @@
     {"key": "pv1_input_voltage", "name": "PV1 Voltage", "unit": "V", "device_class": "voltage", "state_class": "measurement"},
     {"key": "pv1_input_current", "name": "PV1 Current", "unit": "A", "device_class": "current", "state_class": "measurement"},
     {"key": "pv1_input_power", "name": "PV1 Power", "unit": "W", "device_class": "power", "state_class": "measurement"},
+    {"key": "pv1_input_power_raw", "name": "Power Register 0x0098 (May Include Battery)", "unit": "W", "device_class": "power", "state_class": "measurement", "diagnostic": true, "enabled_default": false},
     {"key": "load_energy_today", "name": "Load Energy Today", "unit": "kWh", "device_class": "energy", "state_class": "total_increasing"},
     {"key": "pv_energy_today", "name": "PV Energy Today", "unit": "kWh", "device_class": "energy", "state_class": "total_increasing"},
     {"key": "pv_energy_total", "name": "PV Energy Total", "unit": "kWh", "device_class": "energy", "state_class": "total_increasing"},
     {"key": "battery_current_signed", "name": "Battery Current (Device Sign)", "unit": "A", "device_class": "current", "state_class": "measurement", "diagnostic": true, "enabled_default": false},
     {"key": "battery_soc_raw", "name": "Battery SOC (Raw Register)", "diagnostic": true, "enabled_default": false},
-    {"key": "battery_power_signed", "name": "Battery Power (Device Sign)", "unit": "W", "device_class": "power", "state_class": "measurement", "diagnostic": true, "enabled_default": false}
+    {"key": "battery_power_signed", "name": "Battery Power (Device Sign)", "unit": "W", "device_class": "power", "state_class": "measurement", "diagnostic": true, "enabled_default": false},
+    {"key": "bms_connection_status", "name": "BMS Connection Status", "diagnostic": true, "enabled_default": false},
+    {"key": "bms_voltage", "name": "BMS Voltage", "unit": "V", "device_class": "voltage", "state_class": "measurement", "diagnostic": true, "enabled_default": false},
+    {"key": "bms_current", "name": "BMS Current (Device Sign)", "unit": "A", "device_class": "current", "state_class": "measurement", "diagnostic": true, "enabled_default": false},
+    {"key": "bms_soc", "name": "BMS SOC", "unit": "%", "device_class": "battery", "state_class": "measurement", "diagnostic": true, "enabled_default": false},
+    {"key": "bms_temperature", "name": "BMS Temperature", "unit": "°C", "device_class": "temperature", "state_class": "measurement", "diagnostic": true, "enabled_default": false},
+    {"key": "bms_cv_voltage", "name": "BMS Constant Voltage Target", "unit": "V", "device_class": "voltage", "state_class": "measurement", "diagnostic": true, "enabled_default": false},
+    {"key": "bms_rated_capacity", "name": "BMS Rated Capacity", "unit": "Ah", "state_class": "measurement", "diagnostic": true, "enabled_default": false},
+    {"key": "bms_remaining_capacity", "name": "BMS Remaining Capacity", "unit": "Ah", "state_class": "measurement", "diagnostic": true, "enabled_default": false}
   ]
 }

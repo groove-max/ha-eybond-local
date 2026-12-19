@@ -21,6 +21,12 @@ class RegisterBlockLayout:
     # Modbus read function code: 3 = holding registers, 4 = input registers.
     function: int = 3
     prime_controls: bool = False
+    # A rotating page may require a particular state from the preceding page.
+    read_when: tuple[str, str] | None = None
+    # Only a whole page of the same fill word is missing, not a single field.
+    unavailable_fills: tuple[int, ...] = ()
+    # Do not retain a previously editable setting if the next page read fails.
+    clear_on_error: bool = False
 
 
 @dataclass(frozen=True, slots=True)

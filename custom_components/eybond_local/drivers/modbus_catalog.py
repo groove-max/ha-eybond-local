@@ -28,7 +28,7 @@ from ..metadata.compiled_detection_catalog import (
 from ..metadata.profile_loader import load_driver_profile
 from ..metadata.register_schema_loader import load_register_schema
 from ..models import DetectedInverter, ProbeTarget
-from ..payload.modbus import ModbusError, ModbusSession
+from ..payload.modbus import ModbusError, ModbusSession, ModbusWriteResponseError
 from .probe_evidence import DriverProbeIncomplete
 from ..payload.register_decode import (
     decode_block,
@@ -238,17 +238,12 @@ class ModbusCatalogDriver(ModbusWriteErrorMixin, InverterDriver):
         )
         session = self._session(transport, inverter.probe_target)
         values = await read_spec_set_values(session, schema, ascii_style="printable")
-        control_updates = await _read_control_settings(
+        control_values = await _read_control_settings(
             session,
             schema,
             runtime_state=runtime_state,
         )
-        if runtime_state is None:
-            values.update(control_updates)
-        else:
-            control_cache = _control_value_cache(runtime_state)
-            control_cache.update(control_updates)
-            values.update(control_cache)
+        values.update(control_values)
         return DriverReadResult(values=values, mode=DriverReadMode.FULL)
 
     @property
@@ -289,7 +284,44 @@ class ModbusCatalogDriver(ModbusWriteErrorMixin, InverterDriver):
         session = self._session(transport, inverter.probe_target)
         requested_words = list(raw_words)
         clock_start = asyncio.get_running_loop().time() if capability.ticking_seconds_readback else None
-        if capability.write_function == 6:
+        if (
+            capability.experimental
+            and not capability.is_device_scoped_experimental
+            and capability.value_kind == "enum"
+        ):
+            # A restored entity skeleton or a cached rotating page is not a
+            # live identification. Only send a single, known FC16 enum word.
+            detection = inverter.details.get("catalog_detection") or {}
+            surface = load_compiled_detection_catalog().surfaces.get(detection.get("surface_key"))
+            if (
+                surface is None or surface.profile_name != inverter.profile_name
+                or surface.register_schema_name != inverter.register_schema_name
+                or not detection.get("evidence_fingerprint")
+                or capability.bitmask or capability.word_count != 1
+                or capability.write_function != 16 or isinstance(value, bool)
+            ):
+                raise ValueError(f"unverified_experimental_enum:{capability.key}")
+            if runtime_state is not None:
+                _control_value_cache(runtime_state).pop(capability.value_key, None)
+            try:
+                current = await session.read_holding(capability.register, 1)
+            except Exception as exc:
+                raise CapabilityPreWriteReadError(
+                    f"enum_pre_write_read_failed:{capability.key}:{exc}"
+                ) from exc
+            if len(current) != 1 or current[0] not in capability.enum_value_map:
+                raise CapabilityPreWriteReadError(f"enum_current_value_unknown:{capability.key}")
+            try:
+                await session.write_holding(capability.register, requested_words)
+            except (ConnectionError, ModbusError) as exc:
+                # Reconnecting must not replay an FC16 that may have arrived.
+                if isinstance(exc, ModbusError) and str(exc) != "request_timeout":
+                    raise
+                raise ModbusWriteResponseError(
+                    "connection_lost" if isinstance(exc, ConnectionError) else "request_timeout",
+                    function=16, address=capability.register, response_length=0,
+                ) from exc
+        elif capability.write_function == 6:
             # Firmwares like Growatt SPF only accept single-register writes
             # for their holding config block.
             for offset, word in enumerate(raw_words):
@@ -532,21 +564,22 @@ async def _read_control_settings(
     *,
     runtime_state: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    """Read one rotating control block (all blocks for explicit one-shot reads)."""
+    """Refresh one rotating page (all on one-shot reads) and return session values."""
 
+    values = {} if runtime_state is None else _control_value_cache(runtime_state)
     try:
         specs = schema.spec_set(_CONTROL_SPEC_SET)
     except KeyError:
-        return {}
+        return values
     if not specs:
-        return {}
+        return values
     blocks = tuple(
         block
         for block in schema.blocks
         if str(block.key).startswith(_CONTROL_BLOCK_PREFIX)
     )
     if not blocks:
-        return {}
+        return values
 
     priming = False
     if runtime_state is None:
@@ -559,17 +592,28 @@ async def _read_control_settings(
         selected_blocks = prime_blocks if priming else (blocks[index % len(blocks)],)
         runtime_state[_CONTROL_ROTATION_KEY] = 0 if priming else (index + 1) % len(blocks)
 
-    values: dict[str, Any] = {}
-    for block in selected_blocks:
-        block_specs = tuple(
+    def specs_for(block):
+        return tuple(
             spec
             for spec in specs
             if spec.function == block.function
             and block.start <= spec.register
             and spec.register + spec.word_count <= block.start + block.count
         )
+
+    guarded = {b.read_when[0]: b for b in blocks if b.read_when}
+    for block in selected_blocks:
+        if block.read_when and values.get(block.read_when[0]) != block.read_when[1]:
+            continue
+        block_specs = specs_for(block)
         if not block_specs:
             continue
+        # Expire the status or its dependent page before awaiting the wire.
+        # A cancellation advances rotation too, and must not reuse old data.
+        if guarded or block.clear_on_error:
+            for spec in block_specs:
+                if block.clear_on_error or block.read_when or spec.key in guarded:
+                    values.pop(spec.key, None)
         try:
             words = await session.read_registers(
                 block.start,
@@ -581,6 +625,11 @@ async def _read_control_settings(
                 # Keep already read values; normal rotation revisits missed pages.
                 break
             continue
+        if block.unavailable_fills and any(all(w == fill for w in words) for fill in block.unavailable_fills):
+            # A signed -1 can be real even when an entire page of 0xFFFF is not.
+            for spec in block_specs:
+                values.pop(spec.key, None)
+            continue
         values.update(
             decode_block(
                 block.start,
@@ -589,6 +638,11 @@ async def _read_control_settings(
                 ascii_style="printable",
             )
         )
+    # Invalidate immediately on the status poll, not a cycle later.
+    for key, block in guarded.items():
+        if values.get(key) != block.read_when[1]:
+            for spec in specs_for(block):
+                values.pop(spec.key, None)
     return values
 
 

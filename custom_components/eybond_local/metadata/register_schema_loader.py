@@ -272,12 +272,34 @@ def _parse_block(raw: Mapping[str, Any]) -> RegisterBlockLayout:
     prime_controls = raw.get("prime_controls", False)
     if type(prime_controls) is not bool or (prime_controls and not str(raw["key"]).startswith("control_")):
         raise ValueError(f"invalid_control_priming:{raw['key']}")
+    clear_on_error = raw.get("clear_on_error", False)
+    if type(clear_on_error) is not bool or (clear_on_error and not str(raw["key"]).startswith("control_")):
+        raise ValueError(f"invalid_control_page_expiry:{raw['key']}")
+    gate = raw.get("read_when")
+    if gate is not None and (
+        not isinstance(gate, Mapping)
+        or set(gate) != {"key", "equals"}
+        or not all(isinstance(v, str) and v.strip() for v in gate.values())
+        or not str(raw["key"]).startswith("control_")
+        or prime_controls
+    ):
+        raise ValueError(f"invalid_control_read_condition:{raw['key']}")
+    fills = raw.get("unavailable_fills", [])
+    if (
+        not isinstance(fills, list)
+        or any(type(v) is not int or not 0 <= v <= 65535 for v in fills)
+        or (fills and not str(raw["key"]).startswith("control_"))
+    ):
+        raise ValueError(f"invalid_control_page_fill:{raw['key']}")
     return RegisterBlockLayout(
         key=str(raw["key"]),
         start=int(raw["start"]),
         count=int(raw["count"]),
         function=function,
         prime_controls=prime_controls,
+        read_when=(gate["key"], gate["equals"]) if gate is not None else None,
+        unavailable_fills=tuple(fills),
+        clear_on_error=clear_on_error,
     )
 
 
@@ -298,7 +320,7 @@ def _parse_support_read_plan(raw: Mapping[str, Any] | None) -> SupportReadPlan |
         or not 1 <= len(plan.blocks) <= 8
         or sum(block.count for block in plan.blocks) > 64
         or any(
-            block.function != 3 or not block.key
+            block.function != 3 or not block.key or block.read_when or block.unavailable_fills or block.clear_on_error
             or not 0 <= block.start <= 65535
             or not 1 <= block.count <= 16
             or block.start + block.count > 65536
@@ -330,6 +352,18 @@ def _parse_spec(
         or any(type(v) is not int or not 0 <= v <= 65535 for v in validity["values"])
     ):
         raise ValueError(f"invalid_register_validity_condition:{raw['key']}")
+    bounds = raw.get("word_range")
+    if bounds is not None and (
+        not isinstance(bounds, list) or len(bounds) != 2
+        or any(type(v) is not int for v in bounds)
+        or not 0 <= bounds[0] <= bounds[1] <= 65535
+    ):
+        raise ValueError(f"invalid_register_word_range:{raw['key']}")
+    if raw.get("combine") == "u16_product" and (
+        type(raw.get("word_count")) is not int or raw["word_count"] != 2
+        or raw.get("signed") or bounds is None
+    ):
+        raise ValueError(f"invalid_register_product:{raw['key']}")
     return RegisterValueSpec(
         key=str(raw["key"]),
         register=int(raw["register"]),
@@ -346,6 +380,7 @@ def _parse_spec(
         unavailable_values=tuple(int(v) for v in raw.get("unavailable_values", ())),
         validity_register=validity["register"] if validity is not None else None,
         validity_values=tuple(validity["values"]) if validity is not None else (),
+        word_range=tuple(bounds) if bounds is not None else None,
     )
 
 
@@ -659,6 +694,8 @@ def _validate_schema(schema: RegisterSchemaMetadata) -> None:
     # device packs are consumed generically — every block is read as-is — so
     # they only need the block keys to be unique.
     if schema.driver_key != "modbus_catalog":
+        if any(b.read_when or b.unavailable_fills or b.clear_on_error for b in schema.blocks):
+            raise ValueError(f"unsupported_control_page_policy:{schema.key}")
         required_blocks = {"status", "serial", "live", "config"}
         missing_blocks = sorted(required_blocks - block_keys)
         if missing_blocks:
@@ -666,6 +703,21 @@ def _validate_schema(schema: RegisterSchemaMetadata) -> None:
                 f"register_schema:{schema.key}:missing_blocks:{','.join(missing_blocks)}"
             )
     else:
+        previous = None
+        for block in schema.blocks:
+            if not block.key.startswith("control_"):
+                continue
+            if block.read_when:
+                key, label = block.read_when
+                if previous is None or previous.read_when or previous.prime_controls or not any(
+                    spec.key == key and spec.enum_map and label in spec.enum_map.values()
+                    and spec.function == previous.function
+                    and previous.start <= spec.register
+                    and spec.register + spec.word_count <= previous.start + previous.count
+                    for spec in schema.spec_sets.get("controls", ())
+                ):
+                    raise ValueError(f"invalid_control_read_source:{block.key}:{key}")
+            previous = block
         # Catalog packs are read exclusively through the generic block loop:
         # a spec no block covers (same function, containing range) would be
         # silent dead data, so fail at load time instead.

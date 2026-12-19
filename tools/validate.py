@@ -20,6 +20,14 @@ HA_TEST_ROOT = REPO_ROOT / "tests_ha"
 
 _FAMILY_TESTS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
+        "custom_components/eybond_local/protocol_catalogs/profiles/modbus_catalog/gootu_b5c3.json",
+        ("test_gootu_b5c3.py", "test_explicit_experimental_map_startup.py", "test_runtime_inventory.py"),
+    ),
+    (
+        "custom_components/eybond_local/protocol_catalogs/register_schemas/gootu_b5c3/",
+        ("test_gootu_b5c3.py", "test_register_decode.py", "test_register_schema_loader.py"),
+    ),
+    (
         "custom_components/eybond_local/protocol_catalogs/register_schemas/eybond_q1/",
         ("test_eybond_q1.py", "test_effective_metadata_snapshot.py"),
     ),
@@ -248,6 +256,7 @@ _EXACT_TESTS: dict[str, tuple[str, ...]] = {
     ),
     "custom_components/eybond_local/protocol_catalogs/inverter_catalog.json": (
         "test_eybond_09c1.py",
+        "test_gootu_b5c3.py",
         "test_must_driver.py",
         "test_hopewind_driver.py",
         "test_modbus_catalog_driver.py",
@@ -366,6 +375,7 @@ _EXACT_TESTS: dict[str, tuple[str, ...]] = {
     ),
     "custom_components/eybond_local/drivers/modbus_catalog.py": (
         "test_modbus_catalog_driver.py",
+        "test_gootu_b5c3.py",
         "test_hopewind_driver.py",
         "test_driver_local_register_evidence.py",
     ),
@@ -745,9 +755,10 @@ def run_affected(base: str) -> None:
     # module stubs at import time. Loading every selected module into one process
     # lets one harness contaminate another before either suite starts. Keep the
     # affected lane deterministic by isolating files while still running only the
-    # selected subset (far cheaper than the full discovery gate).
+    # selected subset. Run discovery from the repo root so tests can import
+    # the component and need neither sys.path setup nor unittest.main().
     for path in tests:
-        _run((sys.executable, path.name), cwd=TEST_ROOT)
+        _run((sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", path.name))
 
 
 def run_ha(python_executable: str) -> None:

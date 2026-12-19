@@ -136,6 +136,8 @@ def _install_coordinator_stubs() -> None:
     const.PI30_FLAG_CASE_PROFILE = "profile"
     const.PI30_FLAG_COMMAND_CASES = ("profile", "lower", "upper")
     const.CONF_DETECTED_MODEL = "detected_model"
+    const.CONF_INVERTER_DISPLAY_MANUFACTURER = "inverter_display_manufacturer"
+    const.CONF_INVERTER_DISPLAY_MODEL = "inverter_display_model"
     const.CONF_DETECTED_DRIVER = "detected_driver"
     const.CONF_DEVICE_CATALOG_ENTRY = "device_catalog_entry_key"
     const.CONF_DETECTED_SERIAL = "detected_serial"

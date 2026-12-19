@@ -14,11 +14,11 @@ from ..models import WriteCapability, decimals_for_divisor
 
 
 class CapabilityPreWriteReadError(RuntimeError):
-    """A masked write failed before any register mutation was attempted."""
+    """A mandatory read failed before any register mutation was attempted."""
 
 
 class CapabilityPostWriteReadError(RuntimeError):
-    """A register write completed but its mandatory wire readback failed."""
+    """A register write was attempted but its outcome could not be verified."""
 
 
 def find_capability(

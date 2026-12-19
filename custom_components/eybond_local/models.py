@@ -84,6 +84,8 @@ class RegisterValueSpec:
     # The status word must come from the same successful FC03/FC04 response.
     validity_register: int | None = None
     validity_values: tuple[int, ...] = ()
+    # Inclusive bounds on each unsigned wire word, before combining/scaling.
+    word_range: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True, slots=True)

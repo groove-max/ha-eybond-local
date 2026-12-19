@@ -1,0 +1,48 @@
+{
+  "profile_key": "modbus_catalog/gootu_b5c3.json",
+  "title": "GOOTU GT-H4865M27P9PL (B5C3) — experimental priorities",
+  "driver_key": "modbus_catalog",
+  "protocol_family": "gootu_b5c3",
+  "groups": [
+    {"key": "operation", "title": "Source priorities", "order": 100}
+  ],
+  "capability_defaults": {
+    "value_kind": "enum",
+    "group": "operation",
+    "tested": false,
+    "provenance": "doc_backed",
+    "experimental": true,
+    "enabled_default": false,
+    "advanced": true,
+    "requires_confirm": true,
+    "write_function": 16,
+    "write_settle_ms": 1300,
+    "support_notes": "EyeBond B5C3 and INV-Modbus. Wired writes reported in #18. Not verified with this integration or the stock Wi-Fi logger."
+  },
+  "capabilities": [
+    {
+      "key": "b5c3_output_priority",
+      "title": "Output Priority",
+      "order": 10,
+      "register": 16642,
+      "read_key": "setting_output_priority",
+      "enum_map": {"0": "GPB", "1": "PGB", "2": "PBG", "3": "MKS"},
+      "editable_if": [
+        {"key": "setting_output_priority", "operator": "in", "value": ["GPB", "PGB", "PBG", "MKS"], "effect": "block", "reason": "A known output priority must be read from the inverter first."}
+      ],
+      "change_summary": "Changes the source supplying the load. A transfer may interrupt AC output."
+    },
+    {
+      "key": "b5c3_charging_priority",
+      "title": "Charging Priority",
+      "order": 20,
+      "register": 16644,
+      "read_key": "setting_charging_priority",
+      "enum_map": {"0": "PNG", "1": "OPV", "2": "PVF"},
+      "editable_if": [
+        {"key": "setting_charging_priority", "operator": "in", "value": ["PNG", "OPV", "PVF"], "effect": "block", "reason": "A known charging priority must be read from the inverter first."}
+      ],
+      "change_summary": "Changes which sources may charge the battery. Does not set a current limit."
+    }
+  ]
+}

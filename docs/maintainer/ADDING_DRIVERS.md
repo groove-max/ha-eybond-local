@@ -643,8 +643,28 @@ For example, FGI 5KU and GOOTU B5C3 both extend
 definitions, not a standalone device map. Each model supplies its own FC03
 blocks. The catalog driver's `controls` spec set and `control_*` blocks also
 schedule slow **readings**, such as energy counters. They do not grant write
-access: B5C3 has no controls profile. Never inherit the FGI settings pages
-or detection rules just because the telemetry addresses match.
+access. B5C3 has its own two-enum profile, not the FGI settings or detection
+rules. The priorities are experimental, untested and disabled by default.
+Their page uses `clear_on_error` to discard stale values even when the read
+is cancelled. Each selector requires a recognized value via `editable_if`.
+For built-in experimental catalog enums the driver also requires a live
+catalog match and a fresh single-word FC03 before FC16. Never write the
+three-word polling range: the middle register is unrelated.
+
+Two opt-in rules in B5C3 illustrate handling ambiguous readings:
+
+- `combine: "u16_product"` multiplies exactly two adjacent unsigned words
+  from one response before scaling. Set an inclusive `word_range` for **each
+  operand**, not the product. Here decivolts × centiamps / 1000 gives watts.
+  A missing or invalid operand is not zero. Keep the reported power word
+  separate; the PL owner observed battery discharge in it.
+- On a rotating `control_*` page, `read_when` names an enum key and its
+  required label from the immediately preceding, non-primed page. This is
+  a polling condition, not a same-reply guarantee like `valid_when`.
+  Status failure, a nonmatching state or failed data read evicts the
+  dependent readings. `unavailable_fills` rejects a whole page filled
+  with a single declared word, not an isolated signed -1. Raw support
+  captures still list the physical blocks, independent of polling.
 
 For a catalog-driven Modbus family with many settings:
 

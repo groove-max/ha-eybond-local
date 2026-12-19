@@ -60,6 +60,16 @@ def decode_raw_value(
 ) -> int | str | None:
     """Extract the raw (unscaled) value for one spec from decoded registers."""
 
+    if spec.word_range is not None:
+        low, high = spec.word_range
+        for address in range(spec.register, spec.register + spec.word_count):
+            if address not in registers or not low <= registers[address] <= high:
+                return None
+    if spec.combine == "u16_product":
+        # Both operands must belong to this reply, even when one is zero.
+        if spec.register not in registers or spec.register + 1 not in registers:
+            return None
+        return registers[spec.register] * registers[spec.register + 1]
     if spec.combine == "ascii_low_byte":
         return decode_ascii_low_bytes(
             [registers.get(spec.register + offset, 0) for offset in range(spec.word_count)]
@@ -142,7 +152,7 @@ def decode_block(
             decoded[spec.key] = None
             continue
         raw = decode_raw_value(registers, spec, ascii_style=ascii_style)
-        if raw in spec.unavailable_values:
+        if raw is None or raw in spec.unavailable_values:
             decoded[spec.key] = None
             continue
         if spec.bitmask is not None and isinstance(raw, int):

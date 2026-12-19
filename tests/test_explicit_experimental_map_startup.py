@@ -241,6 +241,23 @@ class PersistedSurfaceGateTests(unittest.TestCase):
         catalog.devices_by_surface = {}
         self.assertFalse(self._may_bind(catalog, "test_surface"))
 
+    def test_clearing_manual_map_blocks_writable_snapshot_even_without_surface_key(self):
+        coordinator = _coordinator({}, {
+            "detected_model": "GOOTU GT-H4865M27P9PL", "driver_hint": "modbus_catalog",
+            "detection_confidence": "high", "control_mode": "full",
+        })
+        for key in ("gootu_b5c3_priorities", ""):
+            coordinator.effective_metadata_snapshot = types.SimpleNamespace(
+                is_valid=True, profile_name="modbus_catalog/gootu_b5c3.json",
+                register_schema_name="gootu_b5c3/base.json", variant_key="gootu_b5c3",
+                surface_key=key,
+            )
+            for polling in (True, False):
+                with self.subTest(key=key, polling=polling):
+                    self.assertIsNone(coordinator._prime_startup_inverter_from_persisted_metadata(
+                        for_polling=polling,
+                    ))
+
     def test_real_catalog_blocks_opt_in_surfaces_from_automatic_binding(self):
         from custom_components.eybond_local.metadata import (
             compiled_detection_catalog as module,
@@ -256,7 +273,7 @@ class PersistedSurfaceGateTests(unittest.TestCase):
         self.assertEqual(
             blocked,
             {
-                "gootu_b5c3_read_only",
+                "gootu_b5c3_priorities",
                 "lvyuan_ty_sic_6_5kbe_w1_read_only",
                 "vs10048amn_q1_24_cell_read_only",
                 "xindun_094b_read_only",

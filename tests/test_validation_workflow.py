@@ -14,6 +14,13 @@ from tools.validate import affected_test_files
 
 
 class AffectedValidationSelectionTests(unittest.TestCase):
+    def test_b5c3_schema_surface_and_rotation_select_driver_regressions(self):
+        for path in ("protocol_catalogs/register_schemas/gootu_b5c3/base.json",
+                     "protocol_catalogs/profiles/modbus_catalog/gootu_b5c3.json",
+                     "protocol_catalogs/inverter_catalog.json", "drivers/modbus_catalog.py"):
+            with self.subTest(path=path):
+                self.assertIn("test_gootu_b5c3.py", self._selected(f"custom_components/eybond_local/{path}"))
+
     def test_q1_manual_driver_and_shared_decoder_select_regressions(self):
         for path in ("payload/q1.py", "drivers/eybond_q1.py",
                      "protocol_catalogs/register_schemas/eybond_q1/base.json"):

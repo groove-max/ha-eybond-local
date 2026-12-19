@@ -20,7 +20,8 @@ class RuntimeInventoryTests(unittest.TestCase):
     def test_profile_names_are_derived_from_compiled_runtime_surfaces(self) -> None:
         names = runtime_profile_names()
 
-        self.assertEqual(len(names), 36)
+        self.assertEqual(len(names), 37)
+        self.assertIn("modbus_catalog/gootu_b5c3.json", names)
         self.assertIn("modbus_catalog/fgi_5ku.json", names)
         self.assertIn("srne_modbus/smx_ii.json", names)
         self.assertIn("pi30_ascii/models/vmii_6200_31_07.json", names)
@@ -57,8 +58,8 @@ class RuntimeInventoryTests(unittest.TestCase):
         summary = inventory["summary"]
 
         self.assertEqual(summary["profiles"], len(inventory["profiles"]))
-        self.assertEqual(summary["profiles"], 36)
-        self.assertEqual(summary["capabilities"], 1394)
+        self.assertEqual(summary["profiles"], 37)
+        self.assertEqual(summary["capabilities"], 1396)
         # The separate PV3300 surface adds 27 controls: four owner-confirmed,
         # 23 untested. The common MUST surface remains wholly untested.
         # W-Pro adds five numeric controls and OP2 permission, all conditional;
@@ -70,13 +71,16 @@ class RuntimeInventoryTests(unittest.TestCase):
         # two previously tested and 33 conditional/untested. DF00 is deferred.
         # The 5KU write replay independently pins the tested subset.
         # Issue #112 adds 40 conditional controls and one blocked topology selector.
-        self.assertEqual(summary["validation_state_counts"], {"tested": 503, "untested": 891})
+        self.assertEqual(summary["validation_state_counts"], {"tested": 503, "untested": 893})
         self.assertEqual(
             summary["support_tier_counts"],
-            {"blocked": 32, "conditional": 893, "standard": 469},
+            {"blocked": 32, "conditional": 895, "standard": 469},
         )
 
         profile_by_key = {item["profile_key"]: item for item in inventory["profiles"]}
+        gootu = profile_by_key["modbus_catalog/gootu_b5c3.json"]
+        self.assertEqual(gootu["validation_state_counts"], {"untested": 2})
+        self.assertEqual(gootu["support_tier_counts"], {"conditional": 2})
         self.assertEqual(
             profile_by_key["modbus_catalog/fgi_5ku.json"]["validation_state_counts"],
             {"tested": 43, "untested": 31},

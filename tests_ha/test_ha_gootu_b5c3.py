@@ -1,8 +1,12 @@
-"""Manual B5C3: synthetic Modbus words through HA setup and reload, no writes."""
+"""Manual B5C3: HA setup, reload and select services on a synthetic Modbus bus."""
 
 import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
+import pytest
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -11,20 +15,25 @@ from custom_components.eybond_local.drivers.modbus_catalog import ModbusCatalogD
 from custom_components.eybond_local.fixtures.transport import FixtureTransport
 from custom_components.eybond_local.metadata.explicit_selection import explicit_catalog_entry
 from custom_components.eybond_local.models import CollectorInfo, RuntimeSnapshot
+from custom_components.eybond_local.payload.modbus import ModbusError
+from custom_components.eybond_local.runtime.hub.management import HubManagementMixin
 from synthetic import SYNTHETIC_COLLECTOR_IP, SYNTHETIC_COLLECTOR_PN, SYNTHETIC_SERVER_IP
 
 
-async def test_b5c3_manual_readings_and_reload_remain_read_only_in_full(hass, fake_runtime, monkeypatch):
+@pytest.mark.parametrize("mode", ["read_only", "auto", "full"])
+async def test_b5c3_manual_readings_and_priority_access(hass, fake_runtime, monkeypatch, mode):
     from conftest import FakeRuntimeManager
 
     driver = ModbusCatalogDriver()
     target = driver.probe_targets[0]
     transport = FixtureTransport(
         registers={
+            0x4102: 1, 0x4103: 2, 0x4104: 0,
+            65: 1, 136: 523, 137: 0xFFFE, 138: 74, 139: 220, 140: 556, 141: 1000, 142: 742,
             56: 0, 57: 0, 80: 2312, 81: 222, 82: 5003, 128: 524,
             88: 2301, 89: 420, 90: 4999, 91: 901, 92: 966, 93: 145,
             129: 0xFFF0, 132: 753, 133: 0xFFAC,
-            150: 2210, 151: 350, 152: 774, 545: 0, 546: 1523,
+            150: 2015, 151: 200, 152: 801, 545: 0, 546: 1523,
             439: 0, 440: 72, 445: 1, 446: 200, 447: 0, 448: 502,
             453: 1, 454: 900, 551: 1, 552: 1001, 615: 0, 616: 815, 621: 2, 622: 57,
         },
@@ -43,6 +52,16 @@ async def test_b5c3_manual_readings_and_reload_remain_read_only_in_full(hass, fa
             collector=CollectorInfo(remote_ip=SYNTHETIC_COLLECTOR_IP, collector_pn=SYNTHETIC_COLLECTOR_PN),
         )
 
+    async def write(self, capability_key, value):
+        hub = HubManagementMixin()
+        hub._driver, hub._inverter = driver, inverter
+        hub._runtime_read_state, hub._write_blockers = session_states[self], {}
+        hub._link_manager = SimpleNamespace(transport=transport)
+        hub._async_ensure_connected = AsyncMock()
+        hub.async_refresh = lambda: refresh(self)
+        return await hub.async_write_capability(capability_key, value)
+
+    monkeypatch.setattr(FakeRuntimeManager, "async_write_capability", write)
     # A persisted manual choice can create the entity skeleton, but must
     # not let the runtime start polling an unverified register map.
     seeded = []
@@ -58,7 +77,7 @@ async def test_b5c3_manual_readings_and_reload_remain_read_only_in_full(hass, fa
             "connection_type": "eybond", "connection_mode": "known_ip",
             "server_ip": SYNTHETIC_SERVER_IP, "collector_ip": SYNTHETIC_COLLECTOR_IP,
             "collector_pn": SYNTHETIC_COLLECTOR_PN, "tcp_port": 8899, "udp_port": 58899,
-            "driver_hint": driver.key, "control_mode": "full",
+            "driver_hint": driver.key, "control_mode": mode,
             "connection_strategy": "callback_on_demand", "endpoint_control_policy": "external",
         },
         options={"device_catalog_entry_key": "gootu_b5c3", "driver_hint": driver.key},
@@ -69,11 +88,16 @@ async def test_b5c3_manual_readings_and_reload_remain_read_only_in_full(hass, fa
         "grid_voltage": 231.2, "grid_current": 2.22, "grid_frequency": 50.03, "battery_voltage": 52.4,
         "output_voltage": 230.1, "output_current": 4.2, "output_frequency": 49.99,
         "output_power": 901, "output_apparent_power": 966, "output_load_percent": 14.5,
-        "pv1_input_voltage": 221, "pv1_input_current": 3.5, "pv1_input_power": 774,
+        "pv1_input_voltage": 201.5, "pv1_input_current": 2, "pv1_input_power": 403,
         "load_energy_today": 15.23, "load_energy_total": 665.37,
         "grid_feed_day": 0.72, "grid_feed_total": 657.36,
         "grid_import_day": 5.02, "grid_import_total": 664.36,
         "pv_energy_today": 8.15, "pv_energy_total": 1311.29,
+    }
+    optional = {
+        "pv1_input_power_raw": 801, "bms_voltage": 52.3, "bms_current": -0.2, "bms_soc": 74,
+        "bms_temperature": 22, "bms_cv_voltage": 55.6, "bms_rated_capacity": 100,
+        "bms_remaining_capacity": 74.2,
     }
     initial = {}
     for runtimes, setup in ((2, hass.config_entries.async_setup), (3, hass.config_entries.async_reload)):
@@ -90,7 +114,8 @@ async def test_b5c3_manual_readings_and_reload_remain_read_only_in_full(hass, fa
         # As in production, each new runtime starts with only the first slow
         # page. The remaining counters must appear without another reload.
         assert "pv_energy_total" not in entry.runtime_data.data.values
-        for _ in range(7):
+        assert "bms_soc" not in entry.runtime_data.data.values
+        for _ in range(10):
             await entry.runtime_data.async_refresh()
         await hass.async_block_till_done()
         assert len(fake_runtime) == runtimes
@@ -101,21 +126,82 @@ async def test_b5c3_manual_readings_and_reload_remain_read_only_in_full(hass, fa
         for key, value in expected.items():
             assert ids[key], key
             assert float(hass.states.get(ids[key]).state) == value, key
-        for key in ("battery_current_signed", "battery_power_signed", "battery_soc_raw"):
+        for key in ("battery_current_signed", "battery_power_signed", "battery_soc_raw",
+                    "bms_connection_status", *optional):
             ids[key] = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_{key}")
             entity = registry.async_get(ids[key])
             assert entity.entity_category.value == "diagnostic"
-            assert entity.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+            if not initial or key.startswith("battery_"):
+                assert entity.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+            if not initial and not key.startswith("battery_"):
+                registry.async_update_entity(ids[key], disabled_by=None)
         for key in ("battery_soc", "battery_current", "battery_power"):
             assert registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_{key}") is None
         if initial:
             assert ids == initial
-        initial = ids
+            assert hass.states.get(ids["bms_connection_status"]).state == "Normal"
+            for key, value in optional.items():
+                assert float(hass.states.get(ids[key]).state) == value, key
+            transport._registers[65] = 2
+            for _ in range(10):
+                await entry.runtime_data.async_refresh()
+            assert hass.states.get(ids["bms_connection_status"]).state == "Serial lock"
+            assert hass.states.get(ids["bms_soc"]).state == "unavailable"
+            assert float(hass.states.get(ids["pv1_input_power"]).state) == 403
         device_id = registry.async_get(ids["grid_voltage"]).device_id
         assert device_id is not None
-        assert not [
-            e for e in er.async_entries_for_config_entry(registry, entry.entry_id)
+        controls = {
+            e.unique_id: e for e in er.async_entries_for_config_entry(registry, entry.entry_id)
             if e.device_id == device_id and e.domain in {"number", "select", "switch", "time", "text"}
-        ]
+        }
+        if mode != "full":
+            assert not controls
+        else:
+            priorities = {
+                f"{entry.entry_id}_select_b5c3_output_priority": ("PGB", "PBG", 0x4102, 2),
+                f"{entry.entry_id}_select_b5c3_charging_priority": ("PNG", "OPV", 0x4104, 1),
+            }
+            assert set(controls) == set(priorities)
+            for key, (current, option, register, code) in priorities.items():
+                entity = controls[key]
+                assert entity.domain == "select"
+                if not initial:
+                    assert entity.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+                    registry.async_update_entity(entity.entity_id, disabled_by=None)
+                    continue
+                assert hass.states.get(entity.entity_id).state == current
+                await hass.services.async_call(
+                    "select", "select_option", {"entity_id": entity.entity_id, "option": option},
+                    blocking=True,
+                )
+                await hass.async_block_till_done()
+                assert transport._registers[register] == code
+                assert transport._registers[0x4103] == 2
+                assert hass.states.get(entity.entity_id).state == option
+            if initial:
+                output = controls[f"{entry.entry_id}_select_b5c3_output_priority"].entity_id
+                for error, message in (
+                    (ModbusError("exception_code:3"), "illegal_data_value"),
+                    (ConnectionError("collector_disconnected"), "write_response_unconfirmed"),
+                ):
+                    fail = Mock(side_effect=error)
+                    monkeypatch.setattr(transport, "_handle_write_multiple", fail)
+                    with pytest.raises((ValueError, HomeAssistantError), match=message):
+                        await hass.services.async_call(
+                            "select", "select_option", {"entity_id": output, "option": "GPB"},
+                            blocking=True,
+                        )
+                    fail.assert_called_once()
+                    await hass.async_block_till_done()
+                    assert hass.states.get(output).state != "GPB"
+                    for _ in range(11):
+                        await entry.runtime_data.async_refresh()
+                    assert hass.states.get(output).state == "PBG"
+                transport._registers[0x4102] = 0xFFFF
+                for _ in range(11):
+                    await entry.runtime_data.async_refresh()
+                assert hass.states.get(output).state == "unavailable"
+                assert hass.states.get(entity.entity_id).state == "OPV"
+        initial = ids
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()

@@ -5,22 +5,24 @@
   "model": "GT-H4865M27P9PL",
   "lifecycle": "experimental",
   "variants": [
-    {"variant_key": "gootu_b5c3", "label": "EyeBond B5C3 public 6.5K (manual, read-only)", "device_descriptor_keys": ["gootu_b5c3"]}
+    {"variant_key": "gootu_b5c3", "label": "EyeBond B5C3 public 6.5K (manual)", "device_descriptor_keys": ["gootu_b5c3"]}
   ],
   "validation": {"hardware": "reported", "telemetry": "unknown", "controls": "none"},
   "coverage": {
-    "runtime_control_surface": "read_only",
+    "runtime_control_surface": "available",
     "smartess_control_surface": "unknown",
     "vendor_register_map": "documented",
     "notes": [
       "21 measurements enabled by default: grid, load, battery voltage, PV1 and daily/lifetime grid import, grid feed-in, load and PV counters. Counters are high word first, 0.01 kWh.",
-      "Normal polling uses five fixed FC03 reads plus one of eight rotating pages. Three optional battery diagnostics are disabled by default."
+      "PV1 power uses 0x0096 × 0x0097 / 1000 W from one reply. The PL owner reports that 0x0098 can include battery discharge.",
+      "Five fixed FC03 reads and at most one of eleven rotating pages per poll. The 12 opt-in diagnostics cover raw 0x0098, three battery registers, BMS link status and seven readings from 0x0088–0x008E. Only status 1 qualifies the next BMS page.",
+      "Full Control only: Output Priority (0x4102) and Charging Priority (0x4104) are disabled by default. Single-word FC16 with FC03 before and after. Wired changes reported by the owner, not verified through this integration."
     ]
   },
   "known_limitations": [
     "A wired ESPHome adaptation is owner-reported on the PL. The reference wired monitor was tested on the non-PL. Neither proves that HA can reach these registers through the stock PL logger.",
     "The explicit live probe requires the public/6.5K words and a nonzero, plausible battery voltage. A missing battery reading cannot qualify the map. These are compatibility checks, not a unique model ID.",
-    "Load power uses 0x005B, not the separate 0x021C reading. SOC at 0x0084 is raw only (1% vs 0.1%); signed battery current and power retain device polarity. No inferred charge direction, automatic fallback, BMS settings or Wi-Fi controls.",
+    "Load power uses 0x005B, not 0x021C. The raw inverter SOC (0x0084) has conflicting scales. BMS SOC (0x008A) is separate and is not a substitute for the wired installation's 0x0152. Signed currents and power retain device polarity.",
     "Brief AC interruptions were reported during RC1 support exports. The cause was not established. Do not repeat active discovery or captures on connected loads to verify this profile."
   ],
   "knowledge_summary": "SmartValue protocol 46531 corresponds to EyeBond B5C3. The owner reports using the JSDSolar wired map. This experimental manual profile shares INV-Modbus measurements with FGI, but not its identity, polling ranges or settings. Stock Wi-Fi forwarding remains unverified. Not the PI30 installation in the same issue.",

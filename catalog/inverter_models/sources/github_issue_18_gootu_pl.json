@@ -4,8 +4,8 @@
   "kind": "github_issue",
   "title": "GT-H4865M27P9PL owner report in issue 18",
   "reference": "project-issue:18",
-  "captured_at": "2026-12-18",
+  "captured_at": "2026-12-19",
   "visibility": "public",
-  "summary": "The owner reports protocol 46531, working wired ESPHome telemetry using the JSDSolar map, and some BMS registers that do not accept writes. No per-field PL trace or stock-logger validation.",
+  "summary": "The owner reports protocol 46531 and wired ESPHome telemetry on the PL. Their notes and configuration (comment 7865704612) distinguish the mixed power word at 0x0098 from PV voltage times current, and BMS telemetry from terminal readings. They report wired changes to priorities 0x4102 and 0x4104, not tests of every option. No stock-logger trace or integration write validation.",
   "assertions": ["commercial_identity"]
 }

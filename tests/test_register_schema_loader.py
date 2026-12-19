@@ -14,6 +14,8 @@ if str(REPO_ROOT) not in sys.path:
 
 from custom_components.eybond_local.metadata.register_schema_loader import (
     _optional_bitmask,
+    _parse_block,
+    _parse_spec,
     _parse_support_read_plan,
     load_register_schema,
     set_external_register_schema_roots,
@@ -23,6 +25,49 @@ from custom_components.eybond_local.drivers.smg import SmgModbusDriver
 
 
 class RegisterSchemaLoaderTests(unittest.TestCase):
+    def test_product_needs_two_bounded_unsigned_words(self):
+        product = {"key": "power", "register": 150, "word_count": 2,
+                   "combine": "u16_product", "word_range": [0, 32766]}
+        self.assertEqual(_parse_spec(product, {}).word_range, (0, 32766))
+        for delta in ({"signed": True}, {"word_count": 1}, {"word_range": None},
+                      {"word_range": [-1, 200]}, {"word_range": [1, 65536]},
+                      {"word_range": [0, True]}, {"word_range": [100, 1]}, {"word_range": []}):
+            with self.subTest(delta=delta), self.assertRaisesRegex(ValueError, "invalid_register_"):
+                _parse_spec(product | delta, {})
+
+    def test_page_expiry_requires_boolean_on_rotating_control_page(self):
+        block = {"key": "control_page", "start": 10, "count": 1, "clear_on_error": True}
+        self.assertTrue(_parse_block(block).clear_on_error)
+        for delta in ({"key": "runtime"}, {"clear_on_error": 1}, {"clear_on_error": "false"}):
+            with self.subTest(delta=delta), self.assertRaisesRegex(ValueError, "invalid_control_page_expiry"):
+                _parse_block(block | delta)
+
+    def test_rotating_gate_requires_a_preceding_status_enum(self):
+        gate = {"key": "link", "equals": "Ready"}
+        page = {"key": "control_page", "start": 10, "count": 1, "read_when": gate}
+        for delta in ({"key": "runtime"}, {"prime_controls": True}, {"read_when": {}},
+                      {"read_when": {"key": "link", "equals": True}}):
+            with self.subTest(delta=delta), self.assertRaisesRegex(ValueError, "invalid_control_read"):
+                _parse_block(page | delta)
+        for fills in (1, [True], [-1], [65536]):
+            with self.subTest(fills=fills), self.assertRaisesRegex(ValueError, "invalid_control_page_fill"):
+                _parse_block(page | {"unavailable_fills": fills})
+        status = {"key": "control_link", "start": 1, "count": 1}
+        schema = {
+            "driver_key": "modbus_catalog",
+            "spec_sets": {"controls": [{"key": "link", "register": 1, "enum_map": {"1": "Ready"}},
+                                       {"key": "voltage", "register": 10}]},
+        }
+        with tempfile.TemporaryDirectory() as root:
+            for i, blocks in enumerate((
+                [page, status], [status, page | {"read_when": gate | {"equals": "Unknown"}}],
+                [status, page | {"read_when": gate | {"key": "missing"}}],
+            )):
+                path = Path(root) / f"gated_{i}.json"
+                path.write_text(json.dumps(schema | {"blocks": blocks}), encoding="utf-8")
+                with self.subTest(blocks=blocks), self.assertRaisesRegex(ValueError, "invalid_control_read_source"):
+                    load_register_schema(str(path))
+
     def test_pi30_live_measurements_and_settings_have_distinct_categories(self) -> None:
         root = REPO_ROOT / "custom_components/eybond_local/protocol_catalogs/register_schemas"
         live_keys = (

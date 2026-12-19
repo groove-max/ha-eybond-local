@@ -6,6 +6,6 @@
   "reference": "sha256:381920ced08a7f76ebc57f5764df3c0e1ffe881a30bb3c2df7b2aceddc441668",
   "captured_at": "2026-12-10",
   "visibility": "public",
-  "summary": "Decoded EyeBond agreement XML. FC03 segments include grid 0x0050–0x0052, battery 0x0080–0x0081, PV strings 0x0096–0x009B and daily output energy 0x0221–0x0222. In its reserved ID fields, 0x0038=0 means public and 0x0039=0 means 6.5K. These are not serial numbers or a commercial model ID.",
+  "summary": "Decoded EyeBond agreement XML. FC03 segments include BMS status 0x0041, grid 0x0050–0x0052, battery 0x0080–0x0081, BMS data 0x0088–0x008E, PV strings 0x0096–0x009B and daily output energy 0x0221–0x0222. In its reserved ID fields, 0x0038=0 means public and 0x0039=0 means 6.5K. These are not serial numbers or a commercial model ID.",
   "assertions": ["register_map"]
 }

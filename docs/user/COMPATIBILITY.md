@@ -44,7 +44,7 @@ Start with **Auto**. A full scan compares supported automatic candidates, not ev
 | Anenji ANJ-4200W-24V-W, Protocol 11 (`30724`) | [Check separate Output 1 and Output 2 readings](#anenji-30724). Do not select a different 4200 W profile by wattage alone. |
 | 099E/VPHB or a Q1-only device | Choose the matching manual read-only driver under **Polling and inverter detection** only after checking the protocol. |
 | LVYUAN TY-SIC-6.5KBE-W1 or Xindun LS-T (094B) | Use **Configure → Choose experimental inverter map** for the exact variant. These maps are read-only. Return the map selector to automatic to remove the choice. |
-| GOOTU GT-H4865M27P9PL, protocol 46531 (`B5C3`) | [Experimental, read-only map](#gootu-b5c3). Not selected by Auto. The stock Wi-Fi logger is unverified. |
+| GOOTU GT-H4865M27P9PL, protocol 46531 (`B5C3`) | [Experimental manual map](#gootu-b5c3). Two optional priorities in Full Control only. The stock Wi-Fi logger is unverified. |
 | Anern FGI-S5000 (5KU, 24 V) without a factory logger | See the [tested ESP32-C3 collector example](https://github.com/groove-max/esp-eybond-collector/blob/main/docs/integrations/anern-fgi-s5000/README.md). Do not copy the wiring to another model based on the socket shape. |
 
 **VS10048AMN with a 48 V lead-acid bank (24 × 2 V):** if the manual Q1
@@ -64,18 +64,46 @@ the cause is unknown. **Do not run active tests with loads connected.**
 The map is under **Configure → Choose experimental inverter map**. At startup,
 including after a reload, HA checks the public 6.5 kW variant and battery
 voltage. A saved choice can restore the entities, but telemetry polling starts
-only if both checks pass. There are no controls. To remove the selection,
+only if both checks pass. To remove the selection,
 return the map selector to automatic.
 
 The 21 default measurements cover the grid, load, battery voltage, PV1 and
 daily and lifetime energy counters for import, feed-in, load and PV. Normal
-polls read five fixed blocks and one rotating block. Allow eight successful
-polls for all counters to appear.
+polls read five fixed blocks and at most one extra block. A full rotation
+takes eleven polls. Enabling diagnostic entities does not add requests.
 
-Three optional battery diagnostics are disabled by default. Current and
-power retain the sign sent by the device; the charge direction is unconfirmed.
-The SOC register is a raw number, **not a percentage**: the two reference
-maps disagree on its scale. Do not use it as a charge threshold.
+**PV1 Power** uses voltage × current from the same reply. The owner reports
+that register `0x0098` can also include battery discharge. It is available
+separately for comparison, never as a fallback. Do not add it to PV1 Power.
+The existing entity ID stays the same; old history is not recalculated.
+
+The 12 optional diagnostics are disabled by default:
+
+- The original power register and three battery readings. Inverter SOC
+  (`0x0084`) is a raw number, **not a percentage**. Signed currents and
+  power retain the device's sign.
+- BMS connection status and seven pack readings: voltage, current, SOC,
+  temperature, constant voltage target, rated capacity and remaining capacity.
+  Only **Normal** qualifies the next read. A failed status or data read, a
+  search or a lock clears previous readings. BMS SOC (`0x008A`) is a
+  percentage, separate from inverter SOC. Negative temperatures are not
+  shown because the reference maps disagree on the sign.
+
+**Source priorities (experimental).** Auto and Read Only do not expose
+controls. With **Full Control**, you can enable either of these disabled
+entities on the inverter's device page:
+
+- **Output Priority** (`0x4102`): GPB, PGB, PBG, MKS. Switching sources can
+  interrupt power to the load.
+- **Charging Priority** (`0x4104`): PNG, OPV, PVF. This selects charging
+  sources, not a current limit.
+
+The owner reported changes over a wired connection, not through this
+integration. If a priority is missing or unfamiliar, its selector is
+unavailable. Before writing, HA reads the target again (FC03), sends one
+word (FC16) only for a recognized setting and checks the result with FC03.
+If the acknowledgement is lost, check the inverter before trying again.
+A matching register is not proof of a physical transfer.
 
 <a id="anenji-30724"></a>
 ## Anenji ANJ-4200W-24V-W: both outputs

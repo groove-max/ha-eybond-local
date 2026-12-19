@@ -19,8 +19,12 @@ the GitHub release body should be rendered from the matching version section her
   were verified by reading register 354 (#113). A SmartESS capture (#60)
   identifies the command, but physical write acceptance is unverified.
 - Add an experimental manual GOOTU GT-H4865M27P9PL (B5C3) profile with
-  21 read-only measurements and three optional battery diagnostics (#18).
-  The original Wi-Fi logger remains unverified. This is not the
+  21 default readings and 12 optional diagnostics (#18). PV1 power uses
+  voltage and current from the same reply because register 0x0098 may
+  include battery discharge. BMS readings require a normal link status.
+  Two experimental selects, Output Priority and Charging Priority, require
+  Full Control and are disabled by default. Writes through this integration
+  and the original Wi-Fi logger remain unverified. This is not the
   JSY-H4862E120-D installation in the same issue.
 - Document the Anenji ANJ-4.2KW-24V-WIFI (Protocol 11, 0x7801) and separate
   the three tested controls from protected cloud command mapping (#77, #94).

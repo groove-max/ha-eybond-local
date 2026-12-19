@@ -80,6 +80,15 @@ class ReadSpecSetFailureTests(unittest.IsolatedAsyncioTestCase):
 
 
 class DecodeBlockTests(unittest.TestCase):
+    def test_product_bounds_apply_to_each_operand_before_multiplication(self) -> None:
+        product = _spec(word_count=2, combine="u16_product", word_range=(0, 32766),
+                        divisor=1000, decimals=0)
+        self.assertEqual(decode_block(10, [2015, 200], (product,))["value"], 403)
+        self.assertEqual(decode_block(10, [0, 200], (product,))["value"], 0)
+        for words in ([0], [0, 32767], [65535, 0], [0, 65534]):
+            with self.subTest(words=words):
+                self.assertIsNone(decode_block(10, words, (product,))["value"])
+
     def test_multiplier_scales_and_rounds(self) -> None:
         specs = (_spec(multiplier=-0.1, signed=True, decimals=1),)
         decoded = decode_block(10, [1200], specs)

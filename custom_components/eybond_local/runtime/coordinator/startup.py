@@ -298,7 +298,20 @@ class CoordinatorStartupIdentityMixin:
             variant_key = surface.variant_key
             catalog_identity_source = "explicitly_selected_catalog_entry"
             catalog_surface = surface
-        elif getattr(snapshot, "is_valid", False) and not profile_name:
+        elif getattr(snapshot, "is_valid", False) and profile_name:
+            # A writable profile is no more evidence of a manual selection
+            # than a schema is. Older snapshots can lack a surface key.
+            catalog = load_compiled_detection_catalog()
+            saved_key = str(getattr(snapshot, "surface_key", "") or "").strip()
+            if saved_key and not catalog_surface_may_bind_automatically(catalog, saved_key):
+                return None
+            if any(
+                surface.profile_name == profile_name
+                and not catalog_surface_may_bind_automatically(catalog, key)
+                for key, surface in catalog.surfaces.items()
+            ):
+                return None
+        elif getattr(snapshot, "is_valid", False):
             # Schema-only snapshots pass an explicit current read-only catalog
             # check. Do not replace this choice with driver-default controls.
             catalog = load_compiled_detection_catalog()
@@ -316,7 +329,7 @@ class CoordinatorStartupIdentityMixin:
                 return None
             driver_key = catalog_surface.driver_key
             catalog_identity_source = "persisted_catalog_surface"
-        elif not getattr(snapshot, "is_valid", False):
+        else:
             if self.detection_confidence != "high" or not detected_model:
                 return None
             catalog_resolution = resolve_unique_persisted_model_surface(detected_model)
