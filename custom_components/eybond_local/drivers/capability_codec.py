@@ -68,12 +68,12 @@ def decode_capability_value(capability: WriteCapability, raw_words: list[int]) -
     if capability.value_kind == "time_hhmm":
         return _decode_time_hhmm_value(capability, raw_value)
     enum_map = capability.enum_value_map
-    if capability.value_kind == "bool":
-        if enum_map:
-            return enum_map.get(raw_value, bool(raw_value))
-        return bool(raw_value)
     if enum_map:
+        # A mapped switch only admits 0 and 1. Coercing e.g. 0xffff to True
+        # would falsely confirm an ON request against an unknown setting.
         return enum_map.get(raw_value, f"Unknown ({raw_value})")
+    if capability.value_kind == "bool":
+        return bool(raw_value)
     if capability.divisor:
         return round(raw_value / capability.divisor, decimals_for_divisor(capability.divisor))
     if capability.multiplier is not None:

@@ -33,7 +33,7 @@
     ]
   },
   "known_limitations": [
-    "The W-Pro readings do not establish OP2 enable state or a write command for program 43. No switch is exposed. Earlier control tests were on the Aninerel unit, not the Anenji in #113.",
+    "OP2 Output Enabled (program 43) is disabled by default and requires Full Control. It follows register 354, not output voltage. Both states were verified on the panel (#113); the SmartESS commands were captured (#60) but Modbus switching has not been verified on hardware. Switching can energize OP2 or interrupt a load.",
     "Battery-voltage setpoint limits for this model are undocumented, so the setpoint windows are deliberately wide and rely on the inverter's own write validation.",
     "The full control surface is not yet reflected as a hardware-write-validated catalog assertion (validation.controls stays partial pending a backing write-validation source)."
   ],
@@ -42,6 +42,7 @@
     "documentation_classic_smg_rs232_v1",
     "github_issue_3",
     "corpus_aninerel_anl_4200t",
+    "github_issue_60",
     "github_issue_113"
   ]
 }

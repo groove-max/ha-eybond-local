@@ -13,11 +13,12 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from custom_components.eybond_local.drivers.smg import SmgModbusDriver, _decode_block
+from custom_components.eybond_local.drivers.write_confirmation import WRITE_CONFIRMATION_DIAGNOSTIC_KEY
 from custom_components.eybond_local.fixtures.transport import FixtureTransport
 from custom_components.eybond_local.metadata.profile_loader import load_driver_profile
 from custom_components.eybond_local.metadata.register_schema_loader import load_register_schema
 from custom_components.eybond_local.models import ProbeTarget
-from custom_components.eybond_local.payload.modbus import ModbusError
+from custom_components.eybond_local.payload.modbus import ModbusError, decode_write_request
 from custom_components.eybond_local.schema import capability_write_exposure_allowed
 
 
@@ -241,7 +242,7 @@ class CompatibleProtocolReplayTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_w_pro_30723_independent_outputs_and_read_boundaries(self) -> None:
         # Issue #113: FC03 with OP2 off, then at low and higher load.
-        # Only the three disjoint ranges and the last nearby totals were reported.
+        # Program 43 was verified separately as a one-word read.
         samples = (
             ((13, 0, 211, 306, 0, 0), (7, 0, 0), (1.3, 0, 211, 306, 0, 0, 7, 0, 0)),
             ((13, 0, 218, 310, 8, 0), (7, 0, 2392), (1.3, 0, 218, 310, 8, 0, 7, 0, 239.2)),
@@ -269,8 +270,8 @@ class CompatibleProtocolReplayTests(unittest.IsolatedAsyncioTestCase):
         inverter = await self.driver.async_probe(device, self.target)
         self.assertEqual(inverter.variant_key, "aninerel_anl_4200t_24l_w_pro")
         self.assertEqual(extension_reads(), [])
-        self.assertEqual(len(inverter.capabilities), 35)
-        self.assertFalse({352, 353, 354}.intersection(c.register for c in inverter.capabilities))
+        self.assertEqual(len(inverter.capabilities), 36)
+        self.assertFalse({352, 353}.intersection(c.register for c in inverter.capabilities))
         for index, (words, load, expected) in enumerate(samples):
             device._registers.update(enumerate(words, 235))
             device._registers.update(enumerate(load, 242))
@@ -282,13 +283,62 @@ class CompatibleProtocolReplayTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(values["op1_offgrid_battery_low_voltage"], 22.3)
             self.assertEqual(values["op2_overload_warning_percent"], 50)
             self.assertNotIn("output2_allow_output", values)
-            self.assertEqual(extension_reads(), groups)
+            self.assertEqual(extension_reads(), [*groups, (354, 1)])
         # Aggregate readings are not sums of the two asynchronous samples.
         totals = ("output_voltage", "output_current", "output_power", "output_va", "load_percent")
         self.assertEqual(tuple(values[k] for k in totals), (235, 5.2, 1061, 1222, 29))
         device.requests.clear()
         await self.driver.async_capture_support_evidence(device, inverter)
         self.assertEqual(extension_reads(), groups)
+
+    async def test_w_pro_program_43_uses_exact_fc16_and_observed_state(self) -> None:
+        device = RecordingTransport(_w_pro_registers())
+        inverter = await self.driver.async_probe(device, self.target)
+        key = "op2_output_permission"
+        state = {}
+        for enable, label in ((True, "Allow"), (False, "Prohibit")):
+            device.requests.clear()
+            await self.driver.async_write_capability(device, inverter, key, enable, runtime_state=state)
+            self.assertEqual([p[1] for p in device.requests], [16, 3])
+            write = decode_write_request(device.requests[0])
+            self.assertEqual((write.slave_id, write.address, write.values), (1, 354, (int(enable),)))
+            self.assertEqual(device.requests[1][2:6], bytes.fromhex("0162 0001"))
+            result = await self.driver.async_read_values(device, inverter, runtime_state=state)
+            self.assertEqual(result.values[key], label)
+            trace = result.diagnostics[WRITE_CONFIRMATION_DIAGNOSTIC_KEY]
+            self.assertEqual(trace["immediate_status"], "matched")
+            self.assertEqual(trace["first_full_poll_status"], "matched")
+
+        # ACK without changing the setting is not confirmation. Never retry the write.
+        original = device._handle_write_multiple
+
+        def ignore_write(payload):
+            reply = original(payload)
+            device._registers[354] = 0
+            return reply
+
+        device.requests.clear()
+        with patch.object(device, "_handle_write_multiple", ignore_write):
+            await self.driver.async_write_capability(device, inverter, key, True, runtime_state=state)
+            result = await self.driver.async_read_values(device, inverter, runtime_state=state)
+        self.assertEqual(result.values[key], "Prohibit")
+        trace = result.diagnostics[WRITE_CONFIRMATION_DIAGNOSTIC_KEY]
+        self.assertEqual(trace["immediate_status"], "mismatched")
+        self.assertEqual(trace["first_full_poll_status"], "mismatched")
+        self.assertEqual(sum(p[1] != 3 for p in device.requests), 1)
+
+    async def test_w_pro_program_43_requires_a_known_permission_word(self) -> None:
+        device = RecordingTransport(_w_pro_registers())
+        inverter = await self.driver.async_probe(device, self.target)
+        cap = next(c for c in inverter.capabilities if c.register == 354)
+        self.assertFalse(cap.enabled_default)
+        for raw in (0, 1, 2, 65535):
+            device._registers[354] = raw
+            result = await self.driver.async_read_values(device, inverter)
+            self.assertEqual(cap.runtime_state(result.values).editable, raw in (0, 1))
+            if raw not in (0, 1):
+                self.assertEqual(result.values[cap.value_key], f"Unknown ({raw})")
+        self.assertTrue(all(p[1] == 3 for p in device.requests))
 
     async def test_w_pro_optional_threshold_rejection_preserves_telemetry(self) -> None:
         registers = _w_pro_registers()
@@ -298,7 +348,7 @@ class CompatibleProtocolReplayTests(unittest.IsolatedAsyncioTestCase):
         original = device.async_send_forward
 
         async def reject_settings(payload, **kwargs):
-            if int.from_bytes(payload[2:4], "big") == 352:
+            if int.from_bytes(payload[2:4], "big") in (352, 354):
                 raise ModbusError("exception_code:2")
             return await original(payload, **kwargs)
 
@@ -308,6 +358,8 @@ class CompatibleProtocolReplayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(values["output2_power"], 8)
         self.assertNotIn("op1_offgrid_battery_low_voltage", values)
         self.assertNotIn("op2_overload_warning_percent", values)
+        self.assertNotIn("op2_output_permission", values)
+        self.assertFalse(next(c for c in inverter.capabilities if c.register == 354).runtime_state(values).editable)
 
     async def test_invalid_telemetry_cannot_activate_a_number_only_profile(self) -> None:
         for protocol in (1, 2, 11):

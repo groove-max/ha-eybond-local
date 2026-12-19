@@ -371,12 +371,12 @@ Runtime descriptors with no specific commercial model record. These are generic 
     - `aninerel_anl_4200t_24l_w_pro` → surface `aninerel_anl_4200t_24l_w_pro_full` (driver modbus_smg, variant aninerel_anl_4200t_24l_w_pro)
       - Protocol: modbus_smg | Detection: fingerprint (layout 11, model 30723, rated 4200)
       - Tier: full | Read-only: no | Profile: modbus_smg/models/aninerel_anl_4200t_24l_w_pro.json | Schema: modbus_smg/models/aninerel_anl_4200t_24l_w_pro.json
-      - Capabilities: 35 (tested 22, untested 13); support tiers: conditional 26, standard 9 | Telemetry: 111 measurements, 18 binary sensors
+      - Capabilities: 36 (tested 22, untested 14); support tiers: conditional 27, standard 9 | Telemetry: 111 measurements, 18 binary sensors
 - Known limitations:
-  - The W-Pro readings do not establish OP2 enable state or a write command for program 43. No switch is exposed. Earlier control tests were on the Aninerel unit, not the Anenji in #113.
+  - OP2 Output Enabled (program 43) is disabled by default and requires Full Control. It follows register 354, not output voltage. Both states were verified on the panel (#113); the SmartESS commands were captured (#60) but Modbus switching has not been verified on hardware. Switching can energize OP2 or interrupt a load.
   - Battery-voltage setpoint limits for this model are undocumented, so the setpoint windows are deliberately wide and rely on the inverter's own write validation.
   - The full control surface is not yet reflected as a hardware-write-validated catalog assertion (validation.controls stays partial pending a backing write-validation source).
-- Evidence: 4 source(s)
+- Evidence: 5 source(s)
 
 ### Bluesun — BSM15K-B (`bluesun_bsm15k_b`)
 

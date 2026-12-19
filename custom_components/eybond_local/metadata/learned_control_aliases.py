@@ -10,11 +10,29 @@ from __future__ import annotations
 from ..models import WriteCapability
 
 
-def _same_contract(builtin: WriteCapability, learned: WriteCapability) -> bool:
-    # Initially qualify only scalar SMG controls. Enums, commands, actions and
-    # bitfields need their own reviewed migration semantics.
+def _same_value_contract(builtin: WriteCapability, learned: WriteCapability) -> bool:
+    if builtin.value_kind in ("u16", "scaled_u16"):
+        return builtin.value_kind == learned.value_kind and builtin.editable_if == learned.editable_if
+    # An activated two-choice select keeps its entity and selection, even if
+    # the new builtin would present the same two wire values as a switch.
+    # Only the builtin's own valid-read guard may differ, not a dependency.
     if (
-        builtin.value_kind not in ("u16", "scaled_u16")
+        builtin.value_kind != "bool" or learned.value_kind != "enum"
+        or set(builtin.enum_value_map) != {0, 1}
+        or len(builtin.editable_if) != 1 or learned.editable_if
+    ):
+        return False
+    guard = builtin.editable_if[0]
+    return (
+        guard.key == builtin.value_key and guard.effect == "block"
+        and guard.operator == "in"
+        and guard.value == [builtin.enum_value_map[0], builtin.enum_value_map[1]]
+    )
+
+
+def _same_contract(builtin: WriteCapability, learned: WriteCapability) -> bool:
+    if (
+        not _same_value_contract(builtin, learned)
         or builtin.register < 0
         or builtin.word_count != 1
         or builtin.command
@@ -26,11 +44,11 @@ def _same_contract(builtin: WriteCapability, learned: WriteCapability) -> bool:
     ):
         return False
     fields = (
-        "register", "value_kind", "word_count", "combine", "divisor", "multiplier",
+        "register", "word_count", "combine", "divisor", "multiplier",
         "minimum", "maximum", "unit", "action_value", "enum_map", "choices",
         "command_width", "command_precision", "read_key", "poll_readback",
         "requires_confirm", "reboot_required", "unsafe_while_running",
-        "safe_operating_modes", "visible_if", "editable_if", "depends_on",
+        "safe_operating_modes", "visible_if", "depends_on",
         "affects", "exclusive_with",
     )
     return (

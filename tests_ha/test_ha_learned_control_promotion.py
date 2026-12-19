@@ -116,6 +116,13 @@ async def test_existing_selection_and_entity_id_survive_promotion(hass, fake_run
                                         value_source="current", numeric_evidence={"kind": "number", "unit": "%"},
                                         observation={"register": register, "function_code": 16,
                                                      "values": [value], "unit": 1, "devcode": 1, "devaddr": 255}))
+            for value, label in enumerate(("Prohibit", "Allow")):
+                matched.append(dict(
+                    field_id="bse_eybond_read_90", field_name="Whether the OP2 allows the output",
+                    requested_value=str(value), value_source="choice", value_label=label,
+                    observation={"register": 354, "function_code": 16, "values": [value],
+                                 "unit": 1, "devcode": 1, "devaddr": 255},
+                ))
             # Generate as the old builtin map did, before these controls existed.
             with patch("custom_components.eybond_local.support.shadow_learning.overlay_generator.load_driver_profile", return_value=previous):
                 result = generate_shadow_learning_overlay_drafts(
@@ -135,10 +142,12 @@ async def test_existing_selection_and_entity_id_survive_promotion(hass, fake_run
             return result
 
         draft = await hass.async_add_executor_job(generate)
-        assert draft.generated_capability_count == 2
+        assert draft.generated_capability_count == 3
         key, excluded = "learned_bat_eybond_read_83_341", "learned_bat_eybond_read_84_342"
+        op2 = "learned_bse_eybond_read_90_354"
         selection = build_activation_selection(review_model=draft.manifest["review_model"],
-            selections={"controls": {key: {"enabled": True}, excluded: {"enabled": False}}})
+            selections={"controls": {key: {"enabled": True}, excluded: {"enabled": False},
+                                     op2: {"enabled": mode == "auto"}}})
         if with_overlay:
             await entry.runtime_data.async_activate_device_scoped_overlay(
                 profile_name=draft.manifest["output"]["profile_name"],
@@ -148,6 +157,9 @@ async def test_existing_selection_and_entity_id_survive_promotion(hass, fake_run
         registry = er.async_get(hass)
         unique = f"{entry.entry_id}_number_{key}"
         entity_id = registry.async_get_entity_id("number", DOMAIN, unique)
+        select_uid = f"{entry.entry_id}_select_{op2}"
+        existing_op2 = registry.async_get_entity_id("select", DOMAIN, select_uid)
+        assert bool(existing_op2) == (with_overlay and mode == "auto")
         if with_overlay and mode != "read_only":
             assert entity_id is not None
             entity_id = registry.async_update_entity(entity_id, new_entity_id="number.my_existing_soc", name="My SOC").entity_id
@@ -164,8 +176,13 @@ async def test_existing_selection_and_entity_id_survive_promotion(hass, fake_run
             await entry.runtime_data.async_refresh()
             await hass.async_block_till_done()
             assert registry.async_get_entity_id("number", DOMAIN, unique) == entity_id
+            assert registry.async_get_entity_id("select", DOMAIN, select_uid) == existing_op2
+            if existing_op2:
+                assert hass.states.get(existing_op2).state == "Prohibit"
+            switch = registry.async_get_entity_id("switch", DOMAIN, f"{entry.entry_id}_switch_op2_output_permission")
+            assert bool(switch) == (mode == "full" and not with_overlay)
             for capability in profile.capabilities:
-                if not capability.learned_control_aliases:
+                if not capability.learned_control_aliases or capability.value_kind == "bool":
                     continue
                 builtin_entity = registry.async_get_entity_id(
                     "number", DOMAIN, f"{entry.entry_id}_number_{capability.key}",

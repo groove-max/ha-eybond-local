@@ -76,10 +76,10 @@ class LearnedControlAliasTests(unittest.TestCase):
             with self.subTest(aliases=aliases), self.assertRaises(ValueError):
                 _parse_capability(dict(raw, learned_control_aliases=aliases), {}, {}, {})
 
-    def test_exact_model_promotes_five_unverified_scalar_controls_only(self):
+    def test_exact_model_promotes_five_unverified_scalars_and_op2(self):
         profile = load_driver_profile(PROFILE)
         promoted = [cap for cap in profile.capabilities if cap.learned_control_aliases]
-        self.assertEqual({cap.register for cap in promoted}, {341, 342, 343, 344, 351})
+        self.assertEqual({cap.register for cap in promoted}, {341, 342, 343, 344, 351, 354})
         for cap in promoted:
             self.assertEqual(cap.write_function, 16)
             self.assertFalse(cap.tested)
@@ -89,6 +89,25 @@ class LearnedControlAliasTests(unittest.TestCase):
                 self.assertEqual(capability_write_exposure_allowed(cap, control_mode=mode, detection_confidence="high"), expected)
         self.assertEqual(profile.get_capability("op1_offgrid_soc_protection").register, 343)
         self.assertEqual(profile.get_capability("battery_low_cutoff_soc").register, 344)
+
+    def test_w_pro_preserves_the_exact_learned_op2_select_and_exclusions(self):
+        builtin = load_driver_profile(PROFILE).get_capability("op2_output_permission")
+        learned = WriteCapability(
+            key="learned_bse_eybond_read_90_354", register=354, value_kind="enum",
+            enum_map={0: "Prohibit", 1: "Allow"}, note="Synthetic",
+            experimental=True, metadata_scope="device",
+        )
+        self.assertEqual(retain_builtin_controls((builtin,), (learned,), driver_key="modbus_smg"), ())
+        self.assertFalse(capability_write_exposure_allowed(
+            learned, control_mode="full", detection_confidence="high",
+            device_scoped_overlay_active=True, selected_control_keys=frozenset(),
+        ))
+        for mismatch in (
+            dict(enum_map={1: "Prohibit", 0: "Allow"}), dict(write_function=6),
+            dict(register=355), dict(bitmask=1), dict(editable_if=builtin.editable_if),
+        ):
+            self.assertEqual(retain_builtin_controls(
+                (builtin,), (replace(learned, **mismatch),), driver_key="modbus_smg"), (builtin,))
 
     def test_explicit_exclusion_cannot_be_bypassed_by_new_builtin(self):
         builtin, learned = pair()

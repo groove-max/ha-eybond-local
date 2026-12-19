@@ -4,10 +4,10 @@
   "kind": "github_issue",
   "title": "Anenji ANJ-4.2KW-24V-W-Pro (30723) dual-output measurements",
   "reference": "https://github.com/groove-max/ha-eybond-local/issues/113",
-  "captured_at": "2026-12-18",
+  "captured_at": "2026-12-19",
   "visibility": "public",
   "summary_publishable": true,
-  "summary": "The owner reported three sets of FC03 readings with OP2 off and under two loads. Registers 235–240 and 242–244 correspond to the individual outputs. Registers 352 and 353 matched LCD programs 31 and 47. No register 354 reading or Modbus write evidence was supplied.",
+  "summary": "Three sets of readings with OP2 off and under two loads identified individual output measurements at 235–240 and 242–244. Registers 352 and 353 matched LCD programs 31 and 47. Separate one-word reads at 354 returned 1 and 0 with program 43 on and off respectively. The owner changed the setting on the panel, not by Modbus.",
   "assertions": [
     "commercial_identity",
     "telemetry_validation"

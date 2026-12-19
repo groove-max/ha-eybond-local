@@ -13,8 +13,11 @@ the GitHub release body should be rendered from the matching version section her
   (Protocol 11, model 30723) reported as Anenji ANJ-4.2KW-24V-W-Pro
   (#113). Nine new sensors are enabled by default. OP1 off-grid cutoff
   voltage and OP2 overload warning are optional read-only diagnostics.
-  The original totals and controls are unchanged. No OP2 switch is inferred
-  from voltage or load.
+  The original totals and existing controls are unchanged.
+- Add **OP2 Output Enabled** (LCD program 43) for that W-Pro profile only.
+  The switch requires Full Control and is disabled by default. Both states
+  were verified by reading register 354 (#113). A SmartESS capture (#60)
+  identifies the command, but physical write acceptance is unverified.
 - Add an experimental manual GOOTU GT-H4865M27P9PL (B5C3) profile with
   21 read-only measurements and three optional battery diagnostics (#18).
   The original Wi-Fi logger remains unverified. This is not the
@@ -27,6 +30,8 @@ the GitHub release body should be rendered from the matching version section her
 
 ### Fixed
 
+- Do not treat an unknown register value such as 65535 as confirmation
+  that a Modbus switch with explicit off/on values was turned on.
 - Unloading an entry no longer starts a second endpoint recovery attempt
   for an already failed Shadow Learning return with no possible cloud command
   and no active session or hold. The pending return is kept for startup or

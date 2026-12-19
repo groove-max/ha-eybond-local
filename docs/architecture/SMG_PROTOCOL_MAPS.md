@@ -94,14 +94,28 @@ with the W-Pro profile. Generic Protocol 11 does not inherit these reads.
 Poll 352–353 separately from the W-Pro configuration block (300–343).
 These optional diagnostics are disabled by default: 352 is the OP1
 off-grid cutoff in tenths of a volt (LCD 31); 353 is the OP2 overload
-warning in percent (LCD 47). None of the three new ranges is required
-for detection. Neither a gap at 241 nor register 354 is included.
+warning in percent (LCD 47). The extension reads are not used for
+detection. Skip the gap at 241.
 
 At low load the owner saw 8 W on OP2 even though its current and VA
 read zero. At higher load OP2 reported 235.9 V, 4.2 A and 991 VA.
 Per-output readings and the nearest total were acquired at different
 times. Use the measured totals, not sums or differences. Voltage alone
-does not establish the setting of program 43; there is no OP2 switch.
+does not establish the setting of program 43.
+
+**OP2 Output Enabled (LCD 43)** is a separate setting. The owner
+[read one word at 354](https://github.com/groove-max/ha-eybond-local/issues/113#issuecomment-7863120921)
+with the panel on (1) and off (0). Keep this FC03 read separate from
+352–353. Missing or unexpected values make the switch unavailable.
+The [SmartESS capture for 30723](https://github.com/groove-max/ha-eybond-local/issues/60#issuecomment-6140130393)
+shows FC16 at 354 with one word, 0 (prohibit) or 1 (allow). This is
+not the 6200 bitmask or the 30721 FC06 command. No change for 30724.
+
+The command was intercepted, not proven to work on hardware. The switch
+is disabled by default in Full Control and absent in Auto and Read-only.
+Only enable it if switching OP2 is safe for the connected loads. Check
+the immediate readback and the next full poll, not just the write ACK.
+An existing equivalent learned select retains its identity and selection.
 
 ## Numeric limits and shared battery maps
 

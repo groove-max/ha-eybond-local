@@ -1,5 +1,6 @@
 """Issue #113: adding W-Pro readings must preserve the existing HA registry."""
 
+import pytest
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.eybond_local.const import DOMAIN
@@ -12,8 +13,9 @@ from synthetic import SYNTHETIC_COLLECTOR_IP, SYNTHETIC_COLLECTOR_PN
 from test_ha_config_flow import collector_entry
 
 
+@pytest.mark.parametrize("mode", ["read_only", "auto", "full"])
 async def test_w_pro_adds_readings_without_replacing_existing_entities(
-    hass, collector_entry, fake_runtime, monkeypatch,
+    hass, collector_entry, fake_runtime, monkeypatch, mode,
 ):
     target = ProbeTarget(1, 255, 1)
     registers = dict.fromkeys(range(800), 0)
@@ -41,7 +43,7 @@ async def test_w_pro_adds_readings_without_replacing_existing_entities(
     monkeypatch.setattr(FakeRuntimeManager, "async_refresh", refresh)
     entry = collector_entry
     hass.config_entries.async_update_entry(entry, version=5, data={
-        **entry.data, "detected_driver": driver.key, "detected_model": inverter.model_name,
+        **entry.data, "control_mode": mode, "detected_driver": driver.key, "detected_model": inverter.model_name,
         "detected_serial": inverter.serial_number, "detection_confidence": "high",
     })
     registry = er.async_get(hass)
@@ -76,5 +78,20 @@ async def test_w_pro_adds_readings_without_replacing_existing_entities(
         assert {key: sensor(key) for key in expected} == ids
         assert float(hass.states.get(ids["output2_power"]).state) == 8
         assert float(hass.states.get(ids["output2_current"]).state) == 0
+        switch_id = registry.async_get_entity_id("switch", DOMAIN, f"{entry.entry_id}_switch_op2_output_permission")
+        if mode != "full":
+            assert switch_id is None
+            return
+        assert registry.async_get(switch_id).disabled_by == er.RegistryEntryDisabler.INTEGRATION
+        registry.async_update_entity(switch_id, disabled_by=None)
+        await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        # Voltage is still 239.2 V. Only the setting determines the switch state.
+        assert hass.states.get(switch_id).state == "off"
+        for word, expected_state in ((1, "on"), (0xFFFF, "unavailable"), (0, "off")):
+            device._registers[354] = word
+            await entry.runtime_data.async_refresh()
+            await hass.async_block_till_done()
+            assert hass.states.get(switch_id).state == expected_state
     finally:
         await hass.config_entries.async_unload(entry.entry_id)

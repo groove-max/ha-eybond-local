@@ -267,6 +267,32 @@
       "learned_control_aliases": ["learned_bat_eybond_read_87_351"],
       "note": "Exact-model SmartESS capture: FC16, one unsigned word. No undocumented current limit is imposed.",
       "support_notes": "Issue #60 exact-model cloud correlation. Physical write acceptance remains untested."
+    },
+    {
+      "key": "op2_output_permission",
+      "title": "OP2 Output Enabled",
+      "register": 354,
+      "value_kind": "bool",
+      "enum_map": {"0": "Prohibit", "1": "Allow"},
+      "write_function": 16,
+      "group": "output",
+      "tested": false,
+      "provenance": "inferred",
+      "support_tier": "conditional",
+      "enabled_default": false,
+      "learned_control_aliases": ["learned_bse_eybond_read_90_354"],
+      "editable_if": [
+        {
+          "key": "op2_output_permission",
+          "operator": "in",
+          "value": ["Prohibit", "Allow"],
+          "effect": "block",
+          "reason": "A valid reading of OP2 permission (program 43) is required."
+        }
+      ],
+      "change_summary": "Changing program 43 can energize OP2 or interrupt connected loads.",
+      "note": "Controls permission, not measured voltage. Only test when switching OP2 is safe.",
+      "support_notes": "Protocol 11, model 30723 only. Both panel states matched FC03 in #113. Both one-word FC16 commands were intercepted in #60; physical write acceptance remains unverified."
     }
   ]
 }

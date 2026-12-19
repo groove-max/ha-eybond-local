@@ -58,10 +58,10 @@ class RuntimeInventoryTests(unittest.TestCase):
 
         self.assertEqual(summary["profiles"], len(inventory["profiles"]))
         self.assertEqual(summary["profiles"], 36)
-        self.assertEqual(summary["capabilities"], 1393)
+        self.assertEqual(summary["capabilities"], 1394)
         # The separate PV3300 surface adds 27 controls: four owner-confirmed,
         # 23 untested. The common MUST surface remains wholly untested.
-        # Exact Aninerel promotion adds five conditional, untested controls;
+        # W-Pro adds five numeric controls and OP2 permission, all conditional;
         # existing tested counts and all other model profiles stay unchanged.
         # The firmware-scoped PI30 surface inherits 20 existing MAX controls;
         # only its charger-priority enum differs, not validation of other maps.
@@ -70,10 +70,10 @@ class RuntimeInventoryTests(unittest.TestCase):
         # two previously tested and 33 conditional/untested. DF00 is deferred.
         # The 5KU write replay independently pins the tested subset.
         # Issue #112 adds 40 conditional controls and one blocked topology selector.
-        self.assertEqual(summary["validation_state_counts"], {"tested": 503, "untested": 890})
+        self.assertEqual(summary["validation_state_counts"], {"tested": 503, "untested": 891})
         self.assertEqual(
             summary["support_tier_counts"],
-            {"blocked": 32, "conditional": 892, "standard": 469},
+            {"blocked": 32, "conditional": 893, "standard": 469},
         )
 
         profile_by_key = {item["profile_key"]: item for item in inventory["profiles"]}
