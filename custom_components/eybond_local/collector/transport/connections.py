@@ -18,6 +18,7 @@ from ..cloud_family import (
     collector_cloud_family_observation_from_endpoint,
 )
 from ...collector_identity import reconcile_pn
+from ...link_transport import RetiredReadTimeout
 from ...models import CollectorInfo
 from ...payload.modbus import decode_read_request, decode_write_request
 from ..protocol import (
@@ -1342,7 +1343,7 @@ class _CollectorAtConnection:
                     response,
                 )
                 return response
-            except asyncio.TimeoutError:
+            except asyncio.TimeoutError as exc:
                 finished = asyncio.get_running_loop().time()
                 self._collector.raw_timeout_count += 1
                 self._collector.raw_last_timeout_request_ascii = _short_ascii(payload)
@@ -1358,6 +1359,15 @@ class _CollectorAtConnection:
                     self._collector.raw_last_parser or "",
                     self._collector.raw_last_response_ascii,
                 )
+                if (
+                    trace is not None and trace.drain_completed
+                    and decode_read_request(payload) is not None
+                    and self._writer is owner.writer and self._run_epoch == owner.epoch
+                    and not self._collector.last_disconnect_reason
+                ):
+                    # Only the reply timeout for a sent read justifies moving
+                    # on to other probes. The finally block fences this socket.
+                    raise RetiredReadTimeout(*exc.args) from exc
                 raise
             finally:
                 if is_modbus:

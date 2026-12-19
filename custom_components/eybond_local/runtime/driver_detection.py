@@ -20,6 +20,7 @@ from ..metadata.compiled_detection_catalog import (
     load_compiled_detection_catalog,
 )
 from ..link_models import AtMixedLinkRoute, EybondLinkRoute, RawSerialLinkRoute
+from ..link_transport import RetiredReadTimeout
 from ..models import DetectedInverter, DriverMatch, ProbeTarget
 
 logger = logging.getLogger(__name__)
@@ -246,6 +247,36 @@ def driver_keys_for_profile_prefixes(profile_names: Any) -> tuple[str, ...]:
     return tuple(keys)
 
 
+@dataclass(slots=True)
+class FirstMatchProgress:
+    """One Auto pass. Only untried driver keys may outlive the socket."""
+
+    pending: tuple[str, ...] = ()
+    deferred: set[str] = field(default_factory=set)
+    answered: bool = False
+    resume: tuple[str, ...] = ()
+
+    def observe(
+        self,
+        tracked: _ResponseTrackingTransport,
+        untried: tuple[tuple[InverterDriver, tuple[ProbeTarget, ...]], ...],
+        *,
+        signature: str = "",
+    ) -> None:
+        self.answered |= tracked.saw_response
+        if self.answered:
+            return
+        # An AT signature may have spent its entire short deadline waiting
+        # for FC4, never reaching raw RTU. Give it a full probe next time.
+        if signature and tracked.attempted_mixed_modbus:
+            self.deferred.add(signature)
+        if not tracked.retired_read:
+            return
+        # Do not put previously exhausted drivers back into the queue.
+        remaining = [d.key for d, _ in untried if not self.pending or d.key in self.pending]
+        self.resume = tuple(sorted(remaining, key=lambda key: key not in self.deferred))
+
+
 async def _ordered_driver_targets(
     transport: Any,
     *,
@@ -254,6 +285,7 @@ async def _ordered_driver_targets(
     allowed_driver_keys: tuple[str, ...] = (),
     deadline: DriverDetectionDeadline | None = None,
     probe_target: ProbeTarget | None = None,
+    progress: FirstMatchProgress | None = None,
 ) -> tuple[tuple[InverterDriver, tuple[ProbeTarget, ...]], ...]:
     """Return the probe order, seeded by collector metadata when available.
 
@@ -281,10 +313,14 @@ async def _ordered_driver_targets(
                 key=lambda item: 0 if item[0].key in preferred else 1,
             )
         )
+    if progress is not None and progress.pending:
+        rank = {key: index for index, key in enumerate(progress.pending)}
+        return tuple(sorted(driver_targets, key=lambda item: rank.get(item[0].key, len(rank))))
     return await _ordered_driver_targets_by_signature(
         driver_targets,
         transport,
         deadline=deadline,
+        progress=progress,
     )
 
 
@@ -319,6 +355,7 @@ async def async_detect_inverter(
     preferred_driver_keys: tuple[str, ...] = (),
     remaining_seconds: Callable[[], float | None] | None = None,
     probe_target: ProbeTarget | None = None,
+    progress: FirstMatchProgress | None = None,
 ) -> DetectedDriverContext:
     """Probe all drivers against one active transport and return the first match."""
 
@@ -329,11 +366,14 @@ async def async_detect_inverter(
     logger.debug("Starting inverter driver detection depth=%s hint=%s", depth, driver_hint)
     if probe_target is not None and driver_hint == "auto":
         raise ValueError("explicit_probe_target_requires_driver")
+    if driver_hint != "auto" or preferred_driver_keys:
+        progress = None
     driver_targets = await _ordered_driver_targets(
         transport,
         driver_hint=driver_hint,
         preferred_driver_keys=preferred_driver_keys,
         deadline=deadline,
+        progress=progress,
         **({"probe_target": probe_target} if probe_target is not None else {}),
     )
 
@@ -414,6 +454,8 @@ async def async_detect_inverter(
             )
             continue
         except Exception as exc:
+            if tracked.retired_read:
+                raise RuntimeError("collector_disconnected") from exc
             saw_any_response = saw_any_response or tracked.saw_response
             errors.append(f"{driver.key}:{exc}")
             _append_probe_log(
@@ -427,8 +469,11 @@ async def async_detect_inverter(
             )
             logger.debug("Probe failed driver=%s error=%s", driver.key, exc)
             continue
+        finally:
+            if progress is not None:
+                progress.observe(tracked, driver_targets[index + 1:])
 
-        _require_detection_link(transport)
+        _require_detection_link(tracked)
         saw_any_response = saw_any_response or tracked.saw_response
         if inverter is not None:
             elapsed_ms = _append_probe_log(
@@ -701,6 +746,7 @@ async def _ordered_driver_targets_by_signature(
     transport: Any,
     *,
     deadline: DriverDetectionDeadline | None = None,
+    progress: FirstMatchProgress | None = None,
 ) -> tuple[tuple[InverterDriver, tuple[ProbeTarget, ...]], ...]:
     unsigned: list[tuple[InverterDriver, tuple[ProbeTarget, ...]]] = []
 
@@ -712,17 +758,21 @@ async def _ordered_driver_targets_by_signature(
             continue
         if deadline is not None and deadline.expired():
             return tuple((*unsigned, *driver_targets[index:]))
+        tracked = _ResponseTrackingTransport(transport) if progress is not None else None
         try:
             matched = await _async_probe_driver_signature(
                 driver,
-                transport,
+                tracked or transport,
                 targets,
                 deadline=deadline,
             )
         except Exception as exc:
             logger.debug("Signature probe failed driver=%s error=%s", driver.key, exc)
             matched = False
-        _require_detection_link(transport)
+        finally:
+            if progress is not None and tracked is not None:
+                progress.observe(tracked, driver_targets, signature=driver.key)
+        _require_detection_link(tracked or transport)
         if matched:
             remaining = driver_targets[index + 1 :]
             logger.debug("Driver signature matched driver=%s; prioritizing without probing remaining signatures", driver.key)
@@ -788,11 +838,23 @@ class _ResponseTrackingTransport:
     def __init__(self, inner: Any) -> None:
         self._inner = inner
         self.responses = 0
+        self.retired_read = False
         self._route_counters: dict[tuple[object, ...], _ProbeRouteCounter] = {}
 
     @property
     def saw_response(self) -> bool:
         return self.responses > 0
+
+    @property
+    def connected(self) -> bool:
+        return not self.retired_read and getattr(self._inner, "connected", True)
+
+    @property
+    def attempted_mixed_modbus(self) -> bool:
+        return any(
+            route.family == "at_mixed" and route.protocol == "modbus_rtu"
+            for route in self._route_counters.values()
+        )
 
     @property
     def route_records(self) -> tuple[dict[str, object], ...]:
@@ -844,10 +906,17 @@ class _ResponseTrackingTransport:
             return attr
 
         async def _watched(*args: Any, **kwargs: Any):
+            if self.retired_read:
+                raise ConnectionError("collector_disconnected")
             route_counter = self._route_counter(kwargs.get("route"))
             if route_counter is not None:
                 route_counter.attempts += 1
-            result = await attr(*args, **kwargs)
+            try:
+                result = await attr(*args, **kwargs)
+            except RetiredReadTimeout as exc:
+                # A Modbus retry must not follow a new socket during this probe.
+                self.retired_read = True
+                raise ConnectionError("collector_disconnected") from exc
             payload = result[1] if isinstance(result, tuple) and len(result) > 1 else result
             if payload:
                 self.responses += 1

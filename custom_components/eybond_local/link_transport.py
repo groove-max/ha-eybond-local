@@ -8,6 +8,10 @@ from typing import Any, Protocol
 from .link_models import LinkRoute
 
 
+class RetiredReadTimeout(TimeoutError):
+    """A dispatched read went unanswered and its physical stream was fenced."""
+
+
 class LinkTransport(Protocol):
     """Minimal runtime contract shared by all physical link implementations."""
 

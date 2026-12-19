@@ -116,8 +116,8 @@ class EybondHub(
         self._inverter_binding_refresh_attempts = 0
         self._inverter_identity_conflict = ""
         self._last_driver_bound_identity = ""
-        # Sanitized evidence from the most recent runtime inverter-driver
-        # sweep.  This is diagnostic state only: it never influences ordering,
+        self._first_match_retry: tuple[str, int, tuple[str, ...]] | None = None
+        # Sanitized sweep evidence below is diagnostic only: it never influences ordering,
         # budgets or binding.  The generation lets support distinguish a log
         # produced on the current session from one retained across reconnect.
         self._inverter_detection_probe_log: tuple[dict[str, object], ...] = ()

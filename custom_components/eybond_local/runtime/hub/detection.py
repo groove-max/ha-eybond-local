@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from functools import wraps
 
+from ...connection.session_handle import WIRE_AT_TEXT
 from ...drivers.probe_evidence import DriverProbeIncomplete
+from ..driver_detection import FirstMatchProgress
 from .common import (
     DRIVER_DETECTION_FULL_SCAN,
     DRIVER_HINT_AUTO,
@@ -277,6 +279,7 @@ class HubDetectionMixin:
     @_scoped_to_explicit_catalog_entry
     async def _async_detect_driver(self) -> str:
         detection_generation = self._owned_session_generation()
+        retry, self._first_match_retry = self._first_match_retry, None
 
         def interrupted_reason() -> str:
             # The wire task and session guard may finish in the same loop
@@ -311,6 +314,23 @@ class HubDetectionMixin:
             detection_hint == DRIVER_HINT_AUTO
             and self._driver_detection_strategy == DRIVER_DETECTION_FULL_SCAN
         )
+        progress = None
+        pn = ""
+        if (
+            detection_hint == DRIVER_HINT_AUTO and not detect_all_candidates
+            and self._inverter is None and self._driver is None
+            and not self._explicit_catalog_entry_key and self._inverter_probe_target is None
+            and detection_generation > 0
+        ):
+            wire, pn = self.confirmed_session_protocol_evidence()
+            if wire == WIRE_AT_TEXT and pn:
+                progress = FirstMatchProgress()
+                if retry:
+                    previous_pn, previous_generation, pending = retry
+                    if previous_pn == pn and previous_generation < detection_generation:
+                        progress.pending = pending
+                        logger.debug("Resuming Auto on replacement AT session: %s", pending)
+
         async def _detect():
             if detect_all_candidates:
                 return await async_detect_inverter_candidates(
@@ -320,6 +340,7 @@ class HubDetectionMixin:
             return await async_detect_inverter(
                 self._link_manager.transport,
                 driver_hint=detection_hint,
+                **({"progress": progress} if progress is not None else {}),
                 **({"probe_target": self._inverter_probe_target}
                    if getattr(self, "_inverter_probe_target", None) is not None
                    and detection_hint == self._driver_hint else {}),
@@ -405,6 +426,8 @@ class HubDetectionMixin:
                 )
             if parent_cancel_requested:
                 raise asyncio.CancelledError
+            if progress is not None and progress.resume:
+                self._first_match_retry = (pn, detection_generation, progress.resume)
 
         if detect_all_candidates:
             self._record_inverter_detection_probe_log(

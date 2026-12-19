@@ -23,6 +23,7 @@ from custom_components.eybond_local.collector.transport.binary_framing import (
 )
 from custom_components.eybond_local.collector.transport.common import _PrefixedAsyncReader
 from custom_components.eybond_local.link_models import AtMixedLinkRoute, RawSerialLinkRoute
+from custom_components.eybond_local.link_transport import RetiredReadTimeout
 from custom_components.eybond_local.payload.modbus import (
     build_read_request, build_write_multiple_request, build_write_single_request,
     crc16_modbus,
@@ -507,7 +508,7 @@ class RawModbusLifetimeTests(unittest.IsolatedAsyncioTestCase):
     async def test_both_mixed_attempts_timeout_without_third_attempt(self):
         connection, reader, writer, run = await self._open()
         request = build_read_request(4, 100, 1)
-        with self.assertRaises(TimeoutError):
+        with self.assertRaises(RetiredReadTimeout):
             await self._transport()._async_send_payload_on_connection(
                 connection, request,
                 route=AtMixedLinkRoute(devcode=1, collector_addr=1, protocol="modbus_rtu"),
@@ -561,10 +562,11 @@ class RawModbusLifetimeTests(unittest.IsolatedAsyncioTestCase):
         ):
             with self.subTest(route=route):
                 connection, _, writer, run = await self._open()
-                with self.assertRaises(TimeoutError):
+                with self.assertRaises(TimeoutError) as caught:
                     await self._transport()._async_send_payload_on_connection(
                         connection, request, route=route, request_timeout=.04,
                     )
+                self.assertEqual(isinstance(caught.exception, RetiredReadTimeout), request[1] == 3)
                 self.assertEqual(writer.writes, [request])
                 await self._assert_retired(connection, writer, run)
 

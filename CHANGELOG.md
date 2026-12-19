@@ -47,6 +47,10 @@ the GitHub release body should be rendered from the matching version section her
 - Keep a failed Short-ASCII MP read from blocking charger settings after a
   reconnect. Two consecutive link losses pause only the affected settings
   request for an hour. Cached settings do not carry over (#103).
+- On AT collectors, Auto can now reach drivers missed when a silent raw
+  Modbus read forced the connection to close. On a new connection from the
+  same collector, it tries the remaining drivers first. It does not reuse
+  replies or assume a particular inverter model.
 
 ## [0.3.0-rc.2] - 2026-12-16
 
