@@ -27,7 +27,7 @@ from ..metadata.compiled_detection_catalog import (
 )
 from ..metadata.profile_loader import load_driver_profile
 from ..metadata.register_schema_loader import load_register_schema
-from ..models import DetectedInverter, ProbeTarget
+from ..models import DetectedInverter, ProbeTarget, WriteCapability
 from ..payload.modbus import ModbusError, ModbusSession, ModbusWriteResponseError
 from .probe_evidence import DriverProbeIncomplete
 from ..payload.register_decode import (
@@ -244,6 +244,18 @@ class ModbusCatalogDriver(ModbusWriteErrorMixin, InverterDriver):
             runtime_state=runtime_state,
         )
         values.update(control_values)
+        # A rotating page supplies wire words; a confirmed write can already
+        # have put the native label in the cache. Use the profile's exact code
+        # set for both paths (including sparse ranges and disabled sentinels).
+        for capability in inverter.capabilities:
+            if not _experimental_choice(capability):
+                continue
+            key = capability.value_key
+            raw = values.get(key)
+            if type(raw) is int:
+                values[key] = capability.enum_value_map.get(raw)
+            elif raw is not None and raw not in capability.enum_value_map.values():
+                values[key] = None
         return DriverReadResult(values=values, mode=DriverReadMode.FULL)
 
     @property
@@ -284,13 +296,10 @@ class ModbusCatalogDriver(ModbusWriteErrorMixin, InverterDriver):
         session = self._session(transport, inverter.probe_target)
         requested_words = list(raw_words)
         clock_start = asyncio.get_running_loop().time() if capability.ticking_seconds_readback else None
-        if (
-            capability.experimental
-            and not capability.is_device_scoped_experimental
-            and capability.value_kind == "enum"
-        ):
+        if _experimental_choice(capability):
             # A restored entity skeleton or a cached rotating page is not a
-            # live identification. Only send a single, known FC16 enum word.
+            # live identification. Switches also require a known *whole*
+            # word: a set low bit is not permission to overwrite upper bits.
             detection = inverter.details.get("catalog_detection") or {}
             surface = load_compiled_detection_catalog().surfaces.get(detection.get("surface_key"))
             if (
@@ -298,7 +307,8 @@ class ModbusCatalogDriver(ModbusWriteErrorMixin, InverterDriver):
                 or surface.register_schema_name != inverter.register_schema_name
                 or not detection.get("evidence_fingerprint")
                 or capability.bitmask or capability.word_count != 1
-                or capability.write_function != 16 or isinstance(value, bool)
+                or capability.write_function != 16
+                or (capability.value_kind == "enum" and isinstance(value, bool))
             ):
                 raise ValueError(f"unverified_experimental_enum:{capability.key}")
             if runtime_state is not None:
@@ -550,6 +560,15 @@ def _profile_for_name(profile_name: str):
     except Exception:
         logger.warning("Failed to load catalog pack profile %s", name, exc_info=True)
         return None
+
+
+def _experimental_choice(capability: WriteCapability) -> bool:
+    """Built-in single-word choices, not device-scoped learned controls."""
+    return (
+        capability.experimental
+        and not capability.is_device_scoped_experimental
+        and capability.value_kind in {"enum", "bool"}
+    )
 
 
 def _clock_advanced(requested: int, observed: int, elapsed: float) -> bool:

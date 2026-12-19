@@ -28,6 +28,7 @@ ORIGINAL = {
 }
 WORDS = ORIGINAL | {
     0x4102: 1, 0x4103: 2, 0x4104: 0,
+    0x4120: 10, 0x4121: 60, 0x4122: 20, 0x412A: 0, 0x4130: 1, 0x414B: 60,
     0x41: 1, 0x88: 534, 0x89: 0xFFD6, 0x8A: 76, 0x8B: 220,
     0x8C: 552, 0x8D: 1000, 0x8E: 762,
     88: 2305, 89: 579, 90: 5001, 91: 1250, 92: 1335, 93: 193,
@@ -40,6 +41,7 @@ WORDS = ORIGINAL | {
 FAST = [(3, 80, 3), (3, 128, 1), (3, 150, 3), (3, 545, 2), (3, 88, 6)]
 ROTATING = [
     (3, 0x4102, 3),
+    (3, 0x412A, 1), (3, 0x4130, 1), (3, 0x4120, 3), (3, 0x414B, 1),
     (3, 551, 2), (3, 439, 2), (3, 445, 4), (3, 453, 2),
     (3, 615, 2), (3, 621, 2), (3, 129, 1), (3, 132, 2),
     (3, 65, 1), (3, 136, 7),
@@ -53,6 +55,18 @@ BMS = {
 PRIORITIES = {
     "b5c3_output_priority": (0x4102, ("GPB", "PGB", "PBG", "MKS")),
     "b5c3_charging_priority": (0x4104, ("PNG", "OPV", "PVF")),
+}
+SWITCHES = {"b5c3_power_saving": 0x412A, "b5c3_buzzer_muted": 0x4130}
+SOC = {
+    "b5c3_low_shutdown_soc": (0x4120, [*range(5, 11), *range(15, 51, 5)]),
+    "b5c3_transfer_to_grid_soc": (0x4122, range(10, 91)),
+    "b5c3_secondary_cutoff_soc": (0x414B, range(5, 91)),
+}
+SETTINGS = {
+    "setting_output_priority": "PGB", "setting_charging_priority": "PNG",
+    "setting_power_saving": "Off", "setting_buzzer_muted": "On",
+    "setting_low_shutdown_soc": "10%", "setting_transfer_to_grid_soc": "20%",
+    "setting_secondary_cutoff_soc": "60%",
 }
 
 
@@ -84,12 +98,12 @@ class B5C3Tests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.requests(send), [(3, 0x38, 2), (3, 0x80, 1)])
             self.assertEqual(inverter.variant_key, ENTRY)
             self.assertTrue(inverter.details["catalog_detection"]["provisional_identity"])
-            self.assertEqual({c.key for c in inverter.capabilities}, set(PRIORITIES))
+            self.assertEqual({c.key for c in inverter.capabilities}, set(PRIORITIES) | set(SWITCHES) | set(SOC))
             send.reset_mock()
             result = await self.driver.async_read_values(transport, inverter)
             self.assertEqual(self.requests(send), FAST + ROTATING)
             self.assertEqual(result.values, {
-                "setting_output_priority": "PGB", "setting_charging_priority": "PNG",
+                **SETTINGS,
                 "grid_voltage": 229.4, "grid_current": 9.87, "grid_frequency": 49.96,
                 "output_voltage": 230.5, "output_current": 5.79, "output_frequency": 50.01,
                 "output_power": 1250, "output_apparent_power": 1335, "output_load_percent": 19.3,
@@ -122,7 +136,7 @@ class B5C3Tests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(self.requests(send), FAST + [page])
                 self.assertEqual(result.values["setting_output_priority"], "PGB")
             self.assertEqual(result.values["load_energy_total"], 1966.11)
-            self.assertEqual(len(result.values), 35)
+            self.assertEqual(len(result.values), 33 + len(SETTINGS))
             fresh = await self.driver.async_read_values(transport, inverter, runtime_state={})
             self.assertFalse({"battery_soc_raw", "bms_connection_status", *BMS} & fresh.values.keys())
 
@@ -275,7 +289,7 @@ class B5C3Tests(unittest.IsolatedAsyncioTestCase):
         })
         self.assertIsNone(entities["battery_soc_raw"].unit)
         self.assertEqual(entities["bms_soc"].unit, "%")
-        self.assertEqual(set(entities) | {"setting_output_priority", "setting_charging_priority"},
+        self.assertEqual(set(entities) | set(SETTINGS),
                          {s.key for specs in schema.spec_sets.values() for s in specs})
         self.assertFalse({"battery_current", "battery_soc", "battery_power", "grid_power"} & entities.keys())
         self.assertEqual([(b.function, b.start, b.count) for b in schema.blocks], FAST + ROTATING)
@@ -284,15 +298,21 @@ class B5C3Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(list(surface.support_capture.ranges), [(b.start, b.count) for b in schema.blocks])
         self.assertFalse(any(b.prime_controls for b in schema.blocks))
 
-    async def test_priorities_are_opt_in_and_write_only_the_requested_register(self):
+    async def test_all_settings_are_opt_in_and_write_only_the_requested_register(self):
         transport = self.transport(WORDS)
         with explicit_catalog_entry(ENTRY):
             inverter = await self.driver.async_probe(transport, self.target)
         state = {}
-        for key, (register, choices) in PRIORITIES.items():
+        controls = {key: (register, dict(enumerate(choices)))
+                    for key, (register, choices) in PRIORITIES.items()}
+        controls.update({key: (register, {0: "Off", 1: "On"}) for key, register in SWITCHES.items()})
+        for key, (register, percentages) in SOC.items():
+            controls[key] = (register, {n: f"{n}%" for n in percentages} | {0xFFF1: "Disabled"})
+        for key, (register, choices) in controls.items():
             cap = inverter.get_capability(key)
             self.assertEqual(cap.register, register)
-            self.assertEqual(cap.enum_value_map, dict(enumerate(choices)))
+            self.assertEqual(cap.value_kind, "bool" if key in SWITCHES else "enum")
+            self.assertEqual(cap.enum_value_map, choices)
             self.assertTrue(cap.experimental and cap.requires_confirm)
             self.assertFalse(cap.tested or cap.enabled_default)
             for mode in ("read_only", "auto", "full"):
@@ -302,13 +322,16 @@ class B5C3Tests(unittest.IsolatedAsyncioTestCase):
                 )
             self.assertFalse(cap.runtime_state({}).editable)
             self.assertFalse(cap.runtime_state({cap.value_key: "Unknown"}).editable)
-            for code, label in enumerate(choices):
+            # Return from the final choice (Disabled for SOC thresholds) to
+            # the original value and check an independent uncached reading.
+            original = WORDS[register]
+            for code, label in (*choices.items(), (original, choices[original])):
                 before = dict(transport._registers)
                 with self.subTest(key=key, label=label), patch.object(
                     transport, "async_send_forward", wraps=transport.async_send_forward,
                 ) as send, patch("asyncio.sleep", new_callable=AsyncMock):
                     result = await self.driver.async_write_capability(
-                        transport, inverter, key, label, runtime_state=state,
+                        transport, inverter, key, bool(code) if key in SWITCHES else label, runtime_state=state,
                     )
                     self.assertEqual(self.requests(send), [(fc, register, 1) for fc in (3, 16, 3)])
                     self.assertEqual(transport._registers, before | {register: code})
@@ -316,8 +339,64 @@ class B5C3Tests(unittest.IsolatedAsyncioTestCase):
                 read = await self.driver.async_read_values(transport, inverter, runtime_state=state)
                 self.assertEqual(read.values[cap.value_key], label)
                 self.assertTrue(cap.runtime_state(read.values).editable)
-                fresh = await self.driver.async_read_values(transport, inverter, runtime_state={})
+                fresh = await self.driver.async_read_values(transport, inverter)
                 self.assertEqual(fresh.values[cap.value_key], label)
+            self.assertEqual(transport._registers, WORDS)
+
+    async def test_ambiguous_switch_words_and_unknown_thresholds_are_never_rewritten(self):
+        transport = self.transport(WORDS)
+        with explicit_catalog_entry(ENTRY):
+            inverter = await self.driver.async_probe(transport, self.target)
+        for key, bad_codes in (
+            ("b5c3_power_saving", (2, 0xFFF1, 0xFFFF)),
+            ("b5c3_buzzer_muted", (2, 0x8001, 0xFFFF)),
+            ("b5c3_low_shutdown_soc", (4, 11, 14, 16, 51, 0xFFFF)),
+            ("b5c3_transfer_to_grid_soc", (9, 91, 100, 0xFFFF)),
+            ("b5c3_secondary_cutoff_soc", (4, 91, 0xFFFF)),
+        ):
+            cap = inverter.get_capability(key)
+            for bad in bad_codes:
+                transport._registers.update(WORDS)
+                state = {}
+                for _ in ROTATING:
+                    good = await self.driver.async_read_values(transport, inverter, runtime_state=state)
+                self.assertTrue(cap.runtime_state(good.values).editable)
+                transport._registers[cap.register] = bad
+                with self.subTest(key=key, bad=bad), patch.object(
+                    transport, "async_send_forward", wraps=transport.async_send_forward,
+                ) as send:
+                    with self.assertRaises(ValueError):
+                        await self.driver.async_write_capability(transport, inverter, key, bad)
+                    send.assert_not_awaited()
+                    with self.assertRaises(CapabilityPreWriteReadError):
+                        await self.driver.async_write_capability(
+                            transport, inverter, key, True if key in SWITCHES else "15%", runtime_state=state,
+                        )
+                    self.assertEqual(self.requests(send), [(3, cap.register, 1)])
+                    self.assertEqual(transport._registers[cap.register], bad)
+                after = await self.driver.async_read_values(transport, inverter, runtime_state=state)
+                self.assertNotIn(cap.value_key, after.values)
+                fresh = await self.driver.async_read_values(transport, inverter)
+                self.assertIsNone(fresh.values[cap.value_key])
+                self.assertFalse(cap.runtime_state(fresh.values).editable)
+                self.assertEqual(fresh.values["grid_voltage"], 229.4)
+
+    async def test_new_pages_expire_independently_and_never_write_to_reverting_neighbors(self):
+        transport = self.transport(WORDS)
+        with explicit_catalog_entry(ENTRY):
+            inverter = await self.driver.async_probe(transport, self.target)
+        state = {}
+        for missing in (None, 0x412A, 0x4130, 0x4121, 0x414B, None):
+            transport._registers.update(WORDS)
+            if missing:
+                del transport._registers[missing]
+            for _ in ROTATING:
+                read = await self.driver.async_read_values(transport, inverter, runtime_state=state)
+            for cap in inverter.capabilities:
+                self.assertNotIn(cap.register, (0x4121, 0x4124, 0x4142))
+                lost = missing == cap.register or (missing == 0x4121 and cap.register in (0x4120, 0x4122))
+                self.assertEqual(cap.runtime_state(read.values).editable, not lost)
+                self.assertEqual(read.values.get(cap.value_key), None if lost else SETTINGS[cap.value_key])
 
     async def test_missing_page_or_unknown_code_cannot_reuse_a_cached_priority(self):
         for bad in (None, 4, 65535):

@@ -440,8 +440,8 @@ Runtime descriptors with no specific commercial model record. These are generic 
   - Coverage notes:
     - 21 measurements enabled by default: grid, load, battery voltage, PV1 and daily/lifetime grid import, grid feed-in, load and PV counters. Counters are high word first, 0.01 kWh.
     - PV1 power uses 0x0096 × 0x0097 / 1000 W from one reply. The PL owner reports that 0x0098 can include battery discharge.
-    - Five fixed FC03 reads and at most one of eleven rotating pages per poll. The 12 opt-in diagnostics cover raw 0x0098, three battery registers, BMS link status and seven readings from 0x0088–0x008E. Only status 1 qualifies the next BMS page.
-    - Full Control only: Output Priority (0x4102) and Charging Priority (0x4104) are disabled by default. Single-word FC16 with FC03 before and after. Wired changes reported by the owner, not verified through this integration.
+    - Five fixed FC03 reads and at most one of fifteen rotating pages per poll. The 12 opt-in diagnostics cover raw 0x0098, three battery registers, BMS link status and seven readings from 0x0088–0x008E. Only status 1 qualifies the next BMS page.
+    - Full Control only: output and charging priorities, power saving, buzzer mute, low SOC shutdown, transfer to grid SOC and secondary output cutoff SOC. All seven are disabled by default. Single-word FC16 with FC03 before and after. Wired changes reported by the owner, not verified through this integration.
 - Summary: SmartValue protocol 46531 corresponds to EyeBond B5C3. The owner reports using the JSDSolar wired map. This experimental manual profile shares INV-Modbus measurements with FGI, but not its identity, polling ranges or settings. Stock Wi-Fi forwarding remains unverified. Not the PI30 installation in the same issue.
 - Variants:
   - `gootu_b5c3` — EyeBond B5C3 public 6.5K (manual)
@@ -450,7 +450,7 @@ Runtime descriptors with no specific commercial model record. These are generic 
     - `gootu_b5c3` → surface `gootu_b5c3_priorities` (driver modbus_catalog, variant gootu_b5c3)
       - Protocol: modbus_catalog | Detection: anchors (identity.fgi_model_hi=0; identity.fgi_model_lo=0; identity.b5c3_battery_decivolts=)
       - Tier: full | Read-only: no | Profile: modbus_catalog/gootu_b5c3.json | Schema: gootu_b5c3/base.json
-      - Capabilities: 2 (untested 2); support tiers: conditional 2 | Telemetry: 33 measurements, 0 binary sensors
+      - Capabilities: 7 (untested 7); support tiers: conditional 7 | Telemetry: 33 measurements, 0 binary sensors
 - Known limitations:
   - A wired ESPHome adaptation is owner-reported on the PL. The reference wired monitor was tested on the non-PL. Neither proves that HA can reach these registers through the stock PL logger.
   - The explicit live probe requires the public/6.5K words and a nonzero, plausible battery voltage. A missing battery reading cannot qualify the map. These are compatibility checks, not a unique model ID.

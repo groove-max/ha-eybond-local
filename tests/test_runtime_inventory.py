@@ -59,7 +59,7 @@ class RuntimeInventoryTests(unittest.TestCase):
 
         self.assertEqual(summary["profiles"], len(inventory["profiles"]))
         self.assertEqual(summary["profiles"], 37)
-        self.assertEqual(summary["capabilities"], 1396)
+        self.assertEqual(summary["capabilities"], 1401)
         # The separate PV3300 surface adds 27 controls: four owner-confirmed,
         # 23 untested. The common MUST surface remains wholly untested.
         # W-Pro adds five numeric controls and OP2 permission, all conditional;
@@ -71,16 +71,16 @@ class RuntimeInventoryTests(unittest.TestCase):
         # two previously tested and 33 conditional/untested. DF00 is deferred.
         # The 5KU write replay independently pins the tested subset.
         # Issue #112 adds 40 conditional controls and one blocked topology selector.
-        self.assertEqual(summary["validation_state_counts"], {"tested": 503, "untested": 893})
+        self.assertEqual(summary["validation_state_counts"], {"tested": 503, "untested": 898})
         self.assertEqual(
             summary["support_tier_counts"],
-            {"blocked": 32, "conditional": 895, "standard": 469},
+            {"blocked": 32, "conditional": 900, "standard": 469},
         )
 
         profile_by_key = {item["profile_key"]: item for item in inventory["profiles"]}
         gootu = profile_by_key["modbus_catalog/gootu_b5c3.json"]
-        self.assertEqual(gootu["validation_state_counts"], {"untested": 2})
-        self.assertEqual(gootu["support_tier_counts"], {"conditional": 2})
+        self.assertEqual(gootu["validation_state_counts"], {"untested": 7})
+        self.assertEqual(gootu["support_tier_counts"], {"conditional": 7})
         self.assertEqual(
             profile_by_key["modbus_catalog/fgi_5ku.json"]["validation_state_counts"],
             {"tested": 43, "untested": 31},

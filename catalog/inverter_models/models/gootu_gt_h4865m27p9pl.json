@@ -15,8 +15,8 @@
     "notes": [
       "21 measurements enabled by default: grid, load, battery voltage, PV1 and daily/lifetime grid import, grid feed-in, load and PV counters. Counters are high word first, 0.01 kWh.",
       "PV1 power uses 0x0096 × 0x0097 / 1000 W from one reply. The PL owner reports that 0x0098 can include battery discharge.",
-      "Five fixed FC03 reads and at most one of eleven rotating pages per poll. The 12 opt-in diagnostics cover raw 0x0098, three battery registers, BMS link status and seven readings from 0x0088–0x008E. Only status 1 qualifies the next BMS page.",
-      "Full Control only: Output Priority (0x4102) and Charging Priority (0x4104) are disabled by default. Single-word FC16 with FC03 before and after. Wired changes reported by the owner, not verified through this integration."
+      "Five fixed FC03 reads and at most one of fifteen rotating pages per poll. The 12 opt-in diagnostics cover raw 0x0098, three battery registers, BMS link status and seven readings from 0x0088–0x008E. Only status 1 qualifies the next BMS page.",
+      "Full Control only: output and charging priorities, power saving, buzzer mute, low SOC shutdown, transfer to grid SOC and secondary output cutoff SOC. All seven are disabled by default. Single-word FC16 with FC03 before and after. Wired changes reported by the owner, not verified through this integration."
     ]
   },
   "known_limitations": [

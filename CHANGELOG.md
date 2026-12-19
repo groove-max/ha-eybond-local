@@ -22,9 +22,10 @@ the GitHub release body should be rendered from the matching version section her
   21 default readings and 12 optional diagnostics (#18). PV1 power uses
   voltage and current from the same reply because register 0x0098 may
   include battery discharge. BMS readings require a normal link status.
-  Two experimental selects, Output Priority and Charging Priority, require
-  Full Control and are disabled by default. Writes through this integration
-  and the original Wi-Fi logger remain unverified. This is not the
+  Seven experimental settings (two priorities, power saving, buzzer mute
+  and three SOC thresholds) require Full Control and are disabled by
+  default. Unknown codes block the corresponding write. Writes through
+  this integration and the original Wi-Fi logger remain unverified. This is not the
   JSY-H4862E120-D installation in the same issue.
 - Document the Anenji ANJ-4.2KW-24V-WIFI (Protocol 11, 0x7801) and separate
   the three tested controls from protected cloud command mapping (#77, #94).

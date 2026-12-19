@@ -1,7 +1,7 @@
 {
   "extends": "../inv_modbus/telemetry.json",
   "schema_key": "gootu_b5c3_base",
-  "title": "EyeBond B5C3 (6.5K) telemetry and source priorities",
+  "title": "EyeBond B5C3 (6.5K) telemetry and settings",
   "driver_key": "modbus_catalog",
   "protocol_family": "gootu_b5c3",
   "blocks": [
@@ -11,6 +11,10 @@
     {"key": "output_energy", "start": 545, "count": 2},
     {"key": "load", "start": 88, "count": 6},
     {"key": "control_priorities", "start": 16642, "count": 3, "clear_on_error": true},
+    {"key": "control_power_saving", "start": 16682, "count": 1, "clear_on_error": true},
+    {"key": "control_buzzer_muted", "start": 16688, "count": 1, "clear_on_error": true},
+    {"key": "control_soc_thresholds", "start": 16672, "count": 3, "clear_on_error": true},
+    {"key": "control_secondary_cutoff", "start": 16715, "count": 1, "clear_on_error": true},
     {"key": "control_output_total", "start": 551, "count": 2},
     {"key": "control_grid_feed_day", "start": 439, "count": 2},
     {"key": "control_grid_feed_total_import_day", "start": 445, "count": 4},
@@ -39,8 +43,13 @@
       {"key": "output_load_percent", "unavailable_values": [-1, 32767]}
     ],
     "controls": [
-      {"key": "setting_output_priority", "register": 16642, "enum_map": {"0": "GPB", "1": "PGB", "2": "PBG", "3": "MKS"}, "word_range": [0, 3]},
-      {"key": "setting_charging_priority", "register": 16644, "enum_map": {"0": "PNG", "1": "OPV", "2": "PVF"}, "word_range": [0, 2]},
+      {"key": "setting_output_priority", "register": 16642, "word_range": [0, 3]},
+      {"key": "setting_charging_priority", "register": 16644, "word_range": [0, 2]},
+      {"key": "setting_power_saving", "register": 16682, "word_range": [0, 1]},
+      {"key": "setting_buzzer_muted", "register": 16688, "word_range": [0, 1]},
+      {"key": "setting_low_shutdown_soc", "register": 16672, "word_range": [5, 65521]},
+      {"key": "setting_transfer_to_grid_soc", "register": 16674, "word_range": [10, 65521]},
+      {"key": "setting_secondary_cutoff_soc", "register": 16715, "word_range": [5, 65521]},
       {"key": "grid_feed_day", "unavailable_values": [4294967295]},
       {"key": "grid_feed_total", "unavailable_values": [4294967295]},
       {"key": "grid_import_day", "unavailable_values": [4294967295]},

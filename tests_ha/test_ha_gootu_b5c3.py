@@ -1,4 +1,4 @@
-"""Manual B5C3: HA setup, reload and select services on a synthetic Modbus bus."""
+"""Manual B5C3: HA setup, reload and select/switch services on a synthetic bus."""
 
 import asyncio
 from types import SimpleNamespace
@@ -21,7 +21,7 @@ from synthetic import SYNTHETIC_COLLECTOR_IP, SYNTHETIC_COLLECTOR_PN, SYNTHETIC_
 
 
 @pytest.mark.parametrize("mode", ["read_only", "auto", "full"])
-async def test_b5c3_manual_readings_and_priority_access(hass, fake_runtime, monkeypatch, mode):
+async def test_b5c3_manual_readings_and_control_access(hass, fake_runtime, monkeypatch, mode):
     from conftest import FakeRuntimeManager
 
     driver = ModbusCatalogDriver()
@@ -29,6 +29,7 @@ async def test_b5c3_manual_readings_and_priority_access(hass, fake_runtime, monk
     transport = FixtureTransport(
         registers={
             0x4102: 1, 0x4103: 2, 0x4104: 0,
+            0x4120: 10, 0x4121: 60, 0x4122: 20, 0x412A: 0, 0x4130: 1, 0x414B: 60,
             65: 1, 136: 523, 137: 0xFFFE, 138: 74, 139: 220, 140: 556, 141: 1000, 142: 742,
             56: 0, 57: 0, 80: 2312, 81: 222, 82: 5003, 128: 524,
             88: 2301, 89: 420, 90: 4999, 91: 901, 92: 966, 93: 145,
@@ -99,6 +100,7 @@ async def test_b5c3_manual_readings_and_priority_access(hass, fake_runtime, monk
         "bms_temperature": 22, "bms_cv_voltage": 55.6, "bms_rated_capacity": 100,
         "bms_remaining_capacity": 74.2,
     }
+    rotation = 15
     initial = {}
     for runtimes, setup in ((2, hass.config_entries.async_setup), (3, hass.config_entries.async_reload)):
         assert await setup(entry.entry_id)
@@ -115,7 +117,7 @@ async def test_b5c3_manual_readings_and_priority_access(hass, fake_runtime, monk
         # page. The remaining counters must appear without another reload.
         assert "pv_energy_total" not in entry.runtime_data.data.values
         assert "bms_soc" not in entry.runtime_data.data.values
-        for _ in range(10):
+        for _ in range(rotation - 1):
             await entry.runtime_data.async_refresh()
         await hass.async_block_till_done()
         assert len(fake_runtime) == runtimes
@@ -143,7 +145,7 @@ async def test_b5c3_manual_readings_and_priority_access(hass, fake_runtime, monk
             for key, value in optional.items():
                 assert float(hass.states.get(ids[key]).state) == value, key
             transport._registers[65] = 2
-            for _ in range(10):
+            for _ in range(rotation - 1):
                 await entry.runtime_data.async_refresh()
             assert hass.states.get(ids["bms_connection_status"]).state == "Serial lock"
             assert hass.states.get(ids["bms_soc"]).state == "unavailable"
@@ -157,28 +159,42 @@ async def test_b5c3_manual_readings_and_priority_access(hass, fake_runtime, monk
         if mode != "full":
             assert not controls
         else:
-            priorities = {
+            selects = {
                 f"{entry.entry_id}_select_b5c3_output_priority": ("PGB", "PBG", 0x4102, 2),
                 f"{entry.entry_id}_select_b5c3_charging_priority": ("PNG", "OPV", 0x4104, 1),
+                f"{entry.entry_id}_select_b5c3_low_shutdown_soc": ("10%", "15%", 0x4120, 15),
+                f"{entry.entry_id}_select_b5c3_transfer_to_grid_soc": ("20%", "25%", 0x4122, 25),
+                f"{entry.entry_id}_select_b5c3_secondary_cutoff_soc": ("60%", "Disabled", 0x414B, 0xFFF1),
             }
-            assert set(controls) == set(priorities)
-            for key, (current, option, register, code) in priorities.items():
+            switches = {
+                f"{entry.entry_id}_switch_b5c3_power_saving": ("off", "on", 0x412A, 1),
+                f"{entry.entry_id}_switch_b5c3_buzzer_muted": ("on", "off", 0x4130, 0),
+            }
+            assert set(controls) == set(selects) | set(switches)
+            for key, (current, option, register, code) in (selects | switches).items():
                 entity = controls[key]
-                assert entity.domain == "select"
+                assert entity.domain == ("select" if key in selects else "switch")
                 if not initial:
                     assert entity.disabled_by is er.RegistryEntryDisabler.INTEGRATION
                     registry.async_update_entity(entity.entity_id, disabled_by=None)
                     continue
                 assert hass.states.get(entity.entity_id).state == current
-                await hass.services.async_call(
-                    "select", "select_option", {"entity_id": entity.entity_id, "option": option},
-                    blocking=True,
-                )
+                data = {"entity_id": entity.entity_id}
+                if key in selects:
+                    data["option"] = option
+                    await hass.services.async_call("select", "select_option", data, blocking=True)
+                else:
+                    await hass.services.async_call("switch", f"turn_{option}", data, blocking=True)
                 await hass.async_block_till_done()
                 assert transport._registers[register] == code
                 assert transport._registers[0x4103] == 2
+                assert transport._registers[0x4121] == 60
                 assert hass.states.get(entity.entity_id).state == option
             if initial:
+                for _ in range(rotation):
+                    await entry.runtime_data.async_refresh()
+                for key, (_, option, _, _) in (selects | switches).items():
+                    assert hass.states.get(controls[key].entity_id).state == option
                 output = controls[f"{entry.entry_id}_select_b5c3_output_priority"].entity_id
                 for error, message in (
                     (ModbusError("exception_code:3"), "illegal_data_value"),
@@ -194,14 +210,16 @@ async def test_b5c3_manual_readings_and_priority_access(hass, fake_runtime, monk
                     fail.assert_called_once()
                     await hass.async_block_till_done()
                     assert hass.states.get(output).state != "GPB"
-                    for _ in range(11):
+                    for _ in range(rotation):
                         await entry.runtime_data.async_refresh()
                     assert hass.states.get(output).state == "PBG"
-                transport._registers[0x4102] = 0xFFFF
-                for _ in range(11):
+                transport._registers.update({0x4102: 0xFFFF, 0x4130: 0x8001, 0x4120: 11, 0x414B: 0xFFFF})
+                for _ in range(rotation):
                     await entry.runtime_data.async_refresh()
                 assert hass.states.get(output).state == "unavailable"
-                assert hass.states.get(entity.entity_id).state == "OPV"
+                for key, (_, option, register, _) in (selects | switches).items():
+                    expected_state = "unavailable" if register in (0x4102, 0x4130, 0x4120, 0x414B) else option
+                    assert hass.states.get(controls[key].entity_id).state == expected_state
         initial = ids
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()

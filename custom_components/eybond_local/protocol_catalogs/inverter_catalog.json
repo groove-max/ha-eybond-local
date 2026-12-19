@@ -1289,8 +1289,8 @@
    ]
   },
   "gootu_b5c3": {
-   "ranges": [[80, 3], [128, 1], [150, 3], [545, 2], [88, 6], [16642, 3], [551, 2], [439, 2], [445, 4], [453, 2], [615, 2], [621, 2], [129, 1], [132, 2], [65, 1], [136, 7]],
-   "notes": ["FC03 capture only. Includes source priorities (0x4102–0x4104), energy counters and battery/BMS diagnostics. No Wi-Fi pages. Raw 0x0098 is not an independent PV reading."]
+   "ranges": [[80, 3], [128, 1], [150, 3], [545, 2], [88, 6], [16642, 3], [16682, 1], [16688, 1], [16672, 3], [16715, 1], [551, 2], [439, 2], [445, 4], [453, 2], [615, 2], [621, 2], [129, 1], [132, 2], [65, 1], [136, 7]],
+   "notes": ["FC03 capture only. Includes priorities, power saving, buzzer mute, SOC thresholds, energy counters and battery/BMS diagnostics. No Wi-Fi pages. Raw 0x0098 is not an independent PV reading."]
   },
   "xindun_094b": {
    "ranges": [

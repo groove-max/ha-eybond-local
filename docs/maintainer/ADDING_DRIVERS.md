@@ -643,13 +643,20 @@ For example, FGI 5KU and GOOTU B5C3 both extend
 definitions, not a standalone device map. Each model supplies its own FC03
 blocks. The catalog driver's `controls` spec set and `control_*` blocks also
 schedule slow **readings**, such as energy counters. They do not grant write
-access. B5C3 has its own two-enum profile, not the FGI settings or detection
-rules. The priorities are experimental, untested and disabled by default.
-Their page uses `clear_on_error` to discard stale values even when the read
-is cancelled. Each selector requires a recognized value via `editable_if`.
-For built-in experimental catalog enums the driver also requires a live
-catalog match and a fresh single-word FC03 before FC16. Never write the
-three-word polling range: the middle register is unrelated.
+access. B5C3 has its own seven-setting profile, not the FGI settings or
+detection rules. Its settings pages use `clear_on_error` to discard stale
+values even when the read is cancelled.
+
+For experimental built-in Modbus choices, use a raw word in the schema
+and an explicit `enum_map` in the profile. The driver maps poll codes and
+write readbacks to the same labels. Profile option `require_known_choice`
+adds an `editable_if` condition for these labels without replacing any
+other rules. For switches, accept only whole words 0 and 1. For the SOC
+selectors, include the exact B5C3 percentages and 0xFFF1, not 0xFFFF.
+The driver requires a live catalog match and a fresh single-word FC03
+before FC16. Never write a three-word polling range: 0x4103 and 0x4121
+are not write targets. The owner's wired test also reported reversion
+at 0x4124 and 0x4142.
 
 Two opt-in rules in B5C3 illustrate handling ambiguous readings:
 

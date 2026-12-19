@@ -231,6 +231,23 @@ class ProfileLoaderTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse("0x0005", capability_key="x", word_count=1)
 
+    def test_known_choice_guard_uses_effective_labels_and_preserves_existing_rules(self) -> None:
+        raw = {
+            "key": "choice", "read_key": "state", "value_kind": "enum",
+            "enum_map": {"5": "5%", "15": "15%", "65521": "Disabled"},
+            "editable_if": [{"key": "ready", "operator": "truthy", "effect": "block"}],
+        }
+        defaults = {"require_known_choice": True}
+        cap = profile_loader._parse_capability(raw, {}, defaults, {})
+        self.assertFalse(cap.runtime_state({"state": "5%"}).editable)
+        for state in (None, "Unknown", 65535, "10%", "Disabled", "15%"):
+            with self.subTest(state=state):
+                self.assertEqual(cap.runtime_state({"ready": True, "state": state}).editable,
+                                 state in ("Disabled", "15%"))
+        for delta in ({"require_known_choice": 1}, {"enum_map": {}}, {"value_kind": "u16"}):
+            with self.subTest(delta=delta), self.assertRaisesRegex(ValueError, "invalid_known_choice_guard"):
+                profile_loader._parse_capability(raw | delta, {}, defaults, {})
+
     def test_rejects_unsafe_generic_capability_codec_shapes(self) -> None:
         base = {
             "profile_key": "bad_codec_profile",

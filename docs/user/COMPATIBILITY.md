@@ -44,7 +44,7 @@ Start with **Auto**. A full scan compares supported automatic candidates, not ev
 | Anenji ANJ-4200W-24V-W, Protocol 11 (`30724`) | [Check separate Output 1 and Output 2 readings](#anenji-30724). Do not select a different 4200 W profile by wattage alone. |
 | 099E/VPHB or a Q1-only device | Choose the matching manual read-only driver under **Polling and inverter detection** only after checking the protocol. |
 | LVYUAN TY-SIC-6.5KBE-W1 or Xindun LS-T (094B) | Use **Configure → Choose experimental inverter map** for the exact variant. These maps are read-only. Return the map selector to automatic to remove the choice. |
-| GOOTU GT-H4865M27P9PL, protocol 46531 (`B5C3`) | [Experimental manual map](#gootu-b5c3). Two optional priorities in Full Control only. The stock Wi-Fi logger is unverified. |
+| GOOTU GT-H4865M27P9PL, protocol 46531 (`B5C3`) | [Experimental manual map](#gootu-b5c3). Seven optional settings in Full Control only. The stock Wi-Fi logger is unverified. |
 | Anern FGI-S5000 (5KU, 24 V) without a factory logger | See the [tested ESP32-C3 collector example](https://github.com/groove-max/esp-eybond-collector/blob/main/docs/integrations/anern-fgi-s5000/README.md). Do not copy the wiring to another model based on the socket shape. |
 
 **VS10048AMN with a 48 V lead-acid bank (24 × 2 V):** if the manual Q1
@@ -70,7 +70,7 @@ return the map selector to automatic.
 The 21 default measurements cover the grid, load, battery voltage, PV1 and
 daily and lifetime energy counters for import, feed-in, load and PV. Normal
 polls read five fixed blocks and at most one extra block. A full rotation
-takes eleven polls. Enabling diagnostic entities does not add requests.
+takes fifteen polls. Enabling diagnostic entities does not add requests.
 
 **PV1 Power** uses voltage × current from the same reply. The owner reports
 that register `0x0098` can also include battery discharge. It is available
@@ -89,18 +89,31 @@ The 12 optional diagnostics are disabled by default:
   percentage, separate from inverter SOC. Negative temperatures are not
   shown because the reference maps disagree on the sign.
 
-**Source priorities (experimental).** Auto and Read Only do not expose
-controls. With **Full Control**, you can enable either of these disabled
-entities on the inverter's device page:
+**Experimental settings.** Auto and Read Only do not expose controls. In
+**Full Control**, enable individual entities on the inverter's device page.
+All seven are disabled by default:
 
 - **Output Priority** (`0x4102`): GPB, PGB, PBG, MKS. Switching sources can
   interrupt power to the load.
 - **Charging Priority** (`0x4104`): PNG, OPV, PVF. This selects charging
   sources, not a current limit.
+- **Power Saving** (`0x412A`): On enables low-power operation.
+- **Buzzer Muted** (`0x4130`): On means muted, not audible.
+- **Low SOC Shutdown** (`0x4120`): 5–10% in steps of 1%, then 15–50% in
+  steps of 5%.
+- **Transfer to Grid SOC** (`0x4122`): 10–90%.
+- **Secondary Output Cutoff SOC** (`0x414B`): 5–90%. Applies only to
+  the second output. Changing it does not enable that output.
+
+For the three SOC settings, **Disabled** turns off that threshold on the
+inverter. This is different from disabling an entity in HA. The wire code
+is `0xFFF1` (65521), not `0xFFFF`. These lists describe the protocol, not
+which combinations a particular firmware or battery setup will accept.
 
 The owner reported changes over a wired connection, not through this
-integration. If a priority is missing or unfamiliar, its selector is
-unavailable. Before writing, HA reads the target again (FC03), sends one
+integration. If a setting is missing or unfamiliar, its control is
+unavailable. Both switches require the entire word to be 0 or 1.
+Before writing, HA reads the target again (FC03), sends one
 word (FC16) only for a recognized setting and checks the result with FC03.
 If the acknowledgement is lost, check the inverter before trying again.
 A matching register is not proof of a physical transfer.

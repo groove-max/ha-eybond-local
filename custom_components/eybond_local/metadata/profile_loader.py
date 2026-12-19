@@ -281,6 +281,22 @@ def _parse_capability(
     if not choices:
         choices = tuple(_parse_choice(item) for item in resolved_raw.get("choices", []))
     enum_map = _parse_enum_map(resolved_raw.get("enum_map"))
+    editable_if = _resolve_conditions(resolved_raw.get("editable_if", []), named_conditions)
+    # Compile this into the ordinary UI and write-time condition list. The
+    # accepted labels must track the actual map, including sparse SOC codes.
+    require_known = resolved_raw.get("require_known_choice", False)
+    if type(require_known) is not bool or (
+        require_known and (resolved_raw.get("value_kind") not in {"enum", "bool"} or not enum_map)
+    ):
+        raise ValueError(f"invalid_known_choice_guard:{resolved_raw['key']}")
+    if require_known:
+        editable_if += (CapabilityCondition(
+            key=str(resolved_raw.get("read_key") or resolved_raw["key"]),
+            operator="in",
+            value=tuple(enum_map.values()),
+            reason="A recognized current setting must be read from the inverter first.",
+            effect="block",
+        ),)
     command_map = _parse_command_map(resolved_raw.get("command_map"))
     tested = bool(resolved_raw.get("tested", False))
     settle_ms = resolved_raw.get("write_settle_ms", 0)
@@ -352,7 +368,7 @@ def _parse_capability(
             for item in resolved_raw.get("safe_operating_modes", ("Power On", "Standby", "Fault"))
         ),
         visible_if=_resolve_conditions(resolved_raw.get("visible_if", []), named_conditions),
-        editable_if=_resolve_conditions(resolved_raw.get("editable_if", []), named_conditions),
+        editable_if=editable_if,
         experimental=experimental,
         metadata_scope=metadata_scope,
         write_function=_optional_int(resolved_raw.get("write_function")),
