@@ -1,7 +1,7 @@
 """Required 0925 polling repairs saved skips through the real HA coordinator."""
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from ha_test_helpers import MockConfigEntry
 
 from custom_components.eybond_local.collector.metadata import build_collector_metadata_routes
 from custom_components.eybond_local.connection.models import EybondConnectionSpec

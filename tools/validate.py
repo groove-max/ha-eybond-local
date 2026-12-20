@@ -777,6 +777,33 @@ def run_ha(python_executable: str) -> None:
     )
 
 
+_RELEASE_HA_LANES = ("2026.2", "2026.12")
+
+
+def _release_ha_lanes(requested: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Check the interpreters, not just the version labels, before a long run."""
+    lanes = requested or [
+        (version, os.getenv(f"EYBOND_HA_{version.replace('.', '_')}_PYTHON", ""))
+        for version in _RELEASE_HA_LANES
+    ]
+    if (
+        sorted(version for version, _ in lanes) != sorted(_RELEASE_HA_LANES)
+        or not all(executable for _, executable in lanes)
+    ):
+        raise ValidationError(
+            f"release mode requires exactly the {' and '.join(_RELEASE_HA_LANES)} HA lanes; "
+            "pass --ha-lane twice or set EYBOND_HA_*_PYTHON"
+        )
+    for version, executable in lanes:
+        installed = subprocess.check_output(
+            (executable, "-c", "from importlib.metadata import version; print(version('homeassistant'))"),
+            text=True,
+        ).strip()
+        if not installed.startswith(version + "."):
+            raise ValidationError(f"HA {version} expected, found {installed} in {executable}")
+    return lanes
+
+
 def _parse_lane(value: str) -> tuple[str, str]:
     lane, separator, executable = value.partition("=")
     if not separator or not lane or not executable:
@@ -823,20 +850,7 @@ def main() -> int:
         elif args.mode == "ha":
             run_ha(args.ha_python)
         else:
-            lanes = list(args.ha_lane)
-            if not lanes:
-                for version, variable in (
-                    ("2026.2", "EYBOND_HA_2026_2_PYTHON"),
-                    ("2026.9", "EYBOND_HA_2026_9_PYTHON"),
-                ):
-                    executable = os.environ.get(variable, "")
-                    if executable:
-                        lanes.append((version, executable))
-            if {version for version, _executable in lanes} != {"2026.2", "2026.9"}:
-                raise ValidationError(
-                    "release mode requires exactly the 2026.2 and 2026.9 HA lanes; "
-                    "pass --ha-lane twice or set EYBOND_HA_*_PYTHON"
-                )
+            lanes = _release_ha_lanes(args.ha_lane)
             _run(
                 (
                     sys.executable,

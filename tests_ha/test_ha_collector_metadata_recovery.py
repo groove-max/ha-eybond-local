@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import zipfile
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from ha_test_helpers import MockConfigEntry
 
 from custom_components.eybond_local.collector.metadata import build_collector_metadata_routes
 from custom_components.eybond_local.collector.parameter_registry import FramedMetadataReadCursor

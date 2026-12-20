@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock
 import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from ha_test_helpers import MockConfigEntry
 
 from custom_components.eybond_local import _ENTRY_SCHEMA_VERSION
 from custom_components.eybond_local.const import DOMAIN

@@ -43,15 +43,25 @@ provided:
 ```bash
 python3 tools/validate.py release \
   --ha-lane 2026.2=/path/to/ha-2026.2/bin/python \
-  --ha-lane 2026.9=/path/to/ha-2026.9/bin/python
+  --ha-lane 2026.12=/path/to/ha-2026.12/bin/python
 ```
 
 The same paths can be supplied through `EYBOND_HA_2026_2_PYTHON` and
-`EYBOND_HA_2026_9_PYTHON`.
+`EYBOND_HA_2026_12_PYTHON`. Release validation checks the installed Core
+version in both interpreters before starting the suites.
 
-The current lane is pinned by `requirements-test-ha-2026.9.txt` to a matched
-Home Assistant 2026.9.1 test stack. It replaces the 2026.7 lane, not an additional
-per-change environment. Device-registry regressions must exercise entry-scoped
+Use separate virtual environments. The plugins provide overlapping fixtures;
+never install both in one environment.
+
+| Lane | Python | Requirements | When |
+| --- | --- | --- | --- |
+| 2026.12.3 | 3.14.2+ | `requirements-test-ha-2026.12.txt` (official `pytest-homeassistant` with Bluetooth) | Every change and release |
+| 2026.2.3 | 3.13 | `requirements-test-ha-2026.2.txt` (legacy `pytest-homeassistant-custom-component`) | Nightly, manual and release checks |
+
+The current lane replaces 2026.9. The [official plugin](https://pypi.org/project/pytest-homeassistant/2026.12.3/)
+pins the matching Core release. Both lanes use the same test files and import
+the real helpers via `tests_ha/ha_test_helpers.py`.
+Device-registry regressions must exercise entry-scoped
 identifiers and assert that the integration emits no deprecated-API warnings.
 
 `affected` is intentionally explicit rather than pretending to be a complete

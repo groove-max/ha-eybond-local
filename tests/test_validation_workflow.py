@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -11,6 +12,27 @@ if str(REPO_ROOT) not in sys.path:
 
 
 from tools.validate import affected_test_files
+from tools import validate
+
+
+class ReleaseLaneTests(unittest.TestCase):
+    def test_match_both_configured_interpreters_before_validation(self):
+        with (
+            patch.dict(validate.os.environ, {
+                "EYBOND_HA_2026_2_PYTHON": "legacy",
+                "EYBOND_HA_2026_12_PYTHON": "current",
+            }, clear=True),
+            patch.object(validate.subprocess, "check_output", side_effect=["2026.2.3\n", "2026.12.3\n"]),
+        ):
+            self.assertEqual(validate._release_ha_lanes([]), [("2026.2", "legacy"), ("2026.12", "current")])
+
+    def test_reject_mislabeled_or_duplicate_lanes(self):
+        lanes = [("2026.2", "old"), ("2026.12", "wrong")]
+        with patch.object(validate.subprocess, "check_output", side_effect=["2026.2.3", "2026.9.1"]):
+            with self.assertRaisesRegex(validate.ValidationError, r"2026\.12 expected, found 2026\.9"):
+                validate._release_ha_lanes(lanes)
+            with self.assertRaisesRegex(validate.ValidationError, "exactly"):
+                validate._release_ha_lanes([*lanes, lanes[0]])
 
 
 class AffectedValidationSelectionTests(unittest.TestCase):

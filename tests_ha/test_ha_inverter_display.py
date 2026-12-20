@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr, entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from ha_test_helpers import MockConfigEntry
 
 from custom_components.eybond_local.const import (
     DOMAIN, CONF_INVERTER_DISPLAY_MANUFACTURER as BRAND, CONF_INVERTER_DISPLAY_MODEL as MODEL,

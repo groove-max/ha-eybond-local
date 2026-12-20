@@ -2,7 +2,7 @@
 from unittest.mock import patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from ha_test_helpers import MockConfigEntry
 
 from custom_components.eybond_local.integration_metadata import _async_self_heal_server_ip
 from test_ha_config_flow import collector_entry

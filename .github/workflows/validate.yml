@@ -56,7 +56,7 @@ jobs:
   # runs on every change; the older compatibility lane remains a nightly and
   # manually-triggered release check.
   ha-current-tests:
-    name: HA Runtime Tests (2026.9)
+    name: HA Runtime Tests (2026.12)
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -66,13 +66,13 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
-          cache-dependency-path: requirements-test-ha-2026.9.txt
+          cache-dependency-path: requirements-test-ha-2026.12.txt
       - name: Install Home Assistant test stack
         run: |
           python3 -m pip install --upgrade pip
-          python3 -m pip install -r requirements-test-ha-2026.9.txt
+          python3 -m pip install -r requirements-test-ha-2026.12.txt
       - name: Show resolved Home Assistant stack
-        run: python3 -m pip list | grep -Ei '^(homeassistant|pytest|pytest-asyncio|pytest-socket|pytest-homeassistant-custom-component|bleak) '
+        run: python3 -m pip list | grep -Ei '^(homeassistant|pytest|pytest-asyncio|pytest-socket|pytest-homeassistant|bleak|bleak-retry-connector) '
       - name: Run Home Assistant integration tests
         # Explicit -c: the repo-root pytest.ini disables the Home Assistant
         # plugin for the stub-based suite, which this suite must NOT inherit.
@@ -96,6 +96,6 @@ jobs:
           python3 -m pip install --upgrade pip
           python3 -m pip install -r requirements-test-ha-2026.2.txt
       - name: Show resolved Home Assistant stack
-        run: python3 -m pip list | grep -Ei '^(homeassistant|pytest|pytest-asyncio|pytest-socket|pytest-homeassistant-custom-component|bleak) '
+        run: python3 -m pip list | grep -Ei '^(homeassistant|pytest|pytest-asyncio|pytest-socket|pytest-homeassistant-custom-component|bleak|bleak-retry-connector) '
       - name: Run Home Assistant integration tests
         run: python3 -m pytest -c tests_ha/pytest.ini tests_ha -q

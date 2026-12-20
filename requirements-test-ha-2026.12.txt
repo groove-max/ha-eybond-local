@@ -1,0 +1,6 @@
+# Current real Home Assistant lane (Python 3.14.2+). The official plugin
+# pins Core to the same version. Include the HA Bluetooth test dependencies.
+# Install in a separate environment from the 2026.2 legacy plugin.
+pytest-homeassistant[bluetooth]==2026.12.3
+# Keep the lifecycle suite's explicit deadlines enforced on the new plugin.
+pytest-timeout==2.4.0
