@@ -4,12 +4,13 @@ Local monitoring and supported controls for solar inverters with **EyeBond-compa
 
 [Українська](README.uk.md) · [Documentation](https://groove-max.github.io/ha-eybond-local/en/) · [Compatibility](docs/user/COMPATIBILITY.md) · [Get help](docs/user/HELP.md)
 
-[![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=groove-max&repository=ha-eybond-local&category=integration)
 [![Latest release](https://img.shields.io/github/v/release/groove-max/ha-eybond-local?label=latest)](https://github.com/groove-max/ha-eybond-local/releases/latest)
 [![Validate](https://github.com/groove-max/ha-eybond-local/actions/workflows/validate.yml/badge.svg)](https://github.com/groove-max/ha-eybond-local/actions/workflows/validate.yml)
 [![License: MPL 2.0](https://img.shields.io/badge/License-MPL_2.0-brightgreen.svg)](LICENSE)
 
-[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=groove-max&repository=ha-eybond-local&category=integration)
+<!-- ha-marketplace:exclude-start -->
+[![Open EyeBond Local in Marketplace or HACS](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=groove-max&repository=ha-eybond-local&category=integration)
+<!-- ha-marketplace:exclude-end -->
 
 <a id="is-this-integration-for-my-inverter"></a>
 <a id="what-it-does"></a>
@@ -31,9 +32,13 @@ Local monitoring and supported controls for solar inverters with **EyeBond-compa
 
 **Already installed?** [Update in place and check RC1 automations](docs/user/INSTALLATION.md#upgrade). Keep your entry and skip the setup steps below.
 
-1. In **HACS → Custom repositories**, add `https://github.com/groove-max/ha-eybond-local` as an **Integration**. Download EyeBond Local. [Manual installation](docs/user/INSTALLATION.md) also works.
-2. Restart Home Assistant. Open **Settings → Devices & Services → Add Integration → EyeBond Local**.
-3. Select the network that reaches the collector and scan. Add the identified collector, then let HA identify the inverter. Compare live PV, battery, load and grid readings with the display before enabling controls.
+<!-- ha-marketplace:exclude-start -->
+Use **Settings → Marketplace** (HA 2026.11 or newer) or **HACS** on older versions. [Open EyeBond Local](https://my.home-assistant.io/redirect/hacs_repository/?owner=groove-max&repository=ha-eybond-local&category=integration), add it as a custom integration if prompted, then install it. [Other installation methods](docs/user/INSTALLATION.md).
+<!-- ha-marketplace:exclude-end -->
+
+After installation, restart HA if prompted. If setup does not open, go to **Settings → Devices & Services → Add Integration → EyeBond Local**.
+
+Select the network that reaches the collector and scan. Add the identified collector, then let HA identify the inverter. Compare live PV, battery, load and grid readings with the display before enabling controls.
 
 [Latest published version](https://github.com/groove-max/ha-eybond-local/releases/latest) · [Release notes](https://github.com/groove-max/ha-eybond-local/releases). An RC in the regular release channel is still a candidate, not the final 0.3.0.
 

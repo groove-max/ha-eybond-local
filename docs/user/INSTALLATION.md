@@ -6,15 +6,15 @@ EyeBond Local is a **custom integration** for Home Assistant (HA), not an app or
 
 ## Choose the version first
 
-- **Normal use:** use the [latest published release](https://github.com/groove-max/ha-eybond-local/releases/latest). Check the tag in HACS before downloading. A version marked **RC** is still a release candidate, even when offered without the beta switch.
+- **Normal use:** use the [latest published release](https://github.com/groove-max/ha-eybond-local/releases/latest). Check the version before installing. A version marked **RC** is still a release candidate, even when offered without the pre-release switch.
 - **Testing a fix:** use [the exact build requested by the maintainer](#testing-main). The website follows `main`; a catalog entry or a menu described here may be newer than your installed version.
 - **Returning to an older build:** use a specific [published tag](https://github.com/groove-max/ha-eybond-local/releases) and your matching backup. Cloud Bridge and regular Bluetooth polling are outside the 0.3 series.
 
 <a id="upgrade"></a>
 ## Updating and going back
 
-1. Note **Integration build** at the top of **Configure**. If your version has no build label, use the installed version in HACS. Record the operating mode and a few entity IDs used by automations. Keep a current HA backup. If a capture or learning run is active, finish it and check the recovery status first.
-2. Install the chosen version **over the existing installation** through HACS, or replace the complete component directory manually. Do not delete the integration entry or its storage files.
+1. Note **Integration build** at the top of **Configure**. If your version has no build label, check the installed version in Marketplace or HACS. Record the operating mode and a few entity IDs used by automations. Keep a current HA backup. If a capture or learning run is active, finish it and check the recovery status first.
+2. Install the chosen version **over the existing installation** through Marketplace or HACS, or replace the complete component directory manually. Do not delete the integration entry or its storage files.
 3. **Restart Home Assistant**, not just the integration. Open **Configure** again and verify the version. If available, keep the commit and short `sha256:` source ID. They identify the integration, not the collector firmware.
 4. Confirm fresh values on the existing entities and check that the intended controls, polling interval and mode are still selected. If you use the vendor cloud, check the time of a **new** reading there separately.
 
@@ -45,7 +45,17 @@ You can review these references without changing mode or sending a test command.
 
 Keep the log and build ID, check for duplicate folders, then reinstall the previously working version and restart. Restore the matching backup if needed. Replacing files does not undo changes to a physical collector endpoint or settle a pending recovery.
 
+## Install with Marketplace (HA 2026.11 or newer)
+
+1. [Open EyeBond Local](https://my.home-assistant.io/redirect/hacs_repository/?owner=groove-max&repository=ha-eybond-local&category=integration) in your HA as an administrator. Alternatively, go to **Settings → Marketplace → Add from link** and enter `https://github.com/groove-max/ha-eybond-local`.
+2. If asked, connect GitHub and confirm adding the custom repository. Choose **Integration** if prompted for the type. GitHub is for downloading and updating the custom repository, not for communicating with the inverter.
+3. Check the version and select **Install**. Restart HA if prompted. If setup does not open, go to **Settings → Devices & Services → Add Integration → EyeBond Local**. Continue to [first connection](GETTING_STARTED.md).
+
+Already installed through HACS? [Marketplace carries over existing installations](https://www.home-assistant.io/integrations/marketplace/#coming-from-hacs). Do not add the collector again.
+
 ## Install with HACS
+
+For HA versions before 2026.11 with HACS installed:
 
 1. Open HACS and choose **Custom repositories**. Add `https://github.com/groove-max/ha-eybond-local` with category **Integration**. [Open repository in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=groove-max&repository=ha-eybond-local&category=integration).
 2. Find **EyeBond Local**, check the version and download it. Restart HA.
