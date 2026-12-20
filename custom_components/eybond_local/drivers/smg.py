@@ -48,6 +48,7 @@ from .local_register_evidence import (
     async_capture_modbus_snapshot,
 )
 from .read_result import DriverReadMode, DriverReadResult
+from .smg_clock import ClockPoll, reset_clock_history
 from .modbus_write_error import ModbusWriteErrorMixin
 from .support_marker import DriverSupportMarker, DriverSupportWorkflow
 from .capability_codec import (
@@ -566,6 +567,7 @@ class SmgModbusDriver(ModbusWriteErrorMixin, InverterDriver):
         config_fields = _specs_for_block(schema.spec_set("config"), config_block_start, config_block_count)
         aux_config_fields = schema.spec_set("aux_config")
         supplemental_fields = schema.spec_sets.get("supplemental", ())
+        clock = ClockPoll.begin(aux_config_fields, inverter, runtime_state, now_monotonic)
         fault_code_names = schema.bit_labels_for("fault_code_names")
         warning_code_names = schema.bit_labels_for("warning_code_names")
 
@@ -580,7 +582,7 @@ class SmgModbusDriver(ModbusWriteErrorMixin, InverterDriver):
 
         config_block = await session.read_holding(config_block_start, config_block_count)
         values.update(_decode_block(config_block_start, config_block, config_fields))
-        values.update(await _read_optional_specs(session, aux_config_fields))
+        values.update(await _read_optional_specs(session, aux_config_fields, clock=clock))
         # Read disjoint model extensions only during polling, never for identity.
         # A rejected range must not turn into a series of single-register probes.
         supplemental_blocks = []
@@ -671,6 +673,8 @@ class SmgModbusDriver(ModbusWriteErrorMixin, InverterDriver):
             inverter.capabilities,
             all_polled_blocks,
         )
+        if clock is not None:
+            diagnostics.update(clock.finish())
         return DriverReadResult(
             values=values,
             mode=DriverReadMode.FULL,
@@ -729,6 +733,8 @@ class SmgModbusDriver(ModbusWriteErrorMixin, InverterDriver):
                 expected_value=native_value,
                 requested_words=tuple(int(word) for word in raw_words),
             )
+        if capability_key in ("inverter_date_write", "inverter_time_write"):
+            reset_clock_history(runtime_state)
         try:
             if capability.bitmask:
                 await session.write_holding(capability.register, [merged])
@@ -1140,6 +1146,8 @@ def _group_optional_specs(
 async def _read_optional_specs(
     session: ModbusSession,
     specs: tuple[RegisterValueSpec, ...],
+    *,
+    clock: ClockPoll | None = None,
 ) -> dict[str, Any]:
     decoded: dict[str, Any] = {}
 
@@ -1156,9 +1164,13 @@ async def _read_optional_specs(
                     if not _is_explicit_optional_register_rejection(fallback_exc):
                         raise
                     continue
+                if clock is not None:
+                    clock.observe(spec.register, raw_values)
                 decoded.update(_decode_block(spec.register, raw_values, (spec,)))
             continue
 
+        if clock is not None:
+            clock.observe(start_register, raw_values)
         decoded.update(_decode_block(start_register, raw_values, grouped_specs))
 
     return decoded

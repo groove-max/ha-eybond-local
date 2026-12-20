@@ -142,6 +142,26 @@ exception text. This diagnostic does not add reads or retries, change the
 selected map, or bypass validation. A model recognized from its identity words
 alone is not proof that the rest of the device can be read successfully.
 
+### Unexpected inverter clock rollover
+
+If **Inverter Time** jumps backwards within a minute (for example,
+`07:22:53 → 07:22:00 → 07:23:09`), let one more normal poll finish.
+Use **Create Support Archive** without live checks or a cloud refresh.
+In `support_bundle.json`, look for `runtime.metadata.smg_clock_rollover`.
+For a clock report you can share just this section.
+
+On SMG profiles with consecutive hour, minute and second registers
+(699–701 on ANENJI 0x8401), it contains the last complete example:
+the three raw words before the jump, during it and on the following poll.
+`elapsed_ms` is relative to the first poll's start. Each sample says whether
+the words arrived together (`block`) or in separate replies after the device
+rejected a block read (`individual`). It does not identify the cause.
+
+This uses only existing reads. It does not change the clock or filter the sensor.
+The example is held in memory. Export before reloading the entry, reconnecting
+the collector or syncing the clock. An absent section means no complete
+example was retained, not that the clock is correct.
+
 ### Optional live device checks
 
 Only **Run live device diagnostics for this archive** requests fresh device

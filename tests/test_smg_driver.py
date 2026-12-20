@@ -1278,6 +1278,102 @@ class SmgAnenjiVariantTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(values["inverter_date"], "2026-04-17")
         self.assertEqual(values["inverter_time"], "07:22:01")
 
+    async def test_clock_rollover_observes_only_actual_poll_words_and_read_path(self) -> None:
+        driver = SmgModbusDriver()
+        target = ProbeTarget(1, 255, 1)
+        requests = []
+
+        class Device(FixtureTransport):
+            split = False
+
+            def _handle_read_holding(self, payload):
+                start = int.from_bytes(payload[2:4], "big")
+                count = int.from_bytes(payload[4:6], "big")
+                requests.append((start, count))
+                if self.split and (start, count) == (696, 9):
+                    raise ModbusError("exception_code:2")
+                return super()._handle_read_holding(payload)
+
+        device = Device(registers={**self._anenji_registers(), 171: 0x8401},
+                        command_responses=None, probe_target=target)
+        inverter = await driver.async_probe(device, target)
+        state = {}
+        baseline = {}
+        for split in (False, True):
+            device.split = split
+            requests.clear()
+            await driver.async_read_values(device, inverter)
+            baseline[split] = requests.copy()
+        self.assertIn((696, 9), baseline[False])
+        self.assertNotIn((700, 1), baseline[False])
+        self.assertIn((700, 1), baseline[True])
+
+        async def poll(at, minute, second, split=False):
+            requests.clear()
+            device.split = split
+            device._registers.update({700: minute, 701: second})
+            result = await driver.async_read_values(device, inverter, runtime_state=state, now_monotonic=at)
+            self.assertEqual(requests, baseline[split])
+            self.assertEqual(result.values["inverter_time"], f"07:{minute:02d}:{second:02d}")
+            self.assertNotIn("smg_clock_rollover", result.values)
+            return result.diagnostics.get("smg_clock_rollover")
+
+        self.assertIsNone(await poll(0, 22, 53))
+        self.assertIsNone(await poll(7.2, 22, 0, split=True))
+        event = await poll(16.3, 23, 9)
+        self.assertEqual(event, {
+            "start_register": 699,
+            "samples": [
+                {"elapsed_ms": 0, "read": "block", "words": [7, 22, 53]},
+                {"elapsed_ms": 7200, "read": "individual", "words": [7, 22, 0]},
+                {"elapsed_ms": 16300, "read": "block", "words": [7, 23, 9]},
+            ],
+        })
+        self.assertEqual(await poll(25, 23, 17), event)
+        await poll(60, 23, 52)
+        await poll(68, 23, 0)
+        latest = await poll(76, 24, 8)
+        self.assertEqual([s["read"] for s in latest["samples"]], ["block"] * 3)
+        self.assertEqual(latest["samples"][0]["words"], [7, 23, 52])
+        self.assertEqual(event["samples"][0]["words"], [7, 22, 53])
+
+    async def test_clock_history_does_not_join_unrelated_polls(self) -> None:
+        driver = SmgModbusDriver()
+        target = ProbeTarget(1, 255, 1)
+        device = FixtureTransport(registers=self._anenji_registers(), command_responses=None, probe_target=target)
+        inverter = await driver.async_probe(device, target)
+        state = {}
+
+        async def poll(at, minute, second):
+            device._registers.update({700: minute, 701: second})
+            result = await driver.async_read_values(device, inverter, runtime_state=state, now_monotonic=at)
+            self.assertNotIn("smg_clock_rollover", result.diagnostics)
+
+        await poll(1, 21, 59)
+        await poll(9, 22, 0)  # normal minute change
+        await poll(17, 22, 8)
+        await poll(82, 22, 0)  # more than a minute since last sample
+        await poll(91, 22, 9)
+        await poll(99, 22, 53)
+        await poll(107, 22, 65535)  # invalid response
+        await poll(115, 22, 0)
+        await poll(123, 23, 8)
+        await poll(130, 23, 55)
+        await driver.async_write_capability(device, inverter, "inverter_time_write", "07:23:00",
+                                            runtime_state=state)
+        await poll(138, 23, 0)
+        await poll(146, 23, 8)
+        await poll(154, 23, 53)
+        with patch.object(device, "_handle_read_holding", side_effect=ModbusError("request_timeout")):
+            with self.assertRaises(ModbusError):
+                await driver.async_read_values(device, inverter, runtime_state=state, now_monotonic=160)
+        await poll(163, 23, 0)
+        await poll(171, 24, 8)
+        await poll(179, 24, 53)
+        await poll(187, 24, 0)
+        inverter.serial_number = "REPLACEMENT"
+        await poll(195, 25, 8)
+
     async def test_write_capability_uses_inverter_capabilities(self) -> None:
         driver = SmgModbusDriver()
         target = ProbeTarget(devcode=0x0001, collector_addr=0xFF, device_addr=0x01)

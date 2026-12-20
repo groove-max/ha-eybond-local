@@ -9,6 +9,10 @@ the GitHub release body should be rendered from the matching version section her
 
 ### Added
 
+- Keep the latest backward seconds jump within one minute on SMG clocks
+  (#116). The passive support archive includes the three clock samples and
+  whether each was read together or separately. No extra polling or clock
+  adjustment is involved.
 - Add separate output readings to the existing 4.2 kW W-Pro profile
   (Protocol 11, model 30723) reported as Anenji ANJ-4.2KW-24V-W-Pro
   (#113). Nine new sensors and the OP1 cutoff readback are enabled by
