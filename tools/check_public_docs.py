@@ -25,12 +25,11 @@ ROOT_MARKDOWN = (
 DOCS_INDEX = REPO_ROOT / "docs" / "README.md"
 USER_GUIDE_MARKDOWN = (
     *(REPO_ROOT / "docs" / "user" / f"{name}{language}.md"
-      for name in ("INSTALLATION", "GETTING_STARTED", "COMPATIBILITY", "LEARNING", "TROUBLESHOOTING", "HELP")
+      for name in ("INSTALLATION", "GETTING_STARTED", "COMPATIBILITY", "LEARNING", "TROUBLESHOOTING", "HELP", "INTERFACE_SCREENSHOTS")
       for language in ("", ".uk")),
     REPO_ROOT / "docs" / "user" / "COLLECTOR_MANAGEMENT.md",
     REPO_ROOT / "docs" / "user" / "DEVICE_LEARNING.md",
     REPO_ROOT / "docs" / "user" / "DIAGNOSTIC_COMMANDS.md",
-    REPO_ROOT / "docs" / "user" / "INTERFACE_SCREENSHOTS.md",
     REPO_ROOT / "docs" / "user" / "KEVOLT_DEYE_CONTROLS.md",
     REPO_ROOT / "docs" / "user" / "PROXY_CAPTURE.md",
     REPO_ROOT / "docs" / "user" / "REMOTE_SETUP.md",

@@ -1,13 +1,68 @@
-# Interface Screenshot Guide
+# EyeBond Local in Home Assistant
 
-EyeBond Local evolves quickly, and Home Assistant also changes the way config
-flows and device controls are rendered. The screenshots in this repository are
-therefore examples of real, supported concepts rather than a promise that every
-label and button is in the same place in every release.
+[Українська](INTERFACE_SCREENSHOTS.uk.md)
 
-For current navigation and behavior, follow the written guides linked from the
-[documentation index](../README.md). When the live interface differs from a
-screenshot, the current on-screen text and the written guide take precedence.
+<a id="interface-screenshot-guide"></a>
+These screenshots use **EyeBond Local 0.3.0-rc.2** in Home Assistant 2026.9.1.
+The collector, SMG 6200 inverter, identifiers and readings are simulated. The number of
+entities and available controls depend on your hardware and settings.
+Select a screenshot to see it at full size.
+
+## 1. Find the collector
+
+[Install EyeBond Local](INSTALLATION.md), then add the integration. If the logger
+already uses your network, choose the first option. Bluetooth here is for Wi-Fi
+setup, not continuous monitoring.
+
+[![Network setup: use the existing network, set up Wi-Fi via Bluetooth or enable background discovery](../images/rc2-network-en.png)](../images/rc2-network-en.png)
+
+Look for **Ready to set up** and check the PN against your logger before you
+submit. This step identifies the collector, not the inverter model.
+
+[![A single simulated collector ready to set up](../images/rc2-results-en.png)](../images/rc2-results-en.png)
+
+<a id="devices"></a>
+## 2. Open the inverter
+
+Expand the entry. The **collector** reports the connection. Open **SMG 6200**
+for the inverter readings. If only the collector appears, [check the first connection](GETTING_STARTED.md#if-only-the-collector-appears).
+
+[![Expanded entry with a Wi-Fi collector and a separate SMG 6200 inverter](../images/rc2-devices-en.png)](../images/rc2-devices-en.png)
+
+## 3. Check power and energy
+
+In this example, the panels produce **2,440 W**. The home uses **1,376 W** and
+the battery receives **1,064 W**. The daily figures in kWh are energy totals,
+not instantaneous power.
+
+[![Standard entities beside an optional power flow card showing solar powering the load and charging the battery](../images/rc2-dashboard-en.png)](../images/rc2-dashboard-en.png)
+
+This is a dashboard example, not an automatically created view. The left side
+uses a standard Entities card with custom labels. The right side uses the
+optional [EyeBond Local Card](https://github.com/groove-max/ha-eybond-local-card)
+v0.3.0 with charts off. Select the inverter device, not the collector.
+
+## 4. Find settings and controls
+
+The gear icon (**Configure**) next to the collector opens the integration settings. Check the
+build here when reporting a problem. You don't need to change the cloud
+destination or start learning to check readings.
+
+[![RC2 configuration menu showing the build, connection, polling and diagnostics](../images/rc2-options-en.png)](../images/rc2-options-en.png)
+
+Inverter controls are separate entities. Here an Entities card groups five
+of them under custom labels. These are **examples, not recommended settings**.
+If you only need monitoring, use **Read only**. For missing settings, check
+[control mode and disabled entities](TROUBLESHOOTING.md#missing-settings-or-changes-that-revert).
+
+[![Example controls for output and charging priorities, current limits and buzzer](../images/rc2-controls-en.png)](../images/rc2-controls-en.png)
+
+## Earlier versions
+
+The following images are kept for older support threads. They are not the RC2
+setup sequence. For example, the old device overview showed an earlier build:
+
+[Archived device overview (0.2.0-beta.2)](../images/device-overview.png)
 
 ## Setup flow examples
 

@@ -1,6 +1,6 @@
 # EyeBond Local for Home Assistant
 
-Local monitoring and supported controls for solar inverters with **EyeBond-compatible Wi-Fi collectors**, including devices used with **SmartESS, SmartValue and DESSMonitor**.
+**Using SmartESS, SmartValue or DESSMonitor?** A compatible EyeBond Wi-Fi logger can send solar, battery and load readings directly to Home Assistant. No cloud account needed for local monitoring.
 
 [Українська](README.uk.md) · [Documentation](https://groove-max.github.io/ha-eybond-local/en/) · [Compatibility](docs/user/COMPATIBILITY.md) · [Get help](docs/user/HELP.md)
 
@@ -15,7 +15,11 @@ Local monitoring and supported controls for solar inverters with **EyeBond-compa
 <a id="is-this-integration-for-my-inverter"></a>
 <a id="what-it-does"></a>
 
-**No cloud account is needed for local monitoring.** Home Assistant talks to the collector (the built-in Wi-Fi module or external logger), which talks to the inverter. A working vendor app alone does not guarantee a local connection.
+[![SMG 6200 demo: 2.44 kW of solar power supplies the home and charges the battery at 76%](docs/images/rc2-dashboard-en.png)](docs/images/rc2-dashboard-en.png)
+
+*Demo data, not a default dashboard.* Standard Home Assistant entities on the left, the optional [EyeBond Local Card](https://github.com/groove-max/ha-eybond-local-card) on the right. [See setup, devices and controls](docs/user/INTERFACE_SCREENSHOTS.md).
+
+You may already have the hardware: the *collector* can be a built-in Wi-Fi module or an external logger. [Check your inverter and collector](docs/user/COMPATIBILITY.md) before installing. The app name alone doesn't tell you whether local monitoring or controls will work.
 
 | I want to… | Start here |
 |---|---|
@@ -24,8 +28,6 @@ Local monitoring and supported controls for solar inverters with **EyeBond-compa
 | Add a collector, including one behind a router | [First connection](docs/user/GETTING_STARTED.md) · [Routed networks](docs/user/REMOTE_SETUP.md) |
 | Find a missing reading or setting | [Sensors and controls](docs/user/RUNTIME_AND_INVERTER.md) · [Shadow Learning](docs/user/LEARNING.md) |
 | Get readings back after a disconnect | [Troubleshooting](docs/user/TROUBLESHOOTING.md) |
-
-![Collector and inverter devices in Home Assistant](docs/images/device-overview.png)
 
 <a id="setup"></a>
 ## Installation

@@ -1,6 +1,54 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>EyeBond Local social image source</title>
-<style>
-*{box-sizing:border-box}body{margin:0;width:1280px;height:640px;background:#0d3039;color:#edf9f6;font-family:Arial,sans-serif;padding:66px 78px;position:relative;overflow:hidden}
-.tag{color:#85e7ce;letter-spacing:3px;text-transform:uppercase;font-size:20px}h1{font-size:86px;letter-spacing:-4px;margin:38px 0 20px}p{font-size:33px;line-height:1.35;max-width:900px;margin:0}.chips{display:flex;gap:14px;margin-top:44px}.chips span{border:1px solid #44736f;border-radius:24px;padding:12px 22px;font-size:20px;color:#bde7de}.line{position:absolute;bottom:0;left:0;width:100%;height:12px;background:#69e2c6}.corner{position:absolute;right:75px;top:62px;width:70px;height:70px}
-</style></head><body><img class="corner" src="assets/eybond.svg" alt=""><div class="tag">Local control · Home Assistant</div><h1>EyeBond Local</h1><p>Your inverter. Your network.<br>Live readings and supported controls in Home Assistant.</p><div class="chips"><span>SmartESS / SmartValue</span><span>EyeBond collectors</span><span>HACS custom integration</span></div><div class="line"></div></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>EyeBond Local social image source</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 1280px;
+      height: 640px;
+      display: grid;
+      grid-template-columns: 500px 1fr;
+      align-items: center;
+      gap: 24px;
+      padding: 56px;
+      background: radial-gradient(ellipse at 83% 10%, #123c4a, transparent 60%), #081825;
+      color: #f2f8fc;
+      font-family: Arial, sans-serif;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 23px;
+      color: #84e6d0;
+    }
+    header::before {
+      content: "";
+      width: 58px;
+      height: 58px;
+      background: url(assets/eybond.svg) center / contain no-repeat;
+    }
+    h1 { margin: 48px 0 20px; font-size: 72px; letter-spacing: -3px; }
+    p { margin: 0; font-size: 32px; line-height: 1.3; }
+    footer { margin-top: 54px; color: #84e6d0; font-size: 21px; }
+    figure { margin: 0; }
+    img { display: block; width: 100%; border: 1px solid #284458; border-radius: 22px; }
+    figcaption { color: #bed1de; font-size: 18px; text-align: center; margin: 18px 0 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>Home Assistant integration</header>
+    <h1>EyeBond Local</h1>
+    <p>Monitor your solar inverter locally with a compatible Wi-Fi logger.</p>
+    <footer>SmartESS · SmartValue · DESSMonitor</footer>
+  </main>
+  <figure>
+    <img src="../docs/images/rc2-dashboard-en.png" alt="Solar power supplies the home and charges the battery">
+    <figcaption>Demo data · Standard entities and the optional EyeBond Local Card</figcaption>
+  </figure>
+</body>
+</html>

@@ -13,9 +13,9 @@ Three separate checks matter: **the collector is reachable**, **HA verifies its 
 3. Choose the HA interface that can reach the collector. Scan and match the PN, especially if you have several loggers. Confirm the address or a collector restart only if the wizard requests it and a brief interruption is acceptable.
 4. Finish setup with automatic polling. The collector appears first. Leave the driver on **Auto** unless your model requires an explicit selection.
 
-![Example collector discovery screen](../images/setup-03-detected-devices.png)
+[![RC2 scan result: one collector ready to set up, identified by its PN and address](../images/rc2-results-en.png)](../images/rc2-results-en.png)
 
-*Earlier interface. In 0.3 you can confirm the collector before the inverter model is known.*
+*RC2 example with a simulated collector.* Match the PN to your own logger. The inverter model may only appear after setup. [See how the two devices appear in HA](INTERFACE_SCREENSHOTS.md#devices).
 
 On success, open the **inverter** device, not just the collector. Check that a live value such as input voltage agrees with the display and keeps updating. You do not need to run learning, switch modes or enable writes to test readings.
 

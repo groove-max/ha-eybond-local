@@ -37,7 +37,7 @@ def main() -> None:
             page.locator("img").evaluate("img => img.decode()")
             page.screenshot(path=str(ROOT / "website/assets/social-preview.png"))
             browser.close()
-            print("Rendered social-preview.png from tracked HTML/SVG source")
+            print("Rendered social-preview.png from tracked HTML and assets")
             return
         server = None
         context = browser.new_context(viewport={"width": 1365, "height": 900})
@@ -80,6 +80,13 @@ def main() -> None:
                 upgrade = BASE + language + "/installation/#upgrade"
                 banner = page.locator(".md-banner a")
                 assert banner.get_attribute("href") == upgrade, f"Wrong upgrade link: {route}"
+                if section == "getting-started":
+                    gallery = BASE + language + "/reference/screenshots/#devices"
+                    page.locator('main a[href$="/reference/screenshots/#devices"]').click()
+                    page.wait_for_url(gallery)
+                    assert page.locator("main #devices").count() == 1, route
+                    image = page.locator(f'main img[src$="/rc2-devices-{language}.png"]')
+                    assert image.evaluate("img => img.closest('a')?.href === img.src"), route
                 if not section:
                     banner.click()
                     page.wait_for_url(upgrade)

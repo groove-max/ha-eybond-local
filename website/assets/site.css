@@ -16,6 +16,6 @@ body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 .md-announce { font-size: .68rem; }
 [data-md-color-scheme="slate"] { --md-primary-fg-color: #123c44; --md-accent-fg-color: #6ce2c6; --md-typeset-a-color: #6ce2c6; }
 @media (max-width: 600px) {
-  .md-typeset h1 { font-size: 1.7rem; }
+  .md-typeset h1 { font-size: 1.4rem; margin-bottom: .65em; }
   .md-typeset .md-button { display: block; text-align: center; }
 }

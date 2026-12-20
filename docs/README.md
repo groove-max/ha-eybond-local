@@ -40,7 +40,7 @@ changing the profile or removing the entry.
 - [Collector Proxy Capture](user/PROXY_CAPTURE.md) — use this only when support asks for a temporary capture
 - [Remote / NAT Setup Guide](user/REMOTE_SETUP.md) — only for collectors outside the normal Home Assistant network
 - [Inverter Model Catalog](generated/INVERTER_MODEL_CATALOG.generated.md) — supported and partially supported inverter models
-- [Interface Screenshot Guide](user/INTERFACE_SCREENSHOTS.md) — examples from current and earlier interfaces, with notes about controls that moved
+- [Interface Screenshot Guide](user/INTERFACE_SCREENSHOTS.md) · [Українська](user/INTERFACE_SCREENSHOTS.uk.md) — RC2 setup, devices, dashboard and controls; earlier examples are archived in the English guide
 - [ESP EyeBond Collector](https://github.com/groove-max/esp-eybond-collector) — community firmware bridge for inverters without a factory collector (detected and supported automatically; see [Collector Management](user/COLLECTOR_MANAGEMENT.md#virtual-bridge-collectors))
 
 Ukrainian readers can also use the [Ukrainian README](../README.uk.md).

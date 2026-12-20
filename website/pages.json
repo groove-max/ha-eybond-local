@@ -207,8 +207,14 @@
       "en": {
         "source": "docs/user/INTERFACE_SCREENSHOTS.md",
         "label": "Interface screenshots",
-        "title": "EyeBond Local interface screenshots and version differences",
-        "description": "Recognize setup, collector, inverter and diagnostic screens, including controls moved in newer versions."
+        "title": "EyeBond Local in Home Assistant: setup, readings and controls",
+        "description": "Follow a simulated SMG 6200 through EyeBond Local RC2. See the collector, inverter settings and an optional power flow card."
+      },
+      "uk": {
+        "source": "docs/user/INTERFACE_SCREENSHOTS.uk.md",
+        "label": "Знімки екрана",
+        "title": "EyeBond Local у Home Assistant: підключення, показання та керування",
+        "description": "Знайдіть колектор і налаштування інвертора на прикладі SMG 6200 в EyeBond Local RC2. Порівняйте стандартні сутності з додатковою карткою."
       }
     },
     {
@@ -223,6 +229,18 @@
     }
   ],
   "assets": [
+    "rc2-controls-en.png",
+    "rc2-controls-uk.png",
+    "rc2-dashboard-en.png",
+    "rc2-dashboard-uk.png",
+    "rc2-devices-en.png",
+    "rc2-devices-uk.png",
+    "rc2-network-en.png",
+    "rc2-network-uk.png",
+    "rc2-options-en.png",
+    "rc2-options-uk.png",
+    "rc2-results-en.png",
+    "rc2-results-uk.png",
     "device-overview.png",
     "setup-03-detected-devices.png",
     "collector-management.png",
