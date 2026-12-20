@@ -384,15 +384,17 @@ async def _async_ensure_listener_entry(
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload the entry after options changes."""
+    """Reload active entries after options or collector metadata changes."""
+
+    from homeassistant.config_entries import ConfigEntryState
 
     coordinator = getattr(entry, "runtime_data", None)
-    consume_reload_suppression = getattr(
-        coordinator,
-        "consume_entry_reload_suppression",
-        None,
-    )
-    if callable(consume_reload_suppression) and consume_reload_suppression():
+    consume = getattr(coordinator, "consume_entry_reload_suppression", None)
+    if callable(consume) and consume():
         return
 
+    # Passive metadata updates can arrive during unload. A reload would queue
+    # behind HA's setup lock and start the just-unloaded entry again.
+    if entry.state not in (ConfigEntryState.LOADED, ConfigEntryState.SETUP_IN_PROGRESS):
+        return
     await hass.config_entries.async_reload(entry.entry_id)

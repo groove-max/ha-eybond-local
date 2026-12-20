@@ -56,6 +56,8 @@ the GitHub release body should be rendered from the matching version section her
   Modbus read forced the connection to close. On a new connection from the
   same collector, it tries the remaining drivers first. It does not reuse
   replies or assume a particular inverter model.
+- A collector reconnecting during an unload can still update its saved
+  connection details without starting the unloaded integration again.
 
 ## [0.3.0-rc.2] - 2026-12-16
 
