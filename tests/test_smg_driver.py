@@ -651,7 +651,9 @@ class SmgAnenjiVariantTests(unittest.IsolatedAsyncioTestCase):
             for capability in inverter.capabilities
             if capability.tested
         }
-        self.assertEqual(len(tested_keys), 60)
+        clock_keys = {"inverter_date_write", "inverter_time_write"}
+        self.assertEqual(len(tested_keys), 58)
+        self.assertEqual({c.key for c in inverter.capabilities} - tested_keys, clock_keys)
         self.assertTrue(inverter.get_capability("op2_overload_alarm_setting").tested)
         self.assertTrue(inverter.get_capability("secondary_output_priority").tested)
         blocked_keys = {
@@ -675,7 +677,7 @@ class SmgAnenjiVariantTests(unittest.IsolatedAsyncioTestCase):
                     profile_name=inverter.profile_name,
                 )
                 for capability in inverter.capabilities
-                if capability.key in blocked_keys
+                if capability.key in blocked_keys | clock_keys
             )
         )
         self.assertTrue(
@@ -690,7 +692,7 @@ class SmgAnenjiVariantTests(unittest.IsolatedAsyncioTestCase):
                     profile_name=inverter.profile_name,
                 )
                 for capability in inverter.capabilities
-                if capability.key not in blocked_keys
+                if capability.key not in blocked_keys | clock_keys
             )
         )
         self.assertTrue(

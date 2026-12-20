@@ -7,7 +7,7 @@
   "captured_at": "2026-10-13",
   "visibility": "public",
   "summary_publishable": true,
-  "summary": "Shadow learning intercepted both SmartESS OP2 permission commands for Protocol 11 / model 30723: FC16 at 354 with one word (0 prohibit, 1 allow). This identifies the command format, not physical write acceptance.",
+  "summary": "Shadow learning intercepted single-word FC16 requests on model 30723 for OP2 permission (354, both states) and the OP1 voltage threshold (352, tenths of a volt). The commands establish encoding, not valid limits or acceptance by the inverter.",
   "assertions": [
     "fingerprint",
     "control_behavior"

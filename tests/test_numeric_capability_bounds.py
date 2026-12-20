@@ -18,6 +18,31 @@ KEYS = (
 
 
 class NumericCapabilityBoundsTests(unittest.TestCase):
+    def test_w_pro_strict_window_requires_current_readings_and_wire_resolution(self):
+        profile = profile_loader.load_driver_profile("modbus_smg/models/aninerel_anl_4200t_24l_w_pro.json")
+        cap = profile.get_capability("op1_offgrid_battery_low_voltage")
+        lower, upper = cap.strict_between
+        values = {lower: 21.0, upper: 22.3, cap.key: 22.1, "battery_type": "User"}
+        self.assertEqual(cap.number_bounds(values), (21.1, 22.2))
+        for value in (21.1, 22.2):
+            cap.validate_number_window(values, value)
+        for value in (21.0, 22.3, 22.11, float("nan"), True):
+            with self.assertRaises(ValueError):
+                cap.validate_number_window(values, value)
+        for key in values:
+            self.assertFalse(cap.runtime_state({k: v for k, v in values.items() if k != key}).editable)
+        for value in (21.1, False, None, float("inf"), "23.0", 6553.5):
+            self.assertFalse(cap.runtime_state({**values, upper: value}).editable)
+
+    def test_dynamic_range_metadata_rejects_malformed_limits(self):
+        raw = {"key": "setpoint", "value_kind": "scaled_u16", "register": 352, "divisor": 10}
+        for limits in (None, "ab", ["a"], ["a", "a"], ["setpoint", "b"], ["a", 3]):
+            with self.assertRaisesRegex(ValueError, "invalid_strict_between"):
+                profile_loader._parse_capability(dict(raw, strict_between=limits), {}, {}, {})
+        for limits in (None, [1], [True, 2], [20, 1], ["v", 2]):
+            with self.assertRaisesRegex(ValueError, "invalid_condition_bounds"):
+                profile_loader._parse_condition({"key": "a", "operator": "between", "value": limits})
+
     def test_family_and_previous_workarounds_have_no_guessed_limits(self):
         for name in (
             "protocols/classic_smg_rs232_v1.json", "protocols/communication_protocol_1.json",

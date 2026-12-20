@@ -524,6 +524,13 @@ class InitModuleTests(unittest.TestCase):
         self.assertIn("entry123_collector_ssid", unique_ids)
 
     def test_tooling_button_keys_only_include_clock_sync_for_allowed_profile(self) -> None:
+        profile = "modbus_smg/models/anenji_anj_11kw_48v_wifi_p_8401.json"
+        keys = {"inverter_date_write", "inverter_time_write"}
+        self.assertIn("sync_inverter_clock", tooling_button_keys_for_runtime(keys, profile))
+        self.assertNotIn("sync_inverter_clock", default_enabled_tooling_button_keys_for_runtime(keys, profile))
+        for key in keys:
+            self.assertNotIn("sync_inverter_clock", tooling_button_keys_for_runtime({key}, profile))
+        self.assertNotIn("sync_inverter_clock", tooling_button_keys_for_runtime(keys, profile, False))
         self.assertEqual(
             tooling_button_keys_for_runtime(
                 {"turn_on_mode", "battery_float_voltage"},

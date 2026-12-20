@@ -42,10 +42,11 @@
       "Communication Protocol No. 3-10 documentation defines the protocol-4 telemetry projection used by this model.",
       "The captured 0x8401 hardware fingerprint uses the documented Protocol 4 telemetry and control surface.",
       "The 0x8401 owner confirmed local writes and resulting device behavior for OP2 enable plus start-hour and end-hour timer controls, including controls absent from the vendor apps.",
-      "The documented Protocol 4 control surface is treated as tested for this exact fingerprint; irreversible generation-data clear and user-parameter reset actions remain blocked by the independent safety policy."
+      "The ordinary controls remain available. The 0x8401 date and time writes are unverified and are not enabled in Auto."
     ]
   },
   "known_limitations": [
+    "On 0x8401, Sync Inverter Clock requires Full Control and manual entity activation. Check inverter schedules first. It uses HA local time only on request and does not schedule DST changes. No physical clock write was verified in #116.",
     "The issue #38 owner reports a non-parallel ANJ-11KW-48V-WIFI for 0x8401. Its runtime name omits the unproven -P suffix; the fingerprint alone is not a parallel-capability test. Stable profile and catalog keys are retained.",
     "Irreversible generation-data clear and user-parameter reset actions remain blocked even though the ordinary Protocol 4 control surface is enabled."
   ],
@@ -57,6 +58,7 @@
     "support_archive_anenji_anj_11kw_secondary_controls_20260707",
     "github_issue_13_anenji_8401_beta4",
     "github_issue_38_anenji_8401_op2_controls",
-    "github_issue_38_anenji_8401_model_name"
+    "github_issue_38_anenji_8401_model_name",
+    "github_issue_116"
   ]
 }

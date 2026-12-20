@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "source_key": "github_issue_116",
+  "kind": "github_issue",
+  "title": "ANENJI ANJ-HHS-11KW-48V-WIFI clock readings",
+  "reference": "https://github.com/groove-max/ha-eybond-local/issues/116",
+  "captured_at": "2026-12-20",
+  "visibility": "public",
+  "summary_publishable": true,
+  "summary": "The owner reports a non-parallel Protocol 4 inverter (0x8401), working clock reads and occasional inconsistent minute rollovers. Neither a hardware clock write nor the cause of the rollover was verified.",
+  "assertions": ["fingerprint", "telemetry_validation"]
+}

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from homeassistant.components.button import ButtonEntity
@@ -20,7 +20,12 @@ from .runtime.coordinator import EybondLocalCoordinator
 from .models import CapabilityPreset, WriteCapability
 from .platform_context import entity_setup_context
 from .schema import serialize_capability, serialize_preset
-from .tooling import supports_clock_sync, tooling_button_keys_for_runtime
+from .tooling import (
+    clock_sync_enabled_by_default,
+    supports_clock_sync,
+    tooling_button_keys_for_runtime,
+    tooling_capability_keys,
+)
 
 
 def _collector_proxy_capture_allowed(
@@ -70,7 +75,7 @@ async def async_setup_entry(
         if has_inverter_identity
         else ()
     )
-    capability_keys = {capability.key for capability in capabilities}
+    capability_keys = tooling_capability_keys(capabilities, coordinator.can_expose_capability)
     profile_name = getattr(inverter, "profile_name", "") or coordinator.effective_profile_name
     presets = (
         (
@@ -183,7 +188,11 @@ def _tooling_button_specs_for_runtime(
             collector_proxy_capture_allowed=collector_proxy_capture_allowed,
         )
     )
-    return tuple(spec for spec in _tooling_button_specs() if spec.key in allowed_keys)
+    return tuple(
+        replace(spec, enabled_default=clock_sync_enabled_by_default(profile_name))
+        if spec.key == "sync_inverter_clock" else spec
+        for spec in _tooling_button_specs() if spec.key in allowed_keys
+    )
 
 
 def _clock_sync_capabilities(coordinator: EybondLocalCoordinator) -> tuple[WriteCapability, WriteCapability] | None:

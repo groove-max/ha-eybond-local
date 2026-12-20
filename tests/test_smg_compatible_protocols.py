@@ -270,8 +270,8 @@ class CompatibleProtocolReplayTests(unittest.IsolatedAsyncioTestCase):
         inverter = await self.driver.async_probe(device, self.target)
         self.assertEqual(inverter.variant_key, "aninerel_anl_4200t_24l_w_pro")
         self.assertEqual(extension_reads(), [])
-        self.assertEqual(len(inverter.capabilities), 36)
-        self.assertFalse({352, 353}.intersection(c.register for c in inverter.capabilities))
+        self.assertEqual(len(inverter.capabilities), 37)
+        self.assertNotIn(353, (c.register for c in inverter.capabilities))
         for index, (words, load, expected) in enumerate(samples):
             device._registers.update(enumerate(words, 235))
             device._registers.update(enumerate(load, 242))
@@ -326,6 +326,21 @@ class CompatibleProtocolReplayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(trace["immediate_status"], "mismatched")
         self.assertEqual(trace["first_full_poll_status"], "mismatched")
         self.assertEqual(sum(p[1] != 3 for p in device.requests), 1)
+
+    async def test_w_pro_program_31_one_word_and_readback(self) -> None:
+        device = RecordingTransport(_w_pro_registers())
+        device._registers.update({322: 2, 327: 230, 329: 210, 352: 223})
+        inverter = await self.driver.async_probe(device, self.target)
+        cap = inverter.get_capability("op1_offgrid_battery_low_voltage")
+        result = await self.driver.async_read_values(device, inverter)
+        self.assertTrue(cap.runtime_state(result.values).editable)
+        self.assertEqual(cap.number_bounds(result.values), (21.1, 22.9))
+        await self.driver.async_write_capability(device, inverter, cap.key, 22.4)
+        self.assertEqual([p[1:9] for p in device.requests if p[1] != 3],
+                         [bytes.fromhex("10 0160 0001 02 00e0")])
+        result = await self.driver.async_read_values(device, inverter)
+        self.assertEqual(result.values[cap.key], 22.4)
+        self.assertEqual(result.values["battery_under_voltage_off_grid"], 21.0)
 
     async def test_w_pro_program_43_requires_a_known_permission_word(self) -> None:
         device = RecordingTransport(_w_pro_registers())

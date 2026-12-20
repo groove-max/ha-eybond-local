@@ -54,6 +54,10 @@ class HubManagementMixin:
         if not runtime_state.editable:
             reasons = "; ".join(runtime_state.reasons) or "capability_not_editable"
             raise ValueError(f"capability_not_editable:{capability_key}:{reasons}")
+        if capability.strict_between:
+            if not snapshot.connected or snapshot.last_error:
+                raise ValueError(f"related_settings_unavailable:{capability_key}")
+            capability.validate_number_window(runtime_values, value)
 
         written_value: object | None = None
         confirmation_started_at = 0.0
@@ -77,7 +81,8 @@ class HubManagementMixin:
                 break
             except Exception as exc:
                 last_error = exc
-                if attempt == 0 and _is_retryable_collector_error(exc):
+                # Never retry against a new session using a previous live window.
+                if attempt == 0 and not capability.strict_between and _is_retryable_collector_error(exc):
                     logger.warning(
                         "Write %s failed: %s; retrying once after collector reconnect",
                         capability_key,

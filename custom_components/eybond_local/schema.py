@@ -290,6 +290,7 @@ def serialize_capability(
     status = "hidden"
     if runtime_state.visible:
         status = "blocked" if blocked_reason else ("editable" if effective_editable else "read_only")
+    bounds = capability.number_bounds(values) if entity_kind == "number" else None
     return {
         "key": capability.key,
         "register": capability.register,
@@ -302,8 +303,9 @@ def serialize_capability(
         "group": capability.group,
         "order": capability.order,
         "current_value": values.get(capability.value_key),
-        "minimum": capability.number_minimum if entity_kind == "number" else None,
-        "maximum": capability.number_maximum if entity_kind == "number" else None,
+        "minimum": bounds[0] if bounds else None,
+        "maximum": bounds[1] if bounds else None,
+        **({"strict_between": list(capability.strict_between)} if capability.strict_between else {}),
         "minimum_source": ("profile" if capability.minimum is not None else "encoding") if entity_kind == "number" else None,
         "maximum_source": ("profile" if capability.maximum is not None else "encoding") if entity_kind == "number" else None,
         "step": capability.native_step if entity_kind == "number" else None,

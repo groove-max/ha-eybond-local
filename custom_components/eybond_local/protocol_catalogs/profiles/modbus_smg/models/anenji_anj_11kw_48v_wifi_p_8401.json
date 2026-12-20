@@ -11,6 +11,16 @@
   },
   "capabilities": [
     {
+      "key": "inverter_date_write",
+      "tested": false,
+      "support_notes": "Protocol 4 date words. Hardware clock writes on 0x8401 are not confirmed (#116)."
+    },
+    {
+      "key": "inverter_time_write",
+      "tested": false,
+      "support_notes": "Protocol 4 local time. Check schedules before synchronizing; no automatic DST adjustment (#116)."
+    },
+    {
       "key": "secondary_output_priority",
       "tested": true
     },

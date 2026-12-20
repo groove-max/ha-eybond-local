@@ -79,8 +79,6 @@ class EybondCapabilityNumber(CoordinatorEntity[EybondLocalCoordinator], NumberEn
 
         self._attr_unique_id = f"{coordinator.config_entry.entry_id}_number_{capability.key}"
         self._attr_name = capability.display_name
-        self._attr_native_min_value = capability.number_minimum
-        self._attr_native_max_value = capability.number_maximum
         self._attr_native_step = capability.native_step
         self._attr_entity_registry_enabled_default = coordinator.capability_enabled_by_default(
             capability
@@ -105,6 +103,20 @@ class EybondCapabilityNumber(CoordinatorEntity[EybondLocalCoordinator], NumberEn
     @property
     def native_value(self) -> Any:
         return self.coordinator.data.runtime_value(self._capability.value_key)
+
+    @property
+    def native_min_value(self) -> float:
+        cap = self._capability
+        if cap.strict_between and (bounds := cap.number_bounds(self.coordinator.data.runtime_values())):
+            return bounds[0]
+        return cap.number_minimum
+
+    @property
+    def native_max_value(self) -> float:
+        cap = self._capability
+        if cap.strict_between and (bounds := cap.number_bounds(self.coordinator.data.runtime_values())):
+            return bounds[1]
+        return cap.number_maximum
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

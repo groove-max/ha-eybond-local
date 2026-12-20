@@ -128,7 +128,7 @@ Runtime descriptors with no specific commercial model record. These are generic 
     - Communication Protocol No. 3-10 documentation defines the protocol-4 telemetry projection used by this model.
     - The captured 0x8401 hardware fingerprint uses the documented Protocol 4 telemetry and control surface.
     - The 0x8401 owner confirmed local writes and resulting device behavior for OP2 enable plus start-hour and end-hour timer controls, including controls absent from the vendor apps.
-    - The documented Protocol 4 control surface is treated as tested for this exact fingerprint; irreversible generation-data clear and user-parameter reset actions remain blocked by the independent safety policy.
+    - The ordinary controls remain available. The 0x8401 date and time writes are unverified and are not enabled in Auto.
 - Summary: Anenji 11kW unit with a model-specific control profile over the shared protocol-4 register projection, backed by donor captures, user-confirmed controls, and the Protocol No. 3-10 documentation.
 - Variants:
   - `layout4_model32768` — Anenji ANJ-11KW-48V-WIFI-P (0x8000)
@@ -145,11 +145,12 @@ Runtime descriptors with no specific commercial model record. These are generic 
     - `anenji_anj_11kw_8401` → surface `smg_anenji_11kw_8401_full` (driver modbus_smg, variant anenji_anj_11kw_48v_wifi_p_8401)
       - Protocol: modbus_smg | Detection: fingerprint (layout 4, model 33793, rated —)
       - Tier: full | Read-only: no | Profile: modbus_smg/models/anenji_anj_11kw_48v_wifi_p_8401.json | Schema: modbus_smg/protocols/communication_protocol_4.json
-      - Capabilities: 60 (tested 60); support tiers: blocked 2, conditional 55, standard 3 | Telemetry: 117 measurements, 18 binary sensors
+      - Capabilities: 60 (tested 58, untested 2); support tiers: blocked 2, conditional 55, standard 3 | Telemetry: 117 measurements, 18 binary sensors
 - Known limitations:
+  - On 0x8401, Sync Inverter Clock requires Full Control and manual entity activation. Check inverter schedules first. It uses HA local time only on request and does not schedule DST changes. No physical clock write was verified in #116.
   - The issue #38 owner reports a non-parallel ANJ-11KW-48V-WIFI for 0x8401. Its runtime name omits the unproven -P suffix; the fingerprint alone is not a parallel-capability test. Stable profile and catalog keys are retained.
   - Irreversible generation-data clear and user-parameter reset actions remain blocked even though the ordinary Protocol 4 control surface is enabled.
-- Evidence: 7 source(s)
+- Evidence: 8 source(s)
 
 ### Anenji — ANJ-4.2KW-24V-WIFI (`anenji_anj_4200_24v_wifi`)
 
@@ -360,9 +361,9 @@ Runtime descriptors with no specific commercial model record. These are generic 
 - Validation: hardware captured, telemetry partial, controls partial
 - Coverage: runtime available, cloud cloud_catalog, vendor map documented
   - Coverage notes:
-    - The Anenji W-Pro in #113 uses the same Protocol 11 / 30723 / 4200 W profile. Nine additional readings separate OP1 and OP2 without changing total readings. Enable the optional diagnostic sensors for OP1 off-grid cutoff voltage (program 31) and OP2 overload warning (program 47) in Home Assistant.
+    - The Anenji W-Pro in #113 uses the same Protocol 11 / 30723 / 4200 W profile. The owner confirmed all nine output readings, OP1 cutoff voltage (31), OP2 state (43) and OP2 cutoff readback (29). OP2 overload warning (47) remains an optional diagnostic.
     - Binds a model-specific full-control surface over the documented classic SMG RS232 V1 map (no longer the read-only family fallback). Hardware-tested controls are visible in the default control mode; unverified controls stay full-control only.
-    - A tester confirmed writes on hardware (2026-07-05); battery-voltage setpoint windows are left wide because this is a 24 V unit and the family templates carry 48 V-class windows, so the inverter's own write validation is the authority.
+    - A tester confirmed earlier controls on hardware (2026-07-05). This does not establish write support for the newer OP1 and OP2 controls.
 - Summary: Aninerel ANL-4200T-24L-W-PRO reported via GitHub issue #3 and donor captures. It resolves exactly (SMG layout code 11) and binds a model-specific full-control surface: the family-proven SMG settings (output/charge source priority, battery voltage windows, charge-current limits, buzzer/LCD/input mode, boot mode) ship tested and a tester confirmed writes on hardware; the family's unverified extras (exit-fault action, output-rating/mode, power-saving, overload-bypass, remote turn-on/shutdown) stay untested and appear only in full control.
 - Variants:
   - `layout11_model30723` — Aninerel ANL-4200T 24 V runtime
@@ -371,12 +372,12 @@ Runtime descriptors with no specific commercial model record. These are generic 
     - `aninerel_anl_4200t_24l_w_pro` → surface `aninerel_anl_4200t_24l_w_pro_full` (driver modbus_smg, variant aninerel_anl_4200t_24l_w_pro)
       - Protocol: modbus_smg | Detection: fingerprint (layout 11, model 30723, rated 4200)
       - Tier: full | Read-only: no | Profile: modbus_smg/models/aninerel_anl_4200t_24l_w_pro.json | Schema: modbus_smg/models/aninerel_anl_4200t_24l_w_pro.json
-      - Capabilities: 36 (tested 22, untested 14); support tiers: conditional 27, standard 9 | Telemetry: 111 measurements, 18 binary sensors
+      - Capabilities: 37 (tested 22, untested 15); support tiers: conditional 28, standard 9 | Telemetry: 111 measurements, 18 binary sensors
 - Known limitations:
   - OP2 Output Enabled (program 43) is disabled by default and requires Full Control. It follows register 354, not output voltage. Both states were verified on the panel (#113); the SmartESS commands were captured (#60) but Modbus switching has not been verified on hardware. Switching can energize OP2 or interrupt a load.
-  - Battery-voltage setpoint limits for this model are undocumented, so the setpoint windows are deliberately wide and rely on the inverter's own write validation.
+  - OP1 Off-Grid Battery Low Voltage (31) is an optional Full Control number for User or LiB, not SOC. It must exceed program 29, stay below program 12 and be at most 27 V. It can interrupt the main load. Hardware acceptance is unverified; no other setpoint is changed.
   - The full control surface is not yet reflected as a hardware-write-validated catalog assertion (validation.controls stays partial pending a backing write-validation source).
-- Evidence: 5 source(s)
+- Evidence: 6 source(s)
 
 ### Bluesun — BSM15K-B (`bluesun_bsm15k_b`)
 

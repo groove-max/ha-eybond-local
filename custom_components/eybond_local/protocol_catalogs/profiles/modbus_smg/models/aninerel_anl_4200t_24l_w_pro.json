@@ -269,6 +269,45 @@
       "support_notes": "Issue #60 exact-model cloud correlation. Physical write acceptance remains untested."
     },
     {
+      "key": "op1_offgrid_battery_low_voltage",
+      "title": "OP1 Off-Grid Battery Low Voltage",
+      "register": 352,
+      "value_kind": "scaled_u16",
+      "write_function": 16,
+      "group": "battery",
+      "unit": "V",
+      "divisor": 10,
+      "minimum": 201,
+      "maximum": 270,
+      "strict_between": ["battery_under_voltage_off_grid", "battery_under_voltage"],
+      "tested": false,
+      "provenance": "doc_backed",
+      "support_tier": "conditional",
+      "enabled_default": false,
+      "learned_control_aliases": ["learned_bat_eybond_read_88_352"],
+      "editable_if": [
+        {
+          "key": "battery_type", "operator": "in", "value": ["User", "LiB"], "effect": "block",
+          "reason": "Program 31 requires User or LiB for voltage control. Do not change battery type to unlock it."
+        },
+        {
+          "key": "battery_under_voltage_off_grid", "operator": "between", "value": [20, 27], "effect": "block",
+          "reason": "A valid OP2 cutoff (program 29) is required."
+        },
+        {
+          "key": "battery_under_voltage", "operator": "between", "value": [22, 28.6], "effect": "block",
+          "reason": "A valid back-to-utility threshold (program 12) is required."
+        },
+        {
+          "key": "op1_offgrid_battery_low_voltage", "operator": "between", "value": [20, 27], "effect": "block",
+          "reason": "A valid OP1 cutoff (program 31) is required."
+        }
+      ],
+      "change_summary": "Changing program 31 can disconnect the main output. No other threshold is changed.",
+      "note": "W-Pro 24 V: keep OP1 above program 29, at least 0.1 V below program 12 and at most 27 V. No SOC conversion.",
+      "support_notes": "W-Pro manual programs 05/12/29/31. Register 352 read against the panel in #113; SmartESS FC16 encoding captured in #60, not a hardware write test."
+    },
+    {
       "key": "op2_output_permission",
       "title": "OP2 Output Enabled",
       "register": 354,

@@ -76,19 +76,29 @@ class LearnedControlAliasTests(unittest.TestCase):
             with self.subTest(aliases=aliases), self.assertRaises(ValueError):
                 _parse_capability(dict(raw, learned_control_aliases=aliases), {}, {}, {})
 
-    def test_exact_model_promotes_five_unverified_scalars_and_op2(self):
+    def test_exact_model_promotes_six_unverified_scalars_and_op2(self):
         profile = load_driver_profile(PROFILE)
         promoted = [cap for cap in profile.capabilities if cap.learned_control_aliases]
-        self.assertEqual({cap.register for cap in promoted}, {341, 342, 343, 344, 351, 354})
+        self.assertEqual({cap.register for cap in promoted}, {341, 342, 343, 344, 351, 352, 354})
         for cap in promoted:
             self.assertEqual(cap.write_function, 16)
             self.assertFalse(cap.tested)
-            self.assertIsNone(cap.minimum)
-            self.assertIsNone(cap.maximum)
+            self.assertEqual((cap.minimum, cap.maximum), (201, 270) if cap.register == 352 else (None, None))
             for mode, expected in (("read_only", False), ("auto", False), ("full", True)):
                 self.assertEqual(capability_write_exposure_allowed(cap, control_mode=mode, detection_confidence="high"), expected)
         self.assertEqual(profile.get_capability("op1_offgrid_soc_protection").register, 343)
         self.assertEqual(profile.get_capability("battery_low_cutoff_soc").register, 344)
+
+    def test_w_pro_keeps_earlier_program_31_field_but_not_mismatched_encoding(self):
+        cap = load_driver_profile(PROFILE).get_capability("op1_offgrid_battery_low_voltage")
+        learned = WriteCapability(
+            key="learned_bat_eybond_read_88_352", register=352, value_kind="scaled_u16",
+            unit="V", divisor=10, note="", experimental=True, metadata_scope="device",
+        )
+        self.assertEqual(retain_builtin_controls((cap,), (learned,), driver_key="modbus_smg"), ())
+        for mismatch in (dict(divisor=100), dict(write_function=6), dict(register=329), dict(minimum=10)):
+            self.assertEqual(retain_builtin_controls(
+                (cap,), (replace(learned, **mismatch),), driver_key="modbus_smg"), (cap,))
 
     def test_w_pro_preserves_the_exact_learned_op2_select_and_exclusions(self):
         builtin = load_driver_profile(PROFILE).get_capability("op2_output_permission")

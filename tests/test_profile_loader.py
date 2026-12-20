@@ -839,7 +839,10 @@ class ProfileLoaderTests(unittest.TestCase):
             "modbus_smg_anenji_anj_11kw_48v_wifi_p_8401",
         )
         self.assertEqual(len(profile.capabilities), 60)
-        self.assertTrue(all(capability.tested for capability in profile.capabilities))
+        self.assertEqual(
+            {cap.key for cap in profile.capabilities if not cap.tested},
+            {"inverter_date_write", "inverter_time_write"},
+        )
         self.assertTrue(profile.get_capability("op2_overload_alarm_setting").tested)
         self.assertTrue(profile.get_capability("secondary_output_priority").tested)
         self.assertTrue(profile.get_capability("lithium_battery_activation_once").tested)

@@ -302,6 +302,12 @@ def _parse_capability(
     settle_ms = resolved_raw.get("write_settle_ms", 0)
     if type(settle_ms) is not int or not 0 <= settle_ms <= 5000:
         raise ValueError(f"invalid_write_settle_ms:{resolved_raw['key']}")
+    between = resolved_raw.get("strict_between", [])
+    if not isinstance(between, list) or (between and (
+        len(between) != 2 or not all(isinstance(k, str) and k for k in between)
+        or between[0] == between[1] or resolved_raw["key"] in between
+    )):
+        raise ValueError(f"invalid_strict_between:{resolved_raw['key']}")
     quantum = resolved_raw.get("write_step_words", 1)
     if type(quantum) is not int or not 1 <= quantum <= 65535:
         raise ValueError(f"invalid_write_step_words:{resolved_raw['key']}")
@@ -330,6 +336,7 @@ def _parse_capability(
         tested=tested,
         write_settle_ms=settle_ms,
         write_step_words=quantum,
+        strict_between=tuple(between),
         ticking_seconds_readback=ticking,
         provenance=provenance,
         support_tier=str(resolved_raw.get("support_tier", "")),
@@ -532,6 +539,11 @@ def _resolve_conditions(
 
 
 def _parse_condition(raw: Mapping[str, Any]) -> CapabilityCondition:
+    if raw.get("operator") == "between":
+        limits = raw.get("value")
+        if (not isinstance(limits, list) or len(limits) != 2
+                or not all(type(v) in (float, int) for v in limits) or limits[0] > limits[1]):
+            raise ValueError(f"invalid_condition_bounds:{raw['key']}")
     return CapabilityCondition(
         key=str(raw["key"]),
         operator=str(raw.get("operator", "eq")),
@@ -782,6 +794,16 @@ def _validate_profile(profile: DriverProfileMetadata) -> None:
     }
 
     for capability in profile.capabilities:
+        if capability.strict_between:
+            if (capability.value_kind != "scaled_u16" or not capability.divisor
+                    or capability.native_step != 1 / capability.divisor or capability.write_step_words != 1
+                    or any(key not in capability_keys for key in capability.strict_between)):
+                raise ValueError(f"profile:{profile.key}:invalid_strict_between:{capability.key}")
+            for key in capability.strict_between:
+                other = profile.get_capability(key)
+                if (other.value_key != key or other.unit != capability.unit
+                        or other.divisor != capability.divisor or other.value_kind != capability.value_kind):
+                    raise ValueError(f"profile:{profile.key}:incompatible_bound:{key}")
         if any(key not in capability_keys for key in capability.write_rejection_context):
             raise ValueError(
                 f"profile:{profile.key}:unknown_write_rejection_context:{capability.key}"

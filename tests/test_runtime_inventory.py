@@ -59,11 +59,11 @@ class RuntimeInventoryTests(unittest.TestCase):
 
         self.assertEqual(summary["profiles"], len(inventory["profiles"]))
         self.assertEqual(summary["profiles"], 37)
-        self.assertEqual(summary["capabilities"], 1401)
+        self.assertEqual(summary["capabilities"], 1402)
         # The separate PV3300 surface adds 27 controls: four owner-confirmed,
         # 23 untested. The common MUST surface remains wholly untested.
-        # W-Pro adds five numeric controls and OP2 permission, all conditional;
-        # existing tested counts and all other model profiles stay unchanged.
+        # W-Pro adds six numeric controls and OP2 permission, all conditional.
+        # The two inherited 0x8401 clock writes have no hardware evidence.
         # The firmware-scoped PI30 surface inherits 20 existing MAX controls;
         # only its charger-priority enum differs, not validation of other maps.
         # Issue #88 adds nine model-scoped controls, retaining untested status.
@@ -71,10 +71,10 @@ class RuntimeInventoryTests(unittest.TestCase):
         # two previously tested and 33 conditional/untested. DF00 is deferred.
         # The 5KU write replay independently pins the tested subset.
         # Issue #112 adds 40 conditional controls and one blocked topology selector.
-        self.assertEqual(summary["validation_state_counts"], {"tested": 503, "untested": 898})
+        self.assertEqual(summary["validation_state_counts"], {"tested": 501, "untested": 901})
         self.assertEqual(
             summary["support_tier_counts"],
-            {"blocked": 32, "conditional": 900, "standard": 469},
+            {"blocked": 32, "conditional": 901, "standard": 469},
         )
 
         profile_by_key = {item["profile_key"]: item for item in inventory["profiles"]}
@@ -147,7 +147,7 @@ class RuntimeInventoryTests(unittest.TestCase):
             profile_by_key["modbus_smg_anenji_anj_11kw_48v_wifi_p_8401"][
                 "validation_state_counts"
             ],
-            {"tested": 60},
+            {"tested": 58, "untested": 2},
         )
         self.assertEqual(
             profile_by_key["modbus_smg_anenji_hhs_11kw_wifi_no_parallel"]["capabilities"],

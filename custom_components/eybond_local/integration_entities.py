@@ -23,6 +23,7 @@ from .integration_metadata import (
     _tool_unique_id,
 )
 from .platform_context import entity_setup_context
+from .tooling import tooling_capability_keys
 from .integration_sensor_precision import (
     _async_self_heal_sensor_display_precision,
     _infer_sensor_display_precision,
@@ -128,7 +129,7 @@ def _default_enabled_unique_ids_for_current_runtime(
         if inverter is not None
         else (driver.write_capabilities if driver is not None else ())
     )
-    capability_keys = {capability.key for capability in capabilities}
+    capability_keys = tooling_capability_keys(capabilities, can_expose_capability)
     profile_name = getattr(inverter, "profile_name", "") if inverter is not None else ""
     if has_inverter_identity is None:
         has_inverter_identity = _coordinator_has_inverter_identity(coordinator, inverter)
@@ -397,7 +398,7 @@ async def _async_cleanup_obsolete_entities(
         if inverter is not None
         else (driver.write_capabilities if driver is not None else ())
     )
-    capability_keys = {capability.key for capability in capabilities}
+    capability_keys = tooling_capability_keys(capabilities, coordinator.can_expose_capability)
     profile_name = getattr(inverter, "profile_name", "") if inverter is not None else ""
     presets = (
         inverter.capability_presets

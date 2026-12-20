@@ -27,14 +27,14 @@
     "smartess_control_surface": "cloud_catalog",
     "vendor_register_map": "documented",
     "notes": [
-      "The Anenji W-Pro in #113 uses the same Protocol 11 / 30723 / 4200 W profile. Nine additional readings separate OP1 and OP2 without changing total readings. Enable the optional diagnostic sensors for OP1 off-grid cutoff voltage (program 31) and OP2 overload warning (program 47) in Home Assistant.",
+      "The Anenji W-Pro in #113 uses the same Protocol 11 / 30723 / 4200 W profile. The owner confirmed all nine output readings, OP1 cutoff voltage (31), OP2 state (43) and OP2 cutoff readback (29). OP2 overload warning (47) remains an optional diagnostic.",
       "Binds a model-specific full-control surface over the documented classic SMG RS232 V1 map (no longer the read-only family fallback). Hardware-tested controls are visible in the default control mode; unverified controls stay full-control only.",
-      "A tester confirmed writes on hardware (2026-07-05); battery-voltage setpoint windows are left wide because this is a 24 V unit and the family templates carry 48 V-class windows, so the inverter's own write validation is the authority."
+      "A tester confirmed earlier controls on hardware (2026-07-05). This does not establish write support for the newer OP1 and OP2 controls."
     ]
   },
   "known_limitations": [
     "OP2 Output Enabled (program 43) is disabled by default and requires Full Control. It follows register 354, not output voltage. Both states were verified on the panel (#113); the SmartESS commands were captured (#60) but Modbus switching has not been verified on hardware. Switching can energize OP2 or interrupt a load.",
-    "Battery-voltage setpoint limits for this model are undocumented, so the setpoint windows are deliberately wide and rely on the inverter's own write validation.",
+    "OP1 Off-Grid Battery Low Voltage (31) is an optional Full Control number for User or LiB, not SOC. It must exceed program 29, stay below program 12 and be at most 27 V. It can interrupt the main load. Hardware acceptance is unverified; no other setpoint is changed.",
     "The full control surface is not yet reflected as a hardware-write-validated catalog assertion (validation.controls stays partial pending a backing write-validation source)."
   ],
   "knowledge_summary": "Aninerel ANL-4200T-24L-W-PRO reported via GitHub issue #3 and donor captures. It resolves exactly (SMG layout code 11) and binds a model-specific full-control surface: the family-proven SMG settings (output/charge source priority, battery voltage windows, charge-current limits, buzzer/LCD/input mode, boot mode) ship tested and a tester confirmed writes on hardware; the family's unverified extras (exit-fault action, output-rating/mode, power-saving, overload-bypass, remote turn-on/shutdown) stay untested and appear only in full control.",
@@ -43,6 +43,7 @@
     "github_issue_3",
     "corpus_aninerel_anl_4200t",
     "github_issue_60",
-    "github_issue_113"
+    "github_issue_113",
+    "documentation_anenji_w_pro_24v"
   ]
 }

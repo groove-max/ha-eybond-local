@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "source_key": "documentation_anenji_w_pro_24v",
+  "kind": "documentation",
+  "title": "ANENJI ANJ-4.2KW-24V-W-Pro manual, LCD programs 05, 12, 29 and 31",
+  "reference": "https://cdn-files.myshopline.com/file/store/1675916196960/ANJ-4-2KW-24V-W-Pro.pdf#page=21",
+  "captured_at": "2026-12-20",
+  "visibility": "public",
+  "summary_publishable": true,
+  "summary": "The 24 V instructions distinguish OP1 voltage thresholds from BMS SOC limits and specify the relationship to the OP2 cutoff and the back-to-utility setting. The manual does not prove a Modbus write.",
+  "assertions": ["control_behavior"]
+}

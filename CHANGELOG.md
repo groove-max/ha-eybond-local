@@ -11,13 +11,21 @@ the GitHub release body should be rendered from the matching version section her
 
 - Add separate output readings to the existing 4.2 kW W-Pro profile
   (Protocol 11, model 30723) reported as Anenji ANJ-4.2KW-24V-W-Pro
-  (#113). Nine new sensors are enabled by default. OP1 off-grid cutoff
-  voltage and OP2 overload warning are optional read-only diagnostics.
+  (#113). Nine new sensors and the OP1 cutoff readback are enabled by
+  default. OP2 overload warning remains an optional diagnostic.
   The original totals and existing controls are unchanged.
 - Add **OP2 Output Enabled** (LCD program 43) for that W-Pro profile only.
   The switch requires Full Control and is disabled by default. Both states
   were verified by reading register 354 (#113). A SmartESS capture (#60)
   identifies the command, but physical write acceptance is unverified.
+- Add an opt-in **OP1 Off-Grid Battery Low Voltage** number (W-Pro, LCD 31,
+  #113). It requires User or LiB voltage mode, valid readbacks and a value
+  above program 29, below program 12 and no higher than 27 V. It cannot set SOC.
+- Add opt-in **Sync Inverter Clock** to ANENJI Protocol 4 model 0x8401
+  (#116). A press uses HA local time; it does not enable scheduled or DST
+  writes. Check inverter timers before synchronizing. Both new controls
+  require Full Control and explicit entity activation. Hardware write
+  acceptance is unverified.
 - Add an experimental manual GOOTU GT-H4865M27P9PL (B5C3) profile with
   21 default readings and 12 optional diagnostics (#18). PV1 power uses
   voltage and current from the same reply because register 0x0098 may

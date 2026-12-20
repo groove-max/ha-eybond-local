@@ -92,10 +92,22 @@ original output voltage, totals, entity keys, controls and defaults stay
 with the W-Pro profile. Generic Protocol 11 does not inherit these reads.
 
 Poll 352–353 separately from the W-Pro configuration block (300–343).
-These optional diagnostics are disabled by default: 352 is the OP1
-off-grid cutoff in tenths of a volt (LCD 31); 353 is the OP2 overload
-warning in percent (LCD 47). The extension reads are not used for
-detection. Skip the gap at 241.
+The existing sensor for 352 (OP1 off-grid cutoff, LCD 31) is now a default
+readback. Register 353 (OP2 overload warning, LCD 47) remains optional.
+The extension reads are not used for detection. Skip the gap at 241.
+
+**OP1 Off-Grid Battery Low Voltage (LCD 31)** is a separate, disabled
+number in Full Control. The [W-Pro manual](https://cdn-files.myshopline.com/file/store/1675916196960/ANJ-4-2KW-24V-W-Pro.pdf#page=21)
+distinguishes User and LiB voltage operation from BMS SOC operation.
+The 24 V rows for programs 12, 29 and 31 together give the conservative
+window: above the OP2 cutoff (329), at least 0.1 V below the mains
+threshold (327), capped at 27 V. Program 29 explicitly requires a
+lower value than 31, so equality is excluded. The number uses steps of
+0.1 V. Missing or invalid settings block it. The hub checks the window
+again after refreshing, without adjusting either neighbour. A change can
+interrupt the main load. Do not change the battery type to enable the control.
+The register 352 command captured in #60 is FC16, one word in tenths of
+a volt. The captured trial input was not applied and is not a valid limit.
 
 At low load the owner saw 8 W on OP2 even though its current and VA
 read zero. At higher load OP2 reported 235.9 V, 4.2 A and 991 VA.
@@ -116,6 +128,17 @@ is disabled by default in Full Control and absent in Auto and Read-only.
 Only enable it if switching OP2 is safe for the connected loads. Check
 the immediate readback and the next full poll, not just the write ACK.
 An existing equivalent learned select retains its identity and selection.
+
+## ANENJI Protocol 4 clock (0x8401)
+
+The [non-parallel report](https://github.com/groove-max/ha-eybond-local/issues/116)
+confirms clock reads, not writes. Use the existing profile without forcing
+WiFi-P. In Full Control the disabled **Sync Inverter Clock** button can
+be enabled manually. Check HA local time, the inverter display and any
+time-based charging or output schedules first. The action uses local wall
+time, not a timezone or DST flag. If the date differs it writes and confirms
+696–698 first, then samples HA time again for 699–701. No background sync
+is installed. A one-sample rollover anomaly is not a reason to write a clock.
 
 ## Numeric limits and shared battery maps
 

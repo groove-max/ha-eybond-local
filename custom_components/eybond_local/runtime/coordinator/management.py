@@ -80,11 +80,29 @@ class CoordinatorManagementMixin:
     async def async_sync_inverter_clock(self) -> dict[str, str]:
         """Write the current Home Assistant local date/time into the inverter clock."""
 
-        now = dt_util.now().replace(microsecond=0)
-        date_value = now.strftime("%Y-%m-%d")
-        time_value = now.strftime("%H:%M:%S")
+        from ...tooling import supports_clock_sync
 
-        await self.async_write_capability("inverter_date_write", date_value)
+        inverter = self.data.inverter
+        if inverter is None or not self.data.connected or not supports_clock_sync(
+            {cap.key for cap in inverter.capabilities}, inverter.profile_name or self.effective_profile_name,
+        ):
+            raise PermissionError("inverter_clock_unavailable")
+        # Check both halves before changing either one. The normal write path
+        # still enforces policy and confirms each write against fresh polling.
+        for key in ("inverter_date_write", "inverter_time_write"):
+            cap = inverter.get_capability(key)
+            if not self.can_expose_capability(cap) or not cap.runtime_state(self.data.runtime_values()).editable:
+                raise PermissionError(f"capability_control_disabled:{key}")
+        now = dt_util.now()
+        date_value = now.strftime("%Y-%m-%d")
+        if self.data.runtime_value("inverter_date") != date_value:
+            await self.async_write_capability("inverter_date_write", date_value)
+            # Date confirmation can take several seconds. Do not write a stale
+            # clock or pair yesterday's date with today's time across midnight.
+            now = dt_util.now()
+            if now.strftime("%Y-%m-%d") != date_value:
+                raise RuntimeError("inverter_clock_date_changed")
+        time_value = now.strftime("%H:%M:%S")
         await self.async_write_capability("inverter_time_write", time_value)
 
         return {

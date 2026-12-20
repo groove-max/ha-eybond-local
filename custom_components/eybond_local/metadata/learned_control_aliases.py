@@ -7,6 +7,8 @@ capability, its selection/exposure rules and its value key remain untouched.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ..models import WriteCapability
 
 
@@ -31,6 +33,12 @@ def _same_value_contract(builtin: WriteCapability, learned: WriteCapability) -> 
 
 
 def _same_contract(builtin: WriteCapability, learned: WriteCapability) -> bool:
+    # An explicitly aliased, older learned number may predate the builtin's
+    # tighter UI window. Compare its original contract, without changing either
+    # capability or re-enabling a learned key the owner excluded.
+    if (builtin.strict_between and not learned.strict_between and not learned.editable_if
+            and learned.minimum is None and learned.maximum is None):
+        builtin = replace(builtin, strict_between=(), editable_if=(), minimum=None, maximum=None)
     if (
         not _same_value_contract(builtin, learned)
         or builtin.register < 0
@@ -45,7 +53,7 @@ def _same_contract(builtin: WriteCapability, learned: WriteCapability) -> bool:
         return False
     fields = (
         "register", "word_count", "combine", "divisor", "multiplier",
-        "minimum", "maximum", "unit", "action_value", "enum_map", "choices",
+        "minimum", "maximum", "strict_between", "unit", "action_value", "enum_map", "choices",
         "command_width", "command_precision", "read_key", "poll_readback",
         "requires_confirm", "reboot_required", "unsafe_while_running",
         "safe_operating_modes", "visible_if", "depends_on",

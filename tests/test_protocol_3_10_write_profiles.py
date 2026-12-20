@@ -200,8 +200,9 @@ class CommunicationProtocolWriteProfileTests(unittest.TestCase):
             "modbus_smg/models/anenji_anj_11kw_48v_wifi_p_8401.json"
         )
         self.assertEqual(len(anenji_8401.capabilities), 60)
-        self.assertTrue(
-            all(capability.tested for capability in anenji_8401.capabilities)
+        self.assertEqual(
+            {c.key for c in anenji_8401.capabilities if not c.tested},
+            {"inverter_date_write", "inverter_time_write"},
         )
         self.assertTrue(
             anenji_8401.get_capability("op2_overload_alarm_setting").tested

@@ -265,6 +265,8 @@ class WriteCapability:
     # Advisory text, never a validator, dynamic bound or write permission.
     write_rejection_hint: str = ""
     write_rejection_context: tuple[str, ...] = ()
+    # Exclusive lower and upper setpoints in the same native units and resolution.
+    strict_between: tuple[str, ...] = ()
 
     @property
     def value_key(self) -> str:
@@ -317,6 +319,32 @@ class WriteCapability:
         """Use the scaled encoding ceiling when no device-specific maximum is known."""
 
         return self.native_maximum if self.maximum is not None else self._to_native(self.encoding_maximum)
+
+    def number_bounds(self, values: Mapping[str, Any]) -> tuple[float, float] | None:
+        """Intersect static limits with the current gap between two related settings."""
+
+        if not self.strict_between:
+            return self.number_minimum, self.number_maximum
+        lower, upper = (values.get(key) for key in self.strict_between)
+        # Work in wire units: 22.3 - 0.1 must not exclude exactly 22.2.
+        scale = self.divisor or 1
+        for value in (lower, upper):
+            if (type(value) not in (int, float) or not 0 <= value <= 65535 / scale
+                    or round(value * scale) / scale != value):
+                return None
+        low = max(self.number_minimum, (round(lower * scale) + 1) / scale)
+        high = min(self.number_maximum, (round(upper * scale) - 1) / scale)
+        return (low, high) if low <= high else None
+
+    def validate_number_window(self, values: Mapping[str, Any], value: Any) -> None:
+        """Recheck the live window before encoding, including HA service calls."""
+
+        bounds = self.number_bounds(values)
+        if not bounds or type(value) not in (float, int) or not bounds[0] <= value <= bounds[1]:
+            raise ValueError(f"value_outside_live_range:{self.key}:{bounds}")
+        scale = self.divisor or 1
+        if round(value * scale) / scale != value:
+            raise ValueError(f"value_outside_step:{self.key}:{self.native_step}")
 
     @property
     def native_step(self) -> float:
@@ -404,6 +432,10 @@ class WriteCapability:
         visible = visible_ok
         editable = visible_ok and editable_ok
         runtime_reasons: list[str] = []
+
+        if self.strict_between and self.number_bounds(values) is None:
+            editable = False
+            runtime_reasons.append("No valid interval between the related settings.")
 
         hidden_reason = values.get(f"capability_hidden_reason_{self.key}")
         if hidden_reason:
@@ -1027,6 +1059,9 @@ def _match_condition(condition: CapabilityCondition, actual: Any) -> bool:
         return actual in condition.value
     if condition.operator == "not_in":
         return actual not in condition.value
+    if condition.operator == "between":
+        low, high = condition.value
+        return type(actual) in (int, float) and low <= actual <= high
     if condition.operator == "truthy":
         return bool(actual)
     if condition.operator == "falsy":
