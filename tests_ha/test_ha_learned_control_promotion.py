@@ -189,8 +189,16 @@ async def test_existing_selection_and_entity_id_survive_promotion(hass, fake_run
                 )
                 visible = mode == "full" and not (with_overlay and capability.register in (341, 342))
                 assert bool(builtin_entity) == visible
-                if builtin_entity:
-                    assert float(hass.states.get(builtin_entity).state) == registers[capability.register]
+                if not builtin_entity:
+                    continue
+                state = hass.states.get(builtin_entity)
+                if capability.key == "op1_offgrid_battery_low_voltage":
+                    # Upgrading a profile must not opt the user into the OP1 cutoff.
+                    assert registry.async_get(builtin_entity).disabled_by is er.RegistryEntryDisabler.INTEGRATION
+                    assert state is None
+                else:
+                    assert state is not None, builtin_entity
+                    assert float(state.state) == registers[capability.register]
             assert registry.async_get_entity_id("number", DOMAIN, f"{entry.entry_id}_number_{excluded}") is None
             if entity_id:
                 assert registry.async_get(entity_id).name == "My SOC"
