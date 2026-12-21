@@ -111,6 +111,18 @@ class RealCatalogTests(unittest.TestCase):
         self.assertIn("0.1.53", source["summary"])
         self.assertIn("Charge Source Priority", source["summary"])
 
+    def test_sun_d_uses_shared_pi30_profile_without_write_confirmation(self):
+        model = next(m for m in load_models() if m["model_key"] == "sun_d_ssd_p_3_70")
+        self.assertEqual(model["variants"][0]["device_descriptor_keys"], ["pi30_family"])
+        self.assertEqual(_primary_resolution(model, RUNTIME).surface_key, "pi30_default_full")
+        self.assertEqual(model["coverage"]["runtime_control_surface"], "available")
+        self.assertEqual(model["validation"], {"hardware": "confirmed", "telemetry": "confirmed", "controls": "none"})
+        self.assertFalse(_is_fully_supported(model, RUNTIME))
+        source = next(s for s in load_sources() if s["source_key"] == model["source_keys"][0])
+        self.assertEqual(source["reference"], "project-issue:117")
+        self.assertIn("telemetry_validation", source["assertions"])
+        self.assertNotIn("write_validation", source["assertions"])
+
     def test_issue_6_correction_does_not_remove_independent_issue_27_evidence(self):
         models = {m["model_key"]: m for m in load_models()}
         unresolved = models["yingfa_yf6_2k_2k_lel_if"]
@@ -164,7 +176,9 @@ class RealCatalogTests(unittest.TestCase):
             for item in RUNTIME.family_defaults
         }
         self.assertEqual(family, (runtime_keys - referenced) | family_default_keys)
-        self.assertIn("pi30_family", family)
+        self.assertIn("pi18_family", family)
+        self.assertIn("pi30_family", referenced)
+        self.assertNotIn("pi30_family", family)
         self.assertIn("modbus_smg.protocol_4_family_fallback", family)
         # smg_variant_4200 is mapped by a model record, so it must not be
         # reported as family-level coverage any more.
@@ -173,7 +187,7 @@ class RealCatalogTests(unittest.TestCase):
         # Family-level descriptors are rendered as coverage, not in Model Details.
         journal = render_markdown(runtime_catalog=RUNTIME)
         self.assertIn("## Family-Level Runtime Coverage", journal)
-        self.assertIn("`pi30_family`", journal)
+        self.assertIn("`pi18_family`", journal)
         self.assertIn("`modbus_smg.protocol_4_family_fallback`", journal)
 
     def test_supported_models_resolve_to_safe_surface(self) -> None:

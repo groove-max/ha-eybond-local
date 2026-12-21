@@ -17,6 +17,14 @@ def model_slug(record: dict) -> str:
     return "devices/" + record["model_key"].replace("_", "-")
 
 
+def _control_evidence(record: dict) -> str:
+    """Distinguish untested writes from the absence of controls."""
+    evidence = record["validation"]["controls"]
+    if evidence == "none" and record.get("coverage", {}).get("runtime_control_surface") == "available":
+        return "unverified"
+    return evidence
+
+
 def catalog_table(records: list[dict], base: str, language: str) -> str:
     heading = "Model evidence" if language == "en" else "Докази за моделями"
     columns = (
@@ -25,7 +33,7 @@ def catalog_table(records: list[dict], base: str, language: str) -> str:
     )
     labels = {
         "confirmed": "підтверджено", "partial": "частково", "none": "немає",
-        "unknown": "невідомо", "supported": "підтримується",
+        "unknown": "невідомо", "unverified": "не перевірено", "supported": "підтримується",
         "experimental": "експериментальний", "research": "дослідження",
         "deprecated": "застарілий",
     }
@@ -38,7 +46,7 @@ def catalog_table(records: list[dict], base: str, language: str) -> str:
         link = f"{base}en/{model_slug(record)}/"
         lines.append(
             f"| [{name}]({link}) | {label(validation['telemetry'])} | "
-            f"{label(validation['controls'])} | {label(record['lifecycle'])} |"
+            f"{label(_control_evidence(record))} | {label(record['lifecycle'])} |"
         )
     return "\n".join(lines) + "\n"
 
@@ -55,7 +63,7 @@ def model_page(record: dict, root: Path, base: str) -> str:
         "## What has been confirmed", "",
         "| Area | Recorded evidence |", "|---|---|",
         f"| Local readings | {validation['telemetry']} |",
-        f"| Controls | {validation['controls']} |",
+        f"| Controls | {_control_evidence(record)} |",
         f"| Hardware evidence | {validation['hardware']} |",
         f"| Catalog lifecycle | {record['lifecycle']} |", "",
         "Controls being listed or exposed does not prove that every setting has",

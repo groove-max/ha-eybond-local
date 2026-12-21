@@ -107,6 +107,20 @@ class DocumentationBuildTests(unittest.TestCase):
             self.assertNotIn("field_dumps/", text)
             self.assertNotIn(".local/", text)
 
+    def test_catalog_distinguishes_unverified_controls_from_read_only(self):
+        record = {
+            "model_key": "example", "manufacturer": "Example", "model": "Test",
+            "knowledge_summary": "Readings confirmed.", "lifecycle": "supported",
+            "validation": {"telemetry": "confirmed", "controls": "none", "hardware": "confirmed"},
+            "coverage": {"runtime_control_surface": "available"}, "variants": [],
+        }
+        self.assertIn("| Controls | unverified |", docs_catalog.model_page(record, ROOT, build_docs.BASE))
+        self.assertIn("| unverified |", docs_catalog.catalog_table([record], build_docs.BASE, "en"))
+        self.assertIn("| не перевірено |", docs_catalog.catalog_table([record], build_docs.BASE, "uk"))
+        read_only = {**record, "coverage": {"runtime_control_surface": "read_only"}}
+        self.assertIn("| Controls | none |", docs_catalog.model_page(read_only, ROOT, build_docs.BASE))
+        self.assertIn("| немає |", docs_catalog.catalog_table([read_only], build_docs.BASE, "uk"))
+
     def test_private_source_reference_is_not_published(self):
         record = {"manufacturer": "Example", "model": "Test", "knowledge_summary": "Evidence pending.",
                   "lifecycle": "research", "validation": {"telemetry": "unknown", "controls": "none", "hardware": "reported"},

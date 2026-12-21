@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "source_key": "github_issue_117_sun_d_ssd_p_3_70",
+  "kind": "github_issue",
+  "title": "SUN D SSD P-3-70 local PI30 diagnostics and owner confirmation",
+  "reference": "project-issue:117",
+  "captured_at": "2026-12-21",
+  "visibility": "public",
+  "summary_publishable": true,
+  "summary": "The owner identified the unit as a SUN D SSD P-3-70. Read-only FC4 diagnostics returned PI30, a 25-field QPIRI rating of 3000 VA / 3000 W / 24 V with a dash for the parallel limit, and live QMOD and QPIGS replies. The owner confirmed that readings appeared and updated after the detection fix. The SmartESS control list is not evidence of successful local writes.",
+  "assertions": [
+    "commercial_identity",
+    "runtime_compatibility",
+    "hardware_test",
+    "telemetry_validation"
+  ]
+}

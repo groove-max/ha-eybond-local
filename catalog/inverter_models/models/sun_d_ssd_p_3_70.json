@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "model_key": "sun_d_ssd_p_3_70",
+  "manufacturer": "SUN D",
+  "model": "SSD P-3-70",
+  "aliases": [],
+  "lifecycle": "supported",
+  "variants": [
+    {
+      "variant_key": "pi30_family",
+      "label": "3 kVA / 24 V, PI30 over FC4 via an EyeBond Wi-Fi collector",
+      "device_descriptor_keys": ["pi30_family"],
+      "known_firmware": []
+    }
+  ],
+  "validation": {
+    "hardware": "confirmed",
+    "telemetry": "confirmed",
+    "controls": "none"
+  },
+  "coverage": {
+    "runtime_control_surface": "available",
+    "smartess_control_surface": "cloud_catalog",
+    "vendor_register_map": "not_applicable",
+    "notes": [
+      "Use automatic inverter detection. Home Assistant may show PI30 3000, a shared family and power rating rather than a unique SUN D identifier.",
+      "SmartESS lists device code 2390 (0x0956). The local connection uses PI30 commands, not a Modbus register map."
+    ]
+  },
+  "known_limitations": [
+    "Version 0.3.0-rc.2 rejects the dash in the parallel-unit limit field of the ratings reply (QPIRI). The fix on main (e62b469f) leaves that field unknown and accepts the other ratings.",
+    "The temperature scale is unconfirmed. The reported raw value 0368 is retained for diagnostics but not displayed as degrees Celsius.",
+    "The shared PI30 profile includes controls, but no setting changes have been verified on this model."
+  ],
+  "knowledge_summary": "The owner confirmed that local readings update in Home Assistant with the PI30 detection fix. No custom map is needed for monitoring this 3 kVA / 24 V inverter.",
+  "source_keys": ["github_issue_117_sun_d_ssd_p_3_70"]
+}
