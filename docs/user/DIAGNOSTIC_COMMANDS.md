@@ -86,6 +86,19 @@ attach that shareable copy when requested, not the raw `.json` or `.txt`.
 - Only one diagnostic scenario runs for an entry at a time, using its current
   owned collector session.
 
+On **main** after RC2, the form shows whether HA has a channel for inverter
+commands when the form opens and after a run. This is a snapshot, not a live
+monitor. Opening the form does not contact the collector. SmartESS can show
+the collector online even when no local channel is open.
+
+In **Cloud + Home Assistant** with callback on demand, a validated scenario
+containing only `read` or `read_input` commands and optional pauses can request
+the normal callback before it starts. HA checks the connection again after
+any current poll finishes. It does not change the cloud endpoint, retry a
+failed scenario or request a callback for writes, ASCII or opaque payloads.
+In **Home Assistant Only**, wait for the collector to connect on its own.
+RC2 requires an existing connection for **all** diagnostic commands.
+
 Do not invent a write scenario or copy one intended for a different model.
 Only run the exact commands supplied for your device by a developer you trust.
 
@@ -250,7 +263,14 @@ no telemetry, checksum or setting acknowledgement was validated.
 
 ## Results and downloads
 
-The form shows the output from the latest run and the local result path.
+The form shows the output from the latest run. On main after RC2, it also
+shows the path to the redacted copy. If the link has expired or opens the
+dashboard, you do not need to repeat the command. Look in
+`/config/eybond_local/diagnostic_runs/` for the matching
+`diagnostic_<entry>_<UTC timestamp>.share.json`. On RC2 the form shows
+the private path: use the same filename with `.share.json` instead of
+`.json`. Do not post the private JSON, the text file or a signed URL.
+
 The JSON result also includes the requested wire format and a bounded payload
 trace: command line, route, request/reply bytes, sizes, timing and errors. The
 trace stores at most 128 exchanges and 512 bytes per direction per exchange;
@@ -339,6 +359,10 @@ analysis. As with other opaque captures, review the archive before sharing it.
 This is experimental read support, not a complete or hardware-certified map.
 
 ## If a scenario fails
+
+If the only result is `collector_not_connected` with no steps, no inverter
+command was sent. This is not a Modbus timeout. Report the message; do not
+switch wire formats or run the command repeatedly to catch a connection.
 
 The JSON's `started_at` / `finished_at` describe scenario execution, not time
 spent waiting for a running poll. `context.coordinator_timing` separately

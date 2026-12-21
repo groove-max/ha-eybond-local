@@ -636,7 +636,7 @@
       },
       "diagnostic_commands": {
         "title": "Diagnostic Commands",
-        "description": "Paste the diagnostic scenario provided by the developer. Commands are executed directly on the device through the current collector connection. Register writes and arbitrary ASCII commands can change inverter settings.\n\n**Local result:** `{diagnostic_result_path}`\n**Shareable result:** {diagnostic_download_markdown}",
+        "description": "**Collector connection at last check:** {diagnostic_connection}\n\nPaste the scenario provided by the developer. Register writes, ASCII commands and raw payloads can change inverter settings.\n\n**Redacted file on HA:** `{diagnostic_result_path}`\n\n**Download:** {diagnostic_download_markdown}",
         "data": {
           "diagnostic_commands": "Commands",
           "diagnostic_stop_on_error": "Stop after the first error",

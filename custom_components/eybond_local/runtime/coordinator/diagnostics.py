@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
+from functools import partial
 import logging
 from pathlib import Path
 from time import monotonic
 
 from ...connection.entry import resolve_driver_hint
-from ...const import CONF_COLLECTOR_PN
+from ...const import CONF_COLLECTOR_PN, CONNECTION_STRATEGY_CALLBACK_ON_DEMAND
 from ...support.diagnostic_evidence import DiagnosticEvidenceScope, diagnostic_evidence_scope
 from ...support.diagnostic_export import export_diagnostic_run
 from ...support.diagnostic_projection import build_configured_connection_debug, build_runtime_transport_debug
@@ -17,6 +19,7 @@ from ...support.download import sign_diagnostic_run_download_url
 
 
 logger = logging.getLogger(__name__)
+_READ_CALLBACK_TIMEOUT = 5.0
 
 
 class CoordinatorDiagnosticsMixin:
@@ -76,7 +79,8 @@ class CoordinatorDiagnosticsMixin:
 
         async def _factory() -> dict:
             device_scope = self._diagnostic_evidence_scope()
-            context = self._build_diagnostic_context(
+            build_context = partial(
+                self._build_diagnostic_context,
                 stop_on_error=stop_on_error,
                 operation_timeout=operation_timeout,
                 integration_version=integration_version,
@@ -84,7 +88,7 @@ class CoordinatorDiagnosticsMixin:
             )
             return await self._async_execute_diagnostic(
                 commands,
-                context,
+                build_context,
                 publish_download_copy=publish_download_copy,
                 device_scope=device_scope,
             )
@@ -155,6 +159,7 @@ class CoordinatorDiagnosticsMixin:
             default_stop_on_error=stop_on_error,
             default_operation_timeout=operation_timeout,
             confirm_write=confirm_write,
+            acquire_read_transport=self._async_acquire_diagnostic_read_transport,
         )
 
     def _diagnostic_link_transport(self):
@@ -162,6 +167,36 @@ class CoordinatorDiagnosticsMixin:
         if callable(accessor):
             return accessor()
         return None
+
+    @property
+    def diagnostic_transport_connected(self) -> bool:
+        """Report a usable payload channel, not cached telemetry or a bare TCP socket."""
+        return bool(getattr(self._diagnostic_link_transport(), "connected", False))
+
+    async def _async_acquire_diagnostic_read_transport(self):
+        """Use the entry's normal ownership/identity checks, never a separate trigger."""
+        if (
+            self.connection_strategy != CONNECTION_STRATEGY_CALLBACK_ON_DEMAND
+            or self._shutdown_complete
+            or self._cloud_tool_preparation_task is not None
+            or self._shadow_learning_process_running()
+            or self._proxy_capture_process_running()
+            or self.shadow_learning_restore_pending
+            or await self._async_cloud_learning_hold_reason()
+        ):
+            return None
+        # The link manager budgets lease acquisition and UDP separately. Do
+        # not charge those waits against the TCP arrival and identity window.
+        try:
+            ready = await self._runtime.async_ensure_collector_management_session(
+                timeout=_READ_CALLBACK_TIMEOUT,
+            )
+        except (OSError, RuntimeError) as exc:
+            logger.debug("Diagnostic callback unavailable: %s", type(exc).__name__)
+            return None
+        # Activation can replace the transport facade, or establish a socket
+        # without confirming a forwarding route. The runner checks the new link.
+        return self._diagnostic_link_transport() if ready is True else None
 
     def _diagnostic_evidence_scope(self) -> DiagnosticEvidenceScope | None:
         snapshot = getattr(self, "data", None)
@@ -201,7 +236,7 @@ class CoordinatorDiagnosticsMixin:
     async def _async_execute_diagnostic(
         self,
         commands: str,
-        context: DiagnosticRuntimeContext,
+        build_context: Callable[[], DiagnosticRuntimeContext],
         *,
         publish_download_copy: bool = False,
         device_scope: DiagnosticEvidenceScope | None = None,
@@ -219,15 +254,20 @@ class CoordinatorDiagnosticsMixin:
                     "Diagnostic entry=%s acquired runtime ownership wait_ms=%s",
                     entry_id, wait_ms,
                 )
-                # Context was captured before waiting for ownership. Do not bind a
-                # result to a device that replaced it during that wait or exchange.
+                # A poll may have replaced the payload facade while we waited.
+                # Follow a new session, but never retarget a queued command to
+                # a different device or newly selected inverter profile.
                 if device_scope != self._diagnostic_evidence_scope():
-                    device_scope = None
+                    raise RuntimeError("diagnostic_identity_changed")
+                context = build_context()
                 connection_before = build_configured_connection_debug(
                     getattr(self, "connection_strategy", ""),
                     getattr(self, "endpoint_control_policy", ""),
                 )
                 result = await run_scenario(commands, context)
+                result.context["runtime_debug_after"] = build_runtime_transport_debug(
+                    self._diagnostic_link_transport()
+                )
                 result.context["connection_context_before"] = connection_before
                 result.context["connection_context_after"] = build_configured_connection_debug(
                     getattr(self, "connection_strategy", ""),
@@ -245,9 +285,6 @@ class CoordinatorDiagnosticsMixin:
                 entry_id, phase, max(0, round((monotonic() - queued_at) * 1000)),
             )
             raise
-        result.context["runtime_debug_after"] = build_runtime_transport_debug(
-            getattr(context, "transport", None)
-        )
         config_dir = Path(self.hass.config.config_dir)
         export_started = monotonic()
         export_completed = False
@@ -290,6 +327,7 @@ class CoordinatorDiagnosticsMixin:
             "started_at": result.started_at,
             "finished_at": result.finished_at,
             "result_path": str(export.result_path),
+            "shareable_path": str(export.shareable_path),
             "download_url": download_url,
         }
 

@@ -58,7 +58,7 @@ EXPECTED_MRO = [
 ]
 
 EXPECTED_METHOD_SET_SHA256 = (
-    "eccd15f0ae3fade7953b797e1c37e0620f50ea841825a50565228908e540d370"
+    "1ae31b7aca7fbd56abae18ec69b533db3e4e6cfdfe1864fd6595dedb6d9cc584"
 )
 
 
@@ -120,12 +120,14 @@ class CoordinatorCompositionBoundaryTests(unittest.TestCase):
         duplicates = {name: paths for name, paths in owners.items() if len(paths) != 1}
         self.assertEqual(duplicates, {})
         digest = hashlib.sha256("\n".join(sorted(owners)).encode()).hexdigest()
-        self.assertEqual(len(owners), 314)
+        self.assertEqual(len(owners), 316)
         self.assertEqual(owners["_async_drain_runtime_poll"], ["lifecycle.py"])
         self.assertEqual(owners["async_set_inverter_display_labels"], ["device_registry.py"])
         self.assertEqual(owners["can_add_live_entities"], ["entity_reload.py"])
         self.assertEqual(owners["async_check_cloud_modbus_profile"], ["diagnostics.py"])
         self.assertEqual(owners["_diagnostic_evidence_scope"], ["diagnostics.py"])
+        self.assertEqual(owners["diagnostic_transport_connected"], ["diagnostics.py"])
+        self.assertEqual(owners["_async_acquire_diagnostic_read_transport"], ["diagnostics.py"])
         for method in ("_async_observe_runtime_listener", "_async_release_runtime_listener_observation"):
             self.assertEqual(owners[method], ["lifecycle.py"])
         self.assertEqual(owners["_async_shadow_learning_recovery_diagnostics"], ["support.py"])

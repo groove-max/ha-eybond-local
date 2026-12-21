@@ -81,6 +81,7 @@ class DiagnosticRuntimeContext:
     default_operation_timeout: float | None = None
     confirm_write: bool = False
     clock: Callable[[], datetime] = _default_clock
+    acquire_read_transport: Callable[[], Awaitable[object | None]] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -294,16 +295,13 @@ def _check_write_confirmation(
             )
 
 
-def _prepare(text: str, context: DiagnosticRuntimeContext) -> _PreparedRun:
+async def _prepare(text: str, context: DiagnosticRuntimeContext) -> _PreparedRun:
     scenario = parse_scenario(text)  # syntax validation (raises ScenarioError)
     driver_key, driver_source = _resolve_driver(scenario.directives, context)
     probe_target = _resolve_probe_target(scenario, driver_key, context)
     _check_command_support(scenario.commands, driver_key)
     _check_command_wire_limits(scenario.commands, driver_key)
     _check_write_confirmation(scenario.commands, context.confirm_write)
-
-    if not context.is_connected():
-        raise DiagnosticRunError("collector_not_connected")
 
     stop_on_error = (
         scenario.directives.stop_on_error
@@ -338,8 +336,22 @@ def _prepare(text: str, context: DiagnosticRuntimeContext) -> _PreparedRun:
         operation_timeout = operation_timeout or 10.0
         if operation_timeout > 120:
             raise ScenarioError("explicit wire operation_timeout must not exceed 120 seconds")
+
+    # Only validated register reads may wake an idle callback. Never reconnect
+    # after a command, or on behalf of an opaque or potentially mutating run.
+    link = context.transport
+    if not context.is_connected():
+        if (
+            context.acquire_read_transport is None
+            or not any(isinstance(cmd, ReadCommand) for cmd in scenario.commands)
+            or not all(isinstance(cmd, (ReadCommand, SleepCommand)) for cmd in scenario.commands)
+        ):
+            raise DiagnosticRunError("collector_not_connected")
+        link = await context.acquire_read_transport()
+        if not getattr(link, "connected", False):
+            raise DiagnosticRunError("collector_not_connected")
     try:
-        transport = DiagnosticTraceTransport(context.transport, wire=wire,
+        transport = DiagnosticTraceTransport(link, wire=wire,
                                              timeout=operation_timeout or 10.0)
     except (ConnectionError, TypeError, ValueError) as exc:
         raise ScenarioError(str(exc)) from exc
@@ -597,7 +609,7 @@ async def run_scenario(
 
     started_at = context.clock().isoformat()
     try:
-        prepared = _prepare(text, context)
+        prepared = await _prepare(text, context)
     except (ScenarioError, DiagnosticRunError) as exc:
         finished_at = context.clock().isoformat()
         return DiagnosticRunResult(

@@ -22,6 +22,7 @@ from ...const import (
     CONF_DETECTED_MODEL,
     CONF_DETECTED_SERIAL,
     CONF_PROXY_CAPTURE_DURATION_MINUTES,
+    CONNECTION_STRATEGY_CALLBACK_ON_DEMAND,
     DEFAULT_PROXY_CAPTURE_DURATION_MINUTES,
 )
 from ..common.presentation import _smartess_credential_schema_fields
@@ -116,14 +117,18 @@ class DiagnosticsOptionsMixin:
                 self._diagnostic_publish_download_copy,
             )
         )
+        coordinator = self._coordinator()
 
         if user_input is not None:
             self._diagnostic_commands_text = commands
             self._diagnostic_publish_download_copy = publish_download_copy
+            # A rejected submission must not present an older file as its result.
+            self._diagnostic_commands_output = ""
+            self._diagnostic_commands_download_url = ""
+            self._diagnostic_commands_result_path = ""
             if not commands.strip():
                 errors["diagnostic_commands"] = "diagnostic_commands_required"
             else:
-                coordinator = self._coordinator()
                 if coordinator is None or not callable(
                     getattr(coordinator, "async_run_diagnostic_commands", None)
                 ):
@@ -147,7 +152,7 @@ class DiagnosticsOptionsMixin:
                             result.get("download_url") or ""
                         )
                         self._diagnostic_commands_result_path = str(
-                            result.get("result_path") or ""
+                            result.get("shareable_path") or ""
                         )
 
         schema: dict[Any, Any] = {
@@ -176,24 +181,33 @@ class DiagnosticsOptionsMixin:
                 )
             ] = _MULTILINE_LOG_TEXT_SELECTOR
 
-        download_markdown = (
-            self._tr(
-                "common.dynamic.download_file",
-                "[Download file]({url})",
-                {"url": self._diagnostic_commands_download_url},
-            )
-            if self._diagnostic_commands_download_url
-            else self._tr("common.dynamic.not_available", "Not available")
-        )
         return self.async_show_form(
             step_id="diagnostic_commands",
             data_schema=vol.Schema(schema),
             errors=errors,
             description_placeholders={
+                "diagnostic_connection": self._diagnostic_connection_summary(coordinator),
                 "diagnostic_result_path": self._diagnostic_commands_result_path
                 or self._tr("common.dynamic.not_created_yet", "Not created yet"),
-                "diagnostic_download_markdown": download_markdown,
+                "diagnostic_download_markdown": self._download_link_markup(
+                    self._diagnostic_commands_download_url,
+                    label=self._tr("common.dynamic.download_file_label", "Download file"),
+                ),
             },
+        )
+
+    def _diagnostic_connection_summary(self, coordinator) -> str:
+        """Snapshot only: opening the form never requests a callback."""
+        if getattr(coordinator, "diagnostic_transport_connected", False):
+            return self._tr("common.dynamic.diagnostic_connected", "Connected")
+        if getattr(coordinator, "connection_strategy", None) == CONNECTION_STRATEGY_CALLBACK_ON_DEMAND:
+            return self._tr(
+                "common.dynamic.diagnostic_callback",
+                "No active connection. For register reads only, HA can request a callback.",
+            )
+        return self._tr(
+            "common.dynamic.diagnostic_disconnected",
+            "No active connection. Wait for the collector to reconnect.",
         )
 
     @_with_translation_bundle

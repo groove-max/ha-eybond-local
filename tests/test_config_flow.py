@@ -7124,6 +7124,7 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
                 "started_at": "2026-06-19T00:00:00+00:00",
                 "finished_at": "2026-06-19T00:00:01+00:00",
                 "result_path": "/config/eybond_local/diagnostic_runs/result.json",
+                "shareable_path": "/config/eybond_local/diagnostic_runs/result.share.json",
                 "download_url": (
                     "https://ha.example/api/eybond_local/diagnostic_run/entry-1/"
                     "diagnostic_entry-1_result.share.json?authSig=signed"
@@ -7169,6 +7170,11 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
             "/api/eybond_local/diagnostic_run/entry-1/",
             result["description_placeholders"]["diagnostic_download_markdown"],
         )
+        self.assertTrue(result["description_placeholders"]["diagnostic_result_path"].endswith(".share.json"))
+        rejected = await options.async_step_diagnostic_commands({"diagnostic_commands": " "})
+        self.assertNotIn("diagnostic_result", rejected["data_schema"].schema)
+        self.assertNotIn("authSig", rejected["description_placeholders"]["diagnostic_download_markdown"])
+        self.assertNotIn("result.share.json", rejected["description_placeholders"]["diagnostic_result_path"])
 
     async def test_diagnostic_commands_step_requires_commands(self) -> None:
         options = self._make_options_flow()

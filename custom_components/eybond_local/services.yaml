@@ -231,9 +231,10 @@ set_collector_server_endpoint:
 run_diagnostic_commands:
   name: Run diagnostic commands
   description: >-
-    Run a one-off diagnostic command scenario against the inverter over the
-    existing collector connection. Diagnostic commands are executed directly on
-    the device. Write commands can change its settings. The active driver and
+    Run a one-off diagnostic command scenario against the inverter. If the
+    collector connection is idle, register reads can request the configured
+    callback. Commands that may change settings need an existing connection
+    and explicit confirmation. The active driver and
     route are used as defaults but can be temporarily overridden by the
     scenario; permanent config entry settings are not modified.
   fields:

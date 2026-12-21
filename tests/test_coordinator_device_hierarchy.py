@@ -1525,6 +1525,7 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
             )
             coordinator.data = types.SimpleNamespace()
             coordinator._diagnostic_active = False
+            coordinator._runtime = types.SimpleNamespace()
             coordinator._runtime_operation_lock = asyncio.Lock()
 
             poll_started = asyncio.Event()
@@ -1577,7 +1578,7 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
                 diagnostic_task = asyncio.create_task(
                     coordinator._async_execute_diagnostic(
                         "read 1",
-                        types.SimpleNamespace(),
+                        types.SimpleNamespace,
                     )
                 )
                 await asyncio.sleep(0)
@@ -1596,6 +1597,7 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
                 self.coordinator_module.EybondLocalCoordinator
             )
             coordinator._runtime_operation_lock = asyncio.Lock()
+            coordinator._runtime = types.SimpleNamespace()
             coordinator.config_entry = types.SimpleNamespace(entry_id="entry-1")
 
             async def _run_executor_job(job):
@@ -1637,7 +1639,7 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
             ) as signer:
                 payload = await coordinator._async_execute_diagnostic(
                     "read 1",
-                    types.SimpleNamespace(transport=None),
+                    types.SimpleNamespace,
                     publish_download_copy=True,
                 )
 

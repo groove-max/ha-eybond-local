@@ -6,10 +6,12 @@ unit tests. No sockets, user HA servers or inverter writes are involved.
 
 import asyncio
 from dataclasses import replace
+from html import unescape
 from io import BytesIO
 import json
 import logging
 from pathlib import Path
+from unittest.mock import AsyncMock
 from zipfile import ZipFile
 
 import pytest
@@ -27,6 +29,10 @@ SCRIPT = "driver modbus\nwire raw_modbus\ndevice_addr 1\nwrite_single 354 2\nrea
 PAYLOAD_SCRIPT = (
     "driver raw\nwire fc4\ndevcode 1\ncollector_addr 255\ndevice_addr 1\n"
     "payload_hex 43 4D 53 47 06 49 4E 56 2D 48 42 0D"
+)
+MUST_READ = (
+    "driver modbus\nwire fc4\ndevcode 1\ncollector_addr 255\ndevice_addr 4\n"
+    "operation_timeout 5\nread 20000 2"
 )
 
 
@@ -96,6 +102,178 @@ class Pi30Device(Device):
         assert route == RawSerialLinkRoute(protocol="pi30_ascii")
         self.requests.append(payload)
         return pi30_request("(PI30" if payload == pi30_request("QPI") else "(B")
+
+
+class MustDevice(Device):
+    def create_diagnostic_transport(self, wire, *, timeout):
+        assert wire == "fc4"
+        assert timeout == 5
+        return self
+
+    def select_payload_route(self, route, *, payload_family):
+        assert payload_family == "modbus_rtu"
+        return route
+
+    async def async_send_payload(self, payload, *, route, request_timeout=None):
+        assert self.coordinator._runtime_operation_lock.locked()
+        assert route == EybondLinkRoute(devcode=1, collector_addr=255)
+        self.requests.append(payload)
+        fixture = FixtureTransport(registers={20000: 10, 20001: 11}, command_responses=None,
+                                   probe_target=ProbeTarget(1, 255, 4))
+        return await fixture.async_send_payload(payload, route=route)
+
+
+@pytest.mark.parametrize("outcome", ["connected", "offline", "timeout", "no_payload_route"])
+async def test_diagnostic_read_on_idle_callback_entry(
+    hass, hass_client_no_auth, collector_entry, fake_runtime, monkeypatch, outcome,
+):
+    """An unbound collector can acquire its normal callback before the first read."""
+    assert await hass.config_entries.async_setup(collector_entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = collector_entry.runtime_data
+    device = MustDevice(coordinator)
+    active = None
+    before = dict(collector_entry.data), dict(collector_entry.options)
+    runtime = coordinator._runtime
+
+    async def ensure(*, timeout):
+        nonlocal active
+        assert coordinator._diagnostic_active and coordinator._runtime_operation_lock.locked()
+        assert 0 < timeout <= 10
+        if outcome == "timeout":
+            raise TimeoutError
+        if outcome == "connected":
+            active = device
+        return outcome != "offline"
+
+    attempt = AsyncMock(side_effect=ensure)
+    monkeypatch.setattr(runtime, "async_ensure_collector_management_session", attempt, raising=False)
+    monkeypatch.setattr(runtime, "diagnostic_link_transport", lambda: active, raising=False)
+    options = hass.config_entries.options
+    flow_id = (await options.async_init(collector_entry.entry_id))["flow_id"]
+    flow = options._progress[flow_id]
+    try:
+        initial = await flow.async_step_diagnostic_commands()
+        attempt.assert_not_awaited()
+        result = await flow.async_step_diagnostic_commands({
+            "diagnostic_commands": MUST_READ, "diagnostic_publish_download_copy": True,
+        })
+        attempt.assert_awaited_once()
+        assert "callback" in initial["description_placeholders"]["diagnostic_connection"].lower()
+        fields = result["description_placeholders"]
+        markup = fields["diagnostic_download_markdown"]
+        assert 'target="_blank"' in markup and " download>" in markup
+        url = unescape(markup.split('href="', 1)[1].split('"', 1)[0])
+        assert ".share.json?" in url
+        assert fields["diagnostic_result_path"].endswith(".share.json")
+        assert Path(fields["diagnostic_result_path"]).name in url
+        client = await hass_client_no_auth()
+        response = await client.get(url)
+        assert response.status == 200
+        assert "attachment" in response.headers["Content-Disposition"]
+        artifact = json.loads(await response.text())
+        assert "entry_id" not in artifact["context"]
+        assert artifact["success"] is (outcome == "connected")
+        if outcome == "connected":
+            assert len(device.requests) == 1
+            assert artifact["results"][0]["response"]["decimal"] == [10, 11]
+            assert artifact["context"]["runtime_debug_after"]["transport_connected"]
+            assert "callback" not in fields["diagnostic_connection"].lower()
+        else:
+            assert not device.requests
+            assert artifact["results"] == []
+            assert artifact["error"] == "collector_not_connected"
+        assert not coordinator._diagnostic_active
+        assert (dict(collector_entry.data), dict(collector_entry.options)) == before
+    finally:
+        options.async_abort(flow_id)
+        await hass.config_entries.async_unload(collector_entry.entry_id)
+
+
+@pytest.mark.parametrize("identity_changed", [False, True])
+async def test_diagnostic_reselects_transport_after_waiting_for_poll(
+    hass, collector_entry, fake_runtime, monkeypatch, identity_changed,
+):
+    assert await hass.config_entries.async_setup(collector_entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = collector_entry.runtime_data
+    device = MustDevice(coordinator)
+    runtime = coordinator._runtime
+    ensure = AsyncMock(return_value=False)
+    monkeypatch.setattr(runtime, "async_ensure_collector_management_session", ensure, raising=False)
+    active = None
+    monkeypatch.setattr(runtime, "diagnostic_link_transport", lambda: active, raising=False)
+    async with coordinator._runtime_operation_lock:
+        pending = asyncio.create_task(coordinator.async_run_diagnostic_commands(commands=MUST_READ))
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert coordinator._diagnostic_active and not pending.done()
+        active = device
+        if identity_changed:
+            coordinator.data = replace(coordinator.data, collector=CollectorInfo(
+                remote_ip="192.0.2.23", collector_pn=SYNTHETIC_OTHER_COLLECTOR_PN,
+            ))
+    if identity_changed:
+        with pytest.raises(RuntimeError, match="diagnostic_identity_changed"):
+            await pending
+        assert not device.requests
+    else:
+        result = await pending
+        assert result["success"] and len(device.requests) == 1
+    ensure.assert_not_awaited()
+    await hass.config_entries.async_unload(collector_entry.entry_id)
+
+
+@pytest.mark.parametrize("block", ["inbound", "learning", "proxy", "recovery", "hold"])
+async def test_diagnostic_callback_respects_route_ownership(
+    hass, collector_entry, fake_runtime, monkeypatch, block,
+):
+    if block == "inbound":
+        hass.config_entries.async_update_entry(
+            collector_entry, data={**collector_entry.data, "connection_strategy": "inbound"},
+        )
+    assert await hass.config_entries.async_setup(collector_entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = collector_entry.runtime_data
+    runtime = coordinator._runtime
+    ensure = AsyncMock(return_value=False)
+    with monkeypatch.context() as patch:
+        patch.setattr(runtime, "async_ensure_collector_management_session", ensure, raising=False)
+        if block == "learning":
+            patch.setattr(runtime, "shadow_learning_route_running", lambda: True)
+        elif block == "proxy":
+            patch.setattr(runtime, "proxy_capture_route_running", lambda: True)
+        elif block == "recovery":
+            patch.setitem(coordinator.data.values, "shadow_learning_session_status", "restore_failed")
+        elif block == "hold":
+            patch.setattr(coordinator, "_async_cloud_learning_hold_reason", AsyncMock(return_value="held"))
+        result = await coordinator.async_run_diagnostic_commands(commands=MUST_READ)
+    ensure.assert_not_awaited()
+    assert not result["results"] and result["output"] == "collector_not_connected"
+    await hass.config_entries.async_unload(collector_entry.entry_id)
+
+
+async def test_unload_during_diagnostic_callback_sends_no_command(
+    hass, collector_entry, fake_runtime, monkeypatch,
+):
+    assert await hass.config_entries.async_setup(collector_entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = collector_entry.runtime_data
+    started = asyncio.Event()
+
+    async def wait_for_callback(*, timeout):
+        started.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(coordinator._runtime, "async_ensure_collector_management_session",
+                        wait_for_callback, raising=False)
+    pending = asyncio.create_task(coordinator.async_run_diagnostic_commands(commands=MUST_READ))
+    await asyncio.wait_for(started.wait(), 2)
+    await hass.config_entries.async_unload(collector_entry.entry_id)
+    with pytest.raises(asyncio.CancelledError):
+        await pending
+    assert not coordinator._diagnostic_active
+    assert not coordinator._runtime_operation_lock.locked()
 
 
 @pytest.mark.parametrize("through_ui", [False, True])

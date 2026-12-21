@@ -47,6 +47,10 @@ the GitHub release body should be rendered from the matching version section her
 
 ### Fixed
 
+- Diagnostic commands now check the collector channel after any running poll.
+  A register read can request the normal on-demand callback without changing
+  the endpoint. The form shows connection status and the redacted file path,
+  and its JSON link downloads the file instead of opening the dashboard (#114).
 - Do not treat an unknown register value such as 65535 as confirmation
   that a Modbus switch with explicit off/on values was turned on.
 - Unloading an entry no longer starts a second endpoint recovery attempt

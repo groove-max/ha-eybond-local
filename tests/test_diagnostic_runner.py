@@ -392,6 +392,35 @@ class ExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("collector_not_connected", result.output)
         self.assertEqual(transport.calls, 0)
 
+    async def test_only_validated_read_scenarios_can_acquire_a_session(self) -> None:
+        old = _modbus({10: 1})
+        fresh = _modbus({10: 2})
+        attempts = []
+
+        async def acquire():
+            attempts.append(True)
+            return fresh
+
+        ctx = _ctx(old, is_connected=lambda: False, acquire_read_transport=acquire)
+        for script in (
+            "read 10\nread 65535 2", "wire raw_modbus\ndevice_addr 0\nread 10",
+            "wire fc4\noperation_timeout 121\nread 10", "read 10\nbad 11",
+            "sleep 1", "read 10\nwrite 11 8", "write_single 11 8", "write_bit 11 2 1",
+            "driver pi30\nascii QPI",
+            "driver raw\nwire fc4\ndevcode 1\ncollector_addr 255\ndevice_addr 4\npayload_hex AA",
+        ):
+            with self.subTest(script=script):
+                result = await run_scenario(script, ctx)
+                self.assertFalse(result.success)
+                self.assertEqual(result.results, [])
+                self.assertEqual(attempts, [])
+        result = await run_scenario("read 10\nsleep 1\nread 10", ctx)
+        self.assertTrue(result.success)
+        self.assertEqual(attempts, [True])
+        self.assertEqual(old.calls, 0)
+        self.assertEqual(fresh.calls, 2)
+        self.assertEqual(result.results[0]["response"]["decimal"], [2])
+
     async def test_ascii_payload_is_returned(self) -> None:
         transport = _pi({"QPIGS": "1 2 3"})
         result = await run_scenario("driver pi30\nascii QPIGS\n", _ctx(transport))
