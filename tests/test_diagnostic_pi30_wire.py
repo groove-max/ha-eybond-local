@@ -104,17 +104,20 @@ class Pi30WireTests(unittest.IsolatedAsyncioTestCase):
         for at in (False, True):
             for failure in ("silence", "crc", "truncated", "oversize", "binary_body"):
                 async with pi30_stream(at=at, reply=failure != "silence") as (transport, connection, peer):
+                    script = SCRIPT.replace("driver pi30", "driver pi30\nstop_on_error false")
                     peer.corrupt = failure == "crc"
                     peer.truncate = failure == "truncated"
                     if failure == "oversize":
+                        # The debug loop schedules 1025 individual bytes. This
+                        # case must hit the length bound, not the silence timer.
+                        script = script.replace("operation_timeout 0.15", "operation_timeout 2")
                         peer.response = b"(" + b"x" * MAX_PI30_DIAGNOSTIC_FRAME
                     if failure == "binary_body":
                         # Valid CRC is not enough: PI30 content must be ASCII.
                         from custom_components.eybond_local.payload.pi30 import _encode_crc
                         body = b"(\xff"
                         peer.response = body + _encode_crc(body) + b"\r"
-                    result = await run_scenario(SCRIPT.replace(
-                        "driver pi30", "driver pi30\nstop_on_error false"), context(transport, confirm=True))
+                    result = await run_scenario(script, context(transport, confirm=True))
                     self.assertFalse(result.success, result.output)
                     self.assertEqual(len(peer.requests), 1)
                     self.assertTrue(peer.closed)
@@ -124,6 +127,8 @@ class Pi30WireTests(unittest.IsolatedAsyncioTestCase):
                         self.assertTrue(event.get("received_fragment_hex"), event)
                     if failure == "crc":
                         self.assertIn("crc_mismatch", event["reason"])
+                    if failure == "oversize":
+                        self.assertEqual(event["reason"], "diagnostic_raw_pi30_frame_too_large")
 
     async def test_confirmation_and_codec_mismatch_reject_before_io(self):
         async with pi30_stream() as (transport, _, peer):
