@@ -91,6 +91,49 @@ VMII_11K_QPIRI = (
 
 
 class Pi30DriverTests(unittest.IsolatedAsyncioTestCase):
+    async def test_sun_d_0956_detects_and_polls_with_unknown_parallel_limit(self):
+        # Issue #117: the cloud profile is 0x0956, but the four local FC4
+        # exchanges were captured on the collector's 0x0102 / 255 route.
+        driver = Pi30Driver()
+        target = ProbeTarget(devcode=0x0102, collector_addr=255, device_addr=0)
+        transport = _FakeTransport({
+            (0x0102, 255, "QPI"): "PI30",
+            (0x0102, 255, "QPIRI"): (
+                "230.0 13.0 230.0 50.0 13.0 3000 3000 24.0 24.5 24.0 "
+                "28.2 27.2 2 15 30 1 1 2 - 01 1 0 27.5 0 0"
+            ),
+            (0x0102, 255, "QPIGS"): (
+                "236.0 50.0 236.0 50.0 0531 0438 017 450 27.22 000 100 "
+                "0368 0000 000.0 26.54 00000 10011101 00 03 00000 100"
+            ),
+            (0x0102, 255, "QMOD"): "L",
+        })
+        inverter = await driver.async_probe(transport, target)
+        self.assertIsNotNone(inverter)
+        self.assertEqual(inverter.model_name, "PI30 3000")
+        self.assertEqual(inverter.details["battery_rating_voltage"], 24.0)
+        self.assertEqual(inverter.details["qpiri_field_count"], 25)
+        self.assertIsNone(inverter.details["parallel_max_num"])
+        self.assertEqual(inverter.details["machine_type_code"], 1)
+        self.assertEqual(inverter.details["battery_redischarge_voltage"], 27.5)
+        self.assertEqual(inverter.details["max_ac_charging_current"], 15)
+        self.assertEqual(inverter.details["max_charging_current"], 30)
+        # Readbacks alone aren't advertised charge-current choices.
+        keys = {cap.key for cap in inverter.capabilities}
+        self.assertNotIn("max_ac_charging_current", keys)
+        self.assertNotIn("max_charging_current", keys)
+        onboarding = await driver.async_read_onboarding_values(transport, inverter)
+        live = await _read_values(driver, transport, inverter)
+        for values in (onboarding, live):
+            self.assertEqual(values["operating_mode_code"], "L")
+            self.assertEqual(values["input_voltage"], 236.0)
+            self.assertEqual(values["output_active_power"], 438)
+            self.assertEqual(values["battery_voltage"], 27.22)
+            self.assertEqual(values["battery_percent"], 100)
+            self.assertIsNone(values["inverter_bus_temperature"])
+            self.assertEqual(values["inverter_bus_temperature_raw"], 368)
+        self.assertTrue(all(command.startswith("Q") for command in transport.commands))
+
     async def test_vmii_truncated_ratings_keep_wire_identity_and_live_watts(self):
         driver = Pi30Driver()
         target = ProbeTarget(devcode=0x0994, collector_addr=1, device_addr=0)

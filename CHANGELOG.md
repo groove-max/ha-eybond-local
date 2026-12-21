@@ -47,6 +47,10 @@ the GitHub release body should be rendered from the matching version section her
 
 ### Fixed
 
+- Detect the SUN D SSD P-3-70 when PI30 reports an unknown parallel-unit
+  limit (`-`) instead of a number (#117). Keep the raw QPIGS temperature
+  for diagnostics, but leave readings of 200 or more unknown in °C until
+  the scale is confirmed. No new write commands are enabled.
 - Diagnostic commands now check the collector channel after any running poll.
   A register read can request the normal on-demand callback without changing
   the endpoint. The form shows connection status and the redacted file path,

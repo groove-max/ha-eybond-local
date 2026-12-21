@@ -135,6 +135,12 @@ def parse_qpigs(payload: str) -> dict[str, Any]:
     values = _decode_fields(fields, layout)
     values["qpigs_field_count"] = len(fields)
 
+    # SUN D (#117) reports 0368 here, with no confirmed unit or divisor.
+    # Keep the wire value, but don't publish hundreds of degrees or guess
+    # a scale. An explicit unknown also clears an earlier (delta) reading.
+    temperature = values["inverter_bus_temperature_raw"]
+    values["inverter_bus_temperature"] = temperature if temperature < 200 else None
+
     pv_input_voltage = values.get("pv_input_voltage")
     pv_input_current = values.get("pv_input_current")
     if isinstance(pv_input_voltage, (int, float)) and isinstance(pv_input_current, (int, float)):
@@ -369,7 +375,9 @@ def _decode_value(raw: str, kind: str) -> Any:
         return raw
     if kind == "bool":
         return raw not in {"0", "00", "000", "0000", "0.0", "0.00"}
-    if kind == "int":
+    if kind == "int_or_dash" and raw == "-":
+        return None
+    if kind in ("int", "int_or_dash"):
         try:
             return int(raw)
         except ValueError:
@@ -398,7 +406,8 @@ _QPIRI_LAYOUT_21: tuple[tuple[str, str], ...] = (
     ("input_voltage_range_code", "int"),
     ("output_source_priority_code", "int"),
     ("charger_source_priority_code", "int"),
-    ("parallel_max_num", "int"),
+    # A single '-' occupies this slot on the SUN D SSD P-3-70 (#117).
+    ("parallel_max_num", "int_or_dash"),
     ("machine_type_code", "int"),
     ("topology_code", "int"),
 )
@@ -434,7 +443,7 @@ _QPIGS_LAYOUT_17: tuple[tuple[str, str], ...] = (
     ("battery_voltage", "float"),
     ("battery_charge_current", "int"),
     ("battery_percent", "int"),
-    ("inverter_bus_temperature", "int"),
+    ("inverter_bus_temperature_raw", "int"),
     ("pv_input_current", "float"),
     ("pv_input_voltage", "float"),
     ("battery_scc_voltage", "float"),
@@ -537,7 +546,7 @@ def qpigs_output_keys() -> frozenset[str]:
 
     return frozenset(name for name, _kind in _QPIGS_LAYOUT_24) | frozenset({
         "qpigs_field_count", "pv_input_power", "battery_power_balance_current",
-        "status_bits_raw",
+        "status_bits_raw", "inverter_bus_temperature",
     })
 
 
