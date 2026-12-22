@@ -1157,6 +1157,35 @@ class ObservedSessionRestartChannelTests(unittest.TestCase):
         self.assertEqual(preserved, [OLD_SESSION])
         self.assertIsNone(channel._framed_transport)
 
+    def test_framed_restart_timeout_identifies_only_reset_and_never_proves_recovery(self) -> None:
+        from unittest.mock import AsyncMock
+
+        from custom_components.eybond_local.collector.protocol import FC_SET_COLLECTOR
+
+        channel = self._channel()
+        wire = types.SimpleNamespace(
+            async_send_collector=AsyncMock(side_effect=TimeoutError("private.example,8899,TCP"))
+        )
+        channel._async_ensure_framed_transport = AsyncMock(return_value=wire)
+        sessions = _ScriptedSessions((_strong_old(),))
+        with self.assertLogs(
+            "custom_components.eybond_local.connection.recovery.verification_engine",
+            level="WARNING",
+        ) as logs:
+            result = asyncio.run(_verifier(channel, sessions).async_verify())
+
+        self.assertEqual(result.failure_reason, FAILURE_RESTART_NOT_CONFIRMED)
+        self.assertIsNone(result.proof)
+        self.assertNotIn(STATE_WAITING_FOR_DISCONNECT, result.transitions)
+        wire.async_send_collector.assert_awaited_once()
+        request = wire.async_send_collector.await_args.kwargs
+        self.assertEqual((request["fcode"], request["payload"]), (FC_SET_COLLECTOR, b"\x1d1"))
+        warning = logs.output[-1]
+        for field in ("TimeoutError", "phase=reboot", "function=3", "parameter=29"):
+            self.assertIn(field, warning)
+        self.assertNotIn("private.example", warning)
+        self.assertNotIn(FULL_PN, warning)
+
     def test_endpoint_write_receipt_names_the_exact_management_session(self) -> None:
         from custom_components.eybond_local.collector.protocol import (
             FC_QUERY_COLLECTOR,

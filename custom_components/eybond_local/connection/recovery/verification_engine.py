@@ -8,8 +8,12 @@ import logging
 from typing import Any, Callable, Iterable, Mapping
 import uuid
 
-from ...collector.management import CollectorManagementUnsupportedError
+from ...collector.management import (
+    CollectorManagementTransportError,
+    CollectorManagementUnsupportedError,
+)
 from ...collector_identity import identity_source_is_strong, pn_is_same_identity
+from ...support.masking import mask_identifier_token
 from ...timeout_policy import DEFAULT_ONBOARDING_TIMEOUT_POLICY, OnboardingTimeoutPolicy
 from ..callback_ledger import CallbackCausalityBusyError, get_callback_trigger_ledger
 from ..recovery_contract import (
@@ -823,15 +827,18 @@ class _ControlledResetRecoveryEngine:
             await self._close_channel()
             return self._fail(FAILURE_SESSION_UNAVAILABLE)
         except Exception as exc:
-            # This is a user-visible admission/transition failure.  Keep the
-            # exact typed management error in the normal HA log so a support
-            # package can distinguish a rejected command, wrong response,
-            # transport loss, and timeout without enabling debug logging or
-            # guessing from the generic UI reason.
+            # Writes, readbacks and reset share this failure boundary. Keep
+            # the adapter's request context, not raw transport exception text.
+            if isinstance(exc, CollectorManagementTransportError):
+                detail = exc.diagnostic_code
+                for key, value in exc.request_diagnostics.items():
+                    detail += f" {key}={value}"
+            else:
+                detail = str(exc) or type(exc).__name__
             logger.warning(
                 "Recovery verification: collector %s restart not confirmed: %s",
-                self._collector_pn,
-                exc,
+                mask_identifier_token(self._collector_pn),
+                detail,
             )
             await self._close_channel()
             return self._fail(FAILURE_RESTART_NOT_CONFIRMED)

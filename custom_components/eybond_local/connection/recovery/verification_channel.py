@@ -248,7 +248,7 @@ class ObservedSessionRestartChannel:
             framed_transport_provider=lambda: transport,
             at_transport_provider=lambda: transport,
         )
-        result = await adapter.async_reboot()
+        result = await adapter.async_reboot_for_verification()
         return {
             "status": "reboot_requested",
             "action": result.action,

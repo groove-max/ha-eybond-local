@@ -4,6 +4,7 @@ Drive the actual HA options manager and reload lifecycle. Only the physical
 transition is stubbed: no collector commands, endpoint changes or live HA server.
 """
 
+import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
@@ -13,6 +14,53 @@ from custom_components.eybond_local.connection.strategy_transition import (
 )
 from synthetic import SYNTHETIC_SERVER_IP
 from test_ha_config_flow import collector_entry  # noqa: F401
+
+
+async def test_poll_waits_for_failed_restart_on_existing_ha_route(
+    hass, collector_entry, fake_runtime, monkeypatch,
+):
+    """A queued poll may time out later, but cannot interleave with verification."""
+    from custom_components.eybond_local.collector.silent_session_probe import (
+        SilentSessionIdentityProbeChannel,
+    )
+    from custom_components.eybond_local.connection import strategy_transition
+
+    assert await hass.config_entries.async_setup(collector_entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = collector_entry.runtime_data
+    endpoint = f"{SYNTHETIC_SERVER_IP},8899,TCP"
+    coordinator.data.values["collector_server_endpoint"] = endpoint
+    poll = AsyncMock(return_value=coordinator.data)
+    monkeypatch.setattr(coordinator, "_async_update_data_with_runtime_lock", poll)
+    monkeypatch.setattr(SilentSessionIdentityProbeChannel, "async_open", AsyncMock())
+    queued = []
+
+    async def fail_restart(**kwargs):
+        assert not kwargs["endpoint_needs_write"]
+        assert coordinator._runtime_operation_lock.locked()
+        queued.append(asyncio.create_task(coordinator._async_update_data()))
+        await asyncio.sleep(0)
+        assert not queued[0].done()
+        poll.assert_not_awaited()
+        return StrategyTransitionResult(
+            success=False, target_strategy="inbound", failure_reason="restart_not_confirmed"
+        )
+
+    monkeypatch.setattr(strategy_transition, "async_run_strategy_transition", fail_restart)
+    try:
+        result = await coordinator.async_run_connection_strategy_transition(
+            target_strategy="inbound", inbound_endpoint=endpoint,
+            advertised_host=SYNTHETIC_SERVER_IP, advertised_port=8899,
+        )
+        assert result.failure_reason == "restart_not_confirmed"
+        await asyncio.wait_for(queued[0], 2)
+        poll.assert_awaited_once()
+        assert collector_entry.data["connection_strategy"] == "callback_on_demand"
+    finally:
+        for task in queued:
+            task.cancel()
+        await asyncio.gather(*queued, return_exceptions=True)
+        await hass.config_entries.async_unload(collector_entry.entry_id)
 
 
 async def test_managed_redirect_without_proof_keeps_callback_strategy(

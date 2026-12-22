@@ -112,6 +112,7 @@ class CollectorManagementTransportError(CollectorManagementError):
         super().__init__(message)
         # Numeric request context only; never endpoint values or response text.
         self.query_parameter = query_parameter
+        self.set_parameter: int | None = None
         self.operation_phase = ""
         # Filled by the runtime from its bounded diagnostic record, not from
         # exception text or transport payloads. Survives subsequent recovery.
@@ -137,7 +138,9 @@ class CollectorManagementTransportError(CollectorManagementError):
         """Project wire context here so runtime need not interpret parameters."""
 
         result: dict[str, object] = {}
-        if self.query_parameter is not None:
+        if self.set_parameter is not None:
+            result.update(protocol="eybond_framed", function=3, parameter=self.set_parameter)
+        elif self.query_parameter is not None:
             result.update(protocol="eybond_framed", function=2, parameter=self.query_parameter)
         if self.operation_phase:
             result["phase"] = self.operation_phase
@@ -148,20 +151,19 @@ class CollectorManagementConfirmationError(CollectorManagementError):
     """A management command was sent but the collector did not confirm it."""
 
 
-async def _endpoint_step(phase: str, request):
+async def _endpoint_step(phase: str, request, *, set_parameter: int | None = None):
     """Annotate compound-operation failures without leaking endpoint values."""
 
     try:
         return await request
-    except CollectorManagementTransportError as exc:
-        exc.operation_phase = phase
-        raise
-    except CollectorManagementError:
-        raise
     except Exception as exc:
         wrapped = _wrap_wire_call(exc)
         if isinstance(wrapped, CollectorManagementTransportError):
             wrapped.operation_phase = phase
+            if set_parameter is not None:
+                wrapped.set_parameter = set_parameter
+        if wrapped is exc:
+            raise
         raise wrapped from exc
 
 
@@ -262,6 +264,11 @@ class CollectorManagementAdapter(ABC):
     @abstractmethod
     async def async_reboot(self) -> CollectorSystemActionResult:
         ...
+
+    async def async_reboot_for_verification(self) -> CollectorSystemActionResult:
+        """Request one confirmed reset. The verifier needs no metadata snapshot."""
+
+        return await self.async_reboot()
 
     @abstractmethod
     async def async_query_parameters(
@@ -438,15 +445,16 @@ class FramedCollectorManagementAdapter(CollectorManagementAdapter):
             )
         return str(getattr(response, "text", "") or "").strip().strip("\x00")
 
-    async def _apply(self, session: CollectorWireManagementSession) -> None:
+    async def _apply(
+        self, session: CollectorWireManagementSession, *, phase: str = "apply"
+    ) -> None:
         """Send the FC=3 param-29 restart/apply and require confirmation."""
 
-        try:
-            response = await session.set_collector(SET_REBOOT_OR_APPLY, "1")
-        except CollectorManagementError:
-            raise
-        except Exception as exc:  # noqa: BLE001 - wrapped, never swallowed
-            raise _wrap_wire_call(exc) from exc
+        response = await _endpoint_step(
+            phase,
+            session.set_collector(SET_REBOOT_OR_APPLY, "1"),
+            set_parameter=SET_REBOOT_OR_APPLY,
+        )
         if response.status != 0 or response.parameter != SET_REBOOT_OR_APPLY:
             raise CollectorManagementConfirmationError(
                 f"collector_apply_unconfirmed:parameter={SET_REBOOT_OR_APPLY}:"
@@ -499,6 +507,7 @@ class FramedCollectorManagementAdapter(CollectorManagementAdapter):
         )
         set_response = await _endpoint_step(
             "write_endpoint", session.set_collector(SET_SERVER_ENDPOINT, endpoint),
+            set_parameter=SET_SERVER_ENDPOINT,
         )
         if set_response.status != 0 or set_response.parameter != SET_SERVER_ENDPOINT:
             raise CollectorManagementConfirmationError(
@@ -516,7 +525,7 @@ class FramedCollectorManagementAdapter(CollectorManagementAdapter):
         apply_performed = False
         warnings: tuple[str, ...] = ()
         if apply_changes:
-            await _endpoint_step("apply", self._apply(session))
+            await self._apply(session)
             apply_performed = True
             warnings = (self._APPLY_WARNING,)
 
@@ -534,11 +543,15 @@ class FramedCollectorManagementAdapter(CollectorManagementAdapter):
             warnings=warnings,
         )
 
-    async def _system_action(self, action: str) -> CollectorSystemActionResult:
+    async def _system_action(
+        self, action: str, *, include_snapshot: bool = True
+    ) -> CollectorSystemActionResult:
         session, _ = self._session()
-        current = await self._query_flag(session, SET_SERVER_ENDPOINT)
-        reboot_required = await self._query_flag(session, QUERY_REBOOT_REQUIRED)
-        await self._apply(session)
+        current = reboot_required = ""
+        if include_snapshot:
+            current = await self._query_flag(session, SET_SERVER_ENDPOINT)
+            reboot_required = await self._query_flag(session, QUERY_REBOOT_REQUIRED)
+        await self._apply(session, phase=action)
         return CollectorSystemActionResult(
             action=action,
             current_endpoint=current,
@@ -553,6 +566,11 @@ class FramedCollectorManagementAdapter(CollectorManagementAdapter):
 
     async def async_reboot(self) -> CollectorSystemActionResult:
         return await self._system_action("reboot")
+
+    async def async_reboot_for_verification(self) -> CollectorSystemActionResult:
+        # The exact session is already identified. FC2/21 and FC2/30 only
+        # populate the manual action result and may time out before FC3/29.
+        return await self._system_action("reboot", include_snapshot=False)
 
     async def async_query_parameters(
         self,

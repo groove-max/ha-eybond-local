@@ -3,7 +3,7 @@
 tests/test_strategy_verification.py proves the verifier's state machine with a
 scripted channel. This harness closes the production gap: the REAL shared
 framed transport, the exact registry session-id claim, the negotiated
-SessionHandle, the management adapter's ``async_reboot()`` (FC=3 parameter 29
+SessionHandle, the management adapter's verification reboot (FC=3 parameter 29
 inside the framed adapter), the authoritative FC=2 PN read through the shared
 session-pinned reader, the genuine disconnect -> autonomous re-dial lifecycle
 of the fake collector, and the typed proof at the end. No verifier method is
@@ -157,11 +157,16 @@ class InboundRecoveryProductionWireTests(unittest.IsolatedAsyncioTestCase):
             heartbeat_interval=30.0,
             connect_timeout=2.0,
             udp_reply="",
-            scenario=resolve_scenario(
-                preset="collector_only",
-                profile=CollectorProfile(pn=FULL_PN),
-                set_29_mode="reboot",
-                reboot_reconnect_delay=0.3,
+            # A recovery reboot needs strong identity and a confirmed reset,
+            # not the standalone action's optional endpoint/flag snapshot.
+            scenario=replace(
+                resolve_scenario(
+                    preset="collector_only",
+                    profile=CollectorProfile(pn=FULL_PN),
+                    set_29_mode="reboot",
+                    reboot_reconnect_delay=0.3,
+                ),
+                fc2_query_modes={21: "timeout", 30: "timeout"},
             ),
         )
         redirect = f"set>server=127.0.0.1:{self._tcp_port};".encode("ascii")

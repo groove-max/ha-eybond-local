@@ -113,8 +113,12 @@ class _FakeAtTransport:
 
 class FramedCollectorManagementAdapterTests(unittest.IsolatedAsyncioTestCase):
     async def test_endpoint_write_failure_identifies_phase_without_endpoint(self):
-        for failure_index, phase in enumerate((
-            "read_previous", "write_endpoint", "readback", "read_apply_state", "apply",
+        for failure_index, (phase, function, parameter) in enumerate((
+            ("read_previous", 2, 21),
+            ("write_endpoint", 3, 21),
+            ("readback", 2, 21),
+            ("read_apply_state", 2, 30),
+            ("apply", 3, 29),
         )):
             with self.subTest(phase=phase):
                 transport = _FakeFramedTransport()
@@ -136,8 +140,8 @@ class FramedCollectorManagementAdapterTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(caught.exception.diagnostic_code, "TimeoutError")
                 self.assertNotIn("secret", str(caught.exception.request_diagnostics))
                 self.assertNotIn("new.host", str(caught.exception.request_diagnostics))
-                if phase in {"read_previous", "readback"}:
-                    self.assertEqual(caught.exception.request_diagnostics["parameter"], 21)
+                request = caught.exception.request_diagnostics
+                self.assertEqual((request["function"], request["parameter"]), (function, parameter))
 
     async def test_endpoint_read_transport_failure_identifies_exact_subrequest(self):
         from unittest.mock import patch
@@ -221,7 +225,13 @@ class FramedCollectorManagementAdapterTests(unittest.IsolatedAsyncioTestCase):
             result = await getattr(self._adapter(transport), method)()
             self.assertEqual(result.action, action)
             self.assertTrue(result.performed)
-            self.assertIn((FC_SET_COLLECTOR, bytes((29,)) + b"1"), transport.calls)
+            self.assertEqual(result.current_endpoint, transport.endpoint)
+            self.assertEqual(result.reboot_required_before, "1")
+            self.assertEqual(transport.calls, [
+                (FC_QUERY_COLLECTOR, bytes((21,))),
+                (FC_QUERY_COLLECTOR, bytes((30,))),
+                (FC_SET_COLLECTOR, bytes((29,)) + b"1"),
+            ])
 
     async def test_unknown_secondary_reboot_flag_does_not_override_endpoint_or_action(self) -> None:
         transport = _FakeFramedTransport()
