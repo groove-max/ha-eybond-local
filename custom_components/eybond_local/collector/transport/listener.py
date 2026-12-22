@@ -751,27 +751,42 @@ class _SharedEybondListener:
         normalized_pn = str(collector_pn or "").strip()
         if not normalized_pn:
             return None
-        exact = connections_by_pn.get(normalized_pn)
-        if exact is not None and getattr(exact, "connected", False):
-            return exact
-
-        candidates: list[object] = []
+        # One socket can be indexed by both a truncated heartbeat and its
+        # full PN. A shared prefix must never hide a conflicting full PN,
+        # even when the exact placeholder for the requested PN is idle.
+        candidates: dict[int, object] = {}
+        conflicts: set[int] = set()
         for known_pn, connection in connections_by_pn.items():
             if self._collector_pn_matches(normalized_pn, known_pn):
-                candidates.append(connection)
-        unique_candidates = {id(candidate): candidate for candidate in candidates}
+                candidates[id(connection)] = connection
+            else:
+                conflicts.add(id(connection))
+        for identity, connection in tuple(candidates.items()):
+            # The full index key can move to a replacement socket while
+            # the previous socket is still live under its heartbeat alias.
+            session = self._session_inventory.get(getattr(connection, "_session_id", ""))
+            observed = session.collector_pn if session is not None else ""
+            if identity in conflicts or (
+                observed and not self._collector_pn_matches(normalized_pn, observed)
+            ):
+                del candidates[identity]
+        exact = connections_by_pn.get(normalized_pn)
+        if id(exact) not in candidates:
+            exact = None
         connected_candidates = {
             identity: candidate
-            for identity, candidate in unique_candidates.items()
+            for identity, candidate in candidates.items()
             if getattr(candidate, "connected", False)
         }
         if len(connected_candidates) == 1:
             return next(iter(connected_candidates.values()))
+        if connected_candidates:
+            return None
         if exact is not None:
             return exact
-        if len(unique_candidates) != 1:
+        if len(candidates) != 1:
             return None
-        return next(iter(unique_candidates.values()))
+        return next(iter(candidates.values()))
 
     def _single_registered_session_protocol(self) -> str:
         """Return the single DURABLE confirmed protocol owner (runtime), else "".

@@ -2276,6 +2276,36 @@ class SharedTransportTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIs(listener.current_at_connection(write_timeout=0.5), connection)
 
+    def test_shared_heartbeat_alias_cannot_override_a_different_full_pn(self) -> None:
+        prefix = "V001020SYN6234"
+        own, other = prefix + "4022", prefix + "5099"
+        for wire in ("framed", "at"):
+            with self.subTest(wire=wire):
+                listener = _SharedEybondListener(host="127.0.0.1", port=_free_tcp_port())
+                listener._remember_session(session_id="other", remote_ip="127.0.0.1", remote_port=1)
+                active = types.SimpleNamespace(
+                    connected=True, _session_id="other", collector_info=CollectorInfo(remote_ip="127.0.0.1"),
+                )
+                if wire == "framed":
+                    index = listener._connections_by_pn
+                    listener._session_payload_connections["other"] = active
+                    source = "fc2_parameter_2"
+                else:
+                    index = listener._at_connections_by_pn
+                    listener._session_at_connections["other"] = active
+                    source = "at_dtupn"
+                lookup = listener._connection_by_collector_pn
+                listener._mark_session_identity("other", prefix, "framed_heartbeat")
+                listener._mark_session_identity("other", other, source)
+                self.assertIs(lookup(other, index), active)
+                self.assertIsNone(lookup(own, index))
+                # The old socket may outlive its full index key on reconnect.
+                index[other] = types.SimpleNamespace(connected=False)
+                self.assertIsNone(lookup(own, index))
+                index[own] = types.SimpleNamespace(connected=True)
+                self.assertIsNone(lookup(prefix, index))
+                self.assertIs(lookup(own, index), index[own])
+
     async def test_listener_collector_pn_lookup_prefers_connected_short_alias_over_disconnected_exact_placeholder(self) -> None:
         listener = _SharedEybondListener(host="127.0.0.1", port=_free_tcp_port())
         full_pn = "V001020SYN62344022"
