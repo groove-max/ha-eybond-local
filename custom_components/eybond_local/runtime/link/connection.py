@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from .common import (
     ADAPTER_INVERTER_AT_MIXED,
     ADAPTER_INVERTER_RAW_PASSTHROUGH,
@@ -431,6 +433,11 @@ class LinkConnectionMixin:
                         attempt["baseline_sessions"] = len(baseline)
 
                     attempt["stage"] = "trigger"
+                    # Match the listener's UTC inventory in support archives.
+                    # This is the start of the phase, not evidence of a send.
+                    attempt["trigger_phase_started_at"] = datetime.now(timezone.utc).isoformat(
+                        timespec="milliseconds"
+                    )
                     trigger_started = loop.time()
                     try:
                         attempt["trigger_result"] = await self._send_callback_trigger()
@@ -463,6 +470,8 @@ class LinkConnectionMixin:
                                 (loop.time() - identity_started) * 1000
                             )
                         attempt["identity_result"] = result.status
+                        if result.identified and result.session_id:
+                            attempt["identified_session_in_baseline"] = result.session_id in baseline
                         logger.debug(
                             "Runtime callback identity result=%s port=%d "
                             "baseline=%d wire=%s source=%s probe=%s",

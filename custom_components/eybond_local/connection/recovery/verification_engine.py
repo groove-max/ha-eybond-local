@@ -163,6 +163,8 @@ class _ControlledResetRecoveryEngine:
         ):
             raise ValueError("invalid_operator_restart")
         self._operator_restart = operator_restart
+        self._overlap_probed: set[str] = set()
+        self._incumbent_checked_for: set[str] = set()
         self._sessions_source = sessions_source
         # The injected time source for ``verified_at`` -- the engine never
         # calls now() itself, and the recovery-contract model validates the
@@ -267,6 +269,14 @@ class _ControlledResetRecoveryEngine:
         )
 
     def _fail(self, reason: str) -> RecoveryVerificationOutcome:
+        if self._operator_restart is not None and reason in (
+            FAILURE_DISCONNECT_NOT_OBSERVED, FAILURE_RECONNECT_TIMEOUT,
+        ):
+            logger.warning(
+                "Operator restart verification failed: reason=%s old_session=%s "
+                "heartbeat_probes=%d same_pn_overlaps=%d",
+                reason, self._session_id, len(self._overlap_probed), len(self._incumbent_checked_for),
+            )
         self._enter(STATE_INBOUND_NOT_VERIFIED)
         return self._result(failure_reason=reason)
 
@@ -442,11 +452,11 @@ class _ControlledResetRecoveryEngine:
             return session_id
         return ""
 
-    def _find_new_weak_identity_candidate(self) -> str:
+    def _find_new_weak_identity_candidate(self, attempted: set[str]) -> str:
         """Return one new trusted socket needing authoritative PN enrichment."""
 
         for session_id, session in self._fresh_sessions():
-            if _session_has_strong_identity(session):
+            if session_id in attempted or _session_has_strong_identity(session):
                 continue
             session_pn = str(session.get("collector_pn") or "").strip()
             if session_pn and pn_is_same_identity(self._collector_pn, session_pn):
@@ -459,10 +469,10 @@ class _ControlledResetRecoveryEngine:
         expected = self._expected_inbound_listener_port
         return expected == 0 or self._session_listener_port(session_id) == expected
 
-    async def _async_observe_unconfirmed_restart(self) -> str:
+    async def _async_observe_unconfirmed_restart(self, *, wait_for_candidate: bool = True) -> str:
         """Enrich the listener inventory only; never retarget a claim or prove a reset.
 
-        A routed socket can outlive a lost reply. Its replacement may only
+        A routed socket can outlive a lost reply or power cut. Its replacement may only
         advertise a short heartbeat, leaving it invisible to same-PN socket
         arbitration. Let the listener read the full PN on that exact socket.
         """
@@ -481,8 +491,6 @@ class _ControlledResetRecoveryEngine:
             async with asyncio.timeout(self._policy.inbound_unconfirmed_restart_observation):
                 while not candidates:
                     for sid, session in self._fresh_sessions():
-                        if sid in self._pending_baseline:
-                            continue
                         pn = str(session.get("collector_pn") or "").strip()
                         if _session_has_strong_identity(session):
                             if pn == authority.collector_pn:
@@ -495,10 +503,14 @@ class _ControlledResetRecoveryEngine:
                         ):
                             candidates.append((sid, session))
                     if not candidates:
+                        if not wait_for_candidate:
+                            return _SILENT_OBS_NONE
                         await asyncio.sleep(self._poll_interval)
                 if len(candidates) != 1:
                     return _SILENT_OBS_AMBIGUOUS
                 sid, candidate = candidates[0]
+                if sid in self._overlap_probed:
+                    return _SILENT_OBS_PROBE_FAILED
                 raw = candidate.get("raw") or {}
                 handle = negotiate_session_adapters(raw)
                 if (
@@ -507,7 +519,8 @@ class _ControlledResetRecoveryEngine:
                     or handle.wire_framing != authority.session_protocol
                 ):
                     return _SILENT_OBS_UNAVAILABLE
-                # No fallback handshake, retry or write on a failed transition.
+                # No fallback handshake, retry or write during arbitration.
+                self._overlap_probed.add(sid)
                 observed = await probe.async_identify_exact_session(
                     sid,
                     session_protocol=authority.session_protocol,
@@ -520,6 +533,31 @@ class _ControlledResetRecoveryEngine:
         if not observed:
             return _SILENT_OBS_PROBE_FAILED
         return _SILENT_OBS_SAME if observed == authority.collector_pn else _SILENT_OBS_FOREIGN
+
+    async def _async_observe_operator_overlap(self) -> None:
+        """Give the listener evidence on both sides of a possible power loss.
+
+        Neither a second dial nor a missed reply proves departure. Let normal
+        same-PN arbitration run; never retire or retarget a socket here.
+        """
+        if not self._restart_channel.is_connected():
+            return
+        observed = await self._async_observe_unconfirmed_restart(wait_for_candidate=False)
+        if observed != _SILENT_OBS_SAME:
+            return
+        successor = self._find_new_inbound_session()
+        if not successor or successor in self._incumbent_checked_for:
+            return
+        self._incumbent_checked_for.add(successor)
+        # Polling is suspended for the transition. A still-live original
+        # needs a chance to answer *after* the new socket arrived.
+        check = getattr(self._restart_channel, "async_check_restart_incumbent", None)
+        if callable(check) and self._restart_channel.is_connected():
+            try:
+                async with asyncio.timeout(self._policy.inbound_unconfirmed_restart_observation):
+                    await check()
+            except Exception:
+                logger.debug("Operator restart: incumbent read inconclusive")
 
     def _fresh_callback_socket_observed(self) -> bool:
         """Whether retransmitting the same callback route is no longer useful.
@@ -571,7 +609,7 @@ class _ControlledResetRecoveryEngine:
         """
 
         loop = asyncio.get_running_loop()
-        identity_probe_attempted: set[str] = set()
+        identity_probe_attempted = self._overlap_probed.copy()
         silent_probe_attempted: set[str] = set()
         last_silent_failure = ""
         while True:
@@ -593,10 +631,9 @@ class _ControlledResetRecoveryEngine:
                 # resolve to a valid same-PN session), but remember the most
                 # recent honest cause for the deadline.
                 last_silent_failure = failure
-            weak_session_id = self._find_new_weak_identity_candidate()
+            weak_session_id = self._find_new_weak_identity_candidate(identity_probe_attempted)
             if (
                 weak_session_id
-                and weak_session_id not in identity_probe_attempted
                 and self._probe_reconnected_identity is not None
             ):
                 # EXACTLY ONE authoritative enrichment attempt per candidate
@@ -898,7 +935,11 @@ class _ControlledResetRecoveryEngine:
                     or old.get("collector_pn") != self._collector_pn
                 ):
                     return self._fail(FAILURE_SESSION_UNAVAILABLE)
-                if not await self._operator_restart.wait(self._policy.inbound_operator_confirm_timeout):
+                if not await self._operator_restart.wait(
+                    self._policy.inbound_operator_confirm_timeout,
+                    poll_interval=self._poll_interval,
+                    observe=self._async_observe_operator_overlap,
+                ):
                     return self._fail("operator_restart_not_confirmed")
         except CollectorManagementUnsupportedError as exc:
             logger.info(
@@ -956,7 +997,8 @@ class _ControlledResetRecoveryEngine:
             # restart_requested -> waiting_for_disconnect (compat state name):
             # observe a change in the WHOLE pre-reset target cohort.  Some
             # collectors overlap same-PN sockets, so requiring the one selected
-            # management socket to close is neither necessary nor correct.
+            # management socket to close is not normally necessary. Manual
+            # confirmation is stricter: it has no wire acknowledgement.
             self._enter(STATE_WAITING_FOR_DISCONNECT)
             deadline = loop.time() + self._disconnect_timeout
             while True:
@@ -979,6 +1021,12 @@ class _ControlledResetRecoveryEngine:
                         sorted(self._reset_target_session_ids),
                     )
                     return self._fail(FAILURE_DISCONNECT_NOT_OBSERVED)
+                if self._operator_restart is not None:
+                    try:
+                        async with asyncio.timeout_at(deadline):
+                            await self._async_observe_operator_overlap()
+                    except TimeoutError:
+                        continue
                 await asyncio.sleep(self._poll_interval)
         finally:
             # Release the exact management facade after the reset activity

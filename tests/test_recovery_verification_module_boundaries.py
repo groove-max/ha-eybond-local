@@ -53,7 +53,7 @@ class RecoveryVerificationModuleBoundaryTests(unittest.TestCase):
 
     def test_original_definition_multiset_is_preserved_exactly_once(self) -> None:
         definitions = [item for path in _FAMILY for item in _definitions(path)]
-        # One shared freshness filter and one inventory-only timeout observer.
+        # Shared freshness filter and read-only restart observers.
         # Keep the original decomposition fingerprint intact.
         engine = next(
             node for node in _tree(_RECOVERY / "verification_engine.py").body
@@ -62,6 +62,7 @@ class RecoveryVerificationModuleBoundaryTests(unittest.TestCase):
         for extension in (
             ("FunctionDef", "_fresh_sessions"),
             ("AsyncFunctionDef", "_async_observe_unconfirmed_restart"),
+            ("AsyncFunctionDef", "_async_observe_operator_overlap"),
         ):
             self.assertEqual(definitions.count(extension), 1)
             self.assertIn(extension, [(type(n).__name__, getattr(n, "name", "")) for n in engine.body])

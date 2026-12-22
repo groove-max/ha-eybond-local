@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import ExitStack
+from datetime import datetime, timezone
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -267,6 +268,9 @@ class RuntimeCallbackBudgetTests(unittest.IsolatedAsyncioTestCase):
         self.patch_udp(udp)
         self.assertTrue(await self.connect())
         self.assertEqual(self.attempt()["baseline_sessions"], 1)
+        self.assertIs(self.attempt()["identified_session_in_baseline"], False)
+        started = datetime.fromisoformat(self.attempt()["trigger_phase_started_at"])
+        self.assertEqual(started.tzinfo, timezone.utc)
 
     async def test_cancellation_during_identity_releases_channel_and_lease(self):
         async def udp(**kwargs):

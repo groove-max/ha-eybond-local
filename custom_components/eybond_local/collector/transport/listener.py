@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from time import monotonic
 from typing import Callable
 
@@ -106,10 +107,18 @@ class _CollectorSessionInventoryEntry:
     close_reason: str = ""
     identity_probes: list[IdentityProbeProgress] = field(default_factory=list)
     accepted_monotonic: float = 0.0
+    # Wall time is for correlating support bundles with HA logs only.
+    # Arbitration and all deadlines continue to use monotonic time.
+    accepted_at: str = field(
+        default_factory=lambda: datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+    )
+    closed_at: str = ""
+    socket_storm_reason: str = ""
 
     def diagnostics(self) -> dict[str, object]:
         result: dict[str, object] = {
             "session_id": self.session_id,
+            "accepted_at": self.accepted_at,
             "peer_ip": self.remote_ip,
             "state": self.state,
             "protocol_shape": self.protocol_shape,
@@ -133,6 +142,10 @@ class _CollectorSessionInventoryEntry:
             )
         if self.close_reason:
             result["close_reason"] = self.close_reason
+        if self.closed_at:
+            result["closed_at"] = self.closed_at
+        if self.socket_storm_reason:
+            result["socket_storm_reason"] = self.socket_storm_reason
         if self.identity_probes:
             result["identity_probes"] = [probe.diagnostics() for probe in self.identity_probes]
         return result
@@ -984,6 +997,8 @@ class _SharedEybondListener:
                 state
             ):
                 return
+            if _session_state_is_terminal(state) and not entry.closed_at:
+                entry.closed_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
             entry.state = state
 
     def _mark_socket_session_closed(self, session_id: str, connection: object) -> None:
@@ -1222,12 +1237,14 @@ class _SharedEybondListener:
         if current is not None:
             current[1].cancel()
         for session_id in action.session_ids:
-            self._reset_storm_session(session_id)
+            self._reset_storm_session(session_id, action.reason)
 
-    def _reset_storm_session(self, session_id: str) -> None:
+    def _reset_storm_session(self, session_id: str, reason: str) -> None:
         entry = self._session_inventory.get(session_id)
         if entry is not None and _session_state_is_terminal(entry.state):
             return
+        if entry is not None:
+            entry.socket_storm_reason = reason
         pending = self._pending_sockets.get(session_id)
         connection = self._storm_connection(session_id)
         writer = pending.writer if pending is not None else None

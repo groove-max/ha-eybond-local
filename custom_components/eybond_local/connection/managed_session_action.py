@@ -72,6 +72,14 @@ class ManagedSessionRestartChannel:
     def observed_wire(self) -> str:
         return str(self._session_channel.observed_wire() or "").strip()
 
+    async def async_check_restart_incumbent(self) -> None:
+        """Repeat the read-only preflight on the original, still-pinned channel.
+
+        A reply informs the listener's exchange clock. Unlike stalled reboot
+        cleanup, this check must never close the socket or move the claim.
+        """
+        await self._session_channel.async_read_verification_endpoint()
+
     async def async_check_stalled_restart(self) -> str:
         check = getattr(self._session_channel, "async_check_stalled_restart", None)
         if not callable(check) or self._restart_started is None:

@@ -404,6 +404,68 @@ class CallbackToInboundTransitionTests(unittest.IsolatedAsyncioTestCase):
                 if case.startswith("stale"):
                     self.assertEqual(result.failure_reason, "operator_restart_route_changed")
 
+    async def test_operator_overlap_never_uses_a_prefix_or_shared_nat_as_proof(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        endpoint = "public.example.invalid,48001,TCP"
+        for case in ("foreign_suffix", "silent", "wrong_port", "baseline", "ambiguous"):
+            with self.subTest(case=case):
+                h = _Harness(current_strategy="callback_on_demand")
+                gate = OperatorRestart()
+                weak = _session(NEW_SESSION, FULL_PN[:14]) | {
+                    "collector_identity_source": "framed_heartbeat",
+                    "listener_port": 48001 if case == "wrong_port" else 18899,
+                }
+                old = h.inventory[0]
+                channel = SimpleNamespace(
+                    observed_wire=lambda: "eybond_framed",
+                    is_connected=lambda: old in h.inventory,
+                    async_read_verification_endpoint=AsyncMock(return_value=endpoint),
+                    async_probe_identity=AsyncMock(return_value=FULL_PN),
+                    async_close=AsyncMock(),
+                )
+
+                async def identify(sid, **kwargs):
+                    # The incumbent vanishes during the single allowed read.
+                    h.inventory.remove(old)
+                    if case == "foreign_suffix":
+                        weak.update(_session(sid, FULL_PN[:-1] + "3"))
+                        return weak["collector_pn"]
+                    return None
+
+                probe = SimpleNamespace(
+                    available=True,
+                    snapshot_silent_session_ids=lambda: (NEW_SESSION,) if case == "baseline" else (),
+                    async_identify_exact_session=AsyncMock(side_effect=identify),
+                )
+                task = asyncio.create_task(h.run(
+                    target="inbound", operator_restart=gate, inbound_endpoint=endpoint,
+                    endpoint_control_policy="integration_managed", local_listener_port=18899,
+                    management_channel_factory=lambda sid: channel, silent_session_probe=probe,
+                    policy=replace(
+                        FAST_POLICY, inbound_operator_confirm_timeout=0.5,
+                        inbound_restart_disconnect_timeout=0.10, inbound_reconnect_timeout=0.07,
+                    ),
+                ))
+                await asyncio.wait_for(gate.ready, timeout=1)
+                h.inventory.append(weak)
+                if case == "ambiguous":
+                    h.inventory.append(weak | {"session_id": "sock-3"})
+                gate.answer(True)
+                outcome = await asyncio.wait_for(task, timeout=1)
+                self.assertFalse(outcome.success, outcome)
+                self.assertIsNone(h.committed)
+                self.assertEqual(h.ledger.snapshot_generation(), 0)
+                channel.async_read_verification_endpoint.assert_awaited_once()
+                channel.async_probe_identity.assert_not_awaited()
+                if case in ("foreign_suffix", "silent"):
+                    probe.async_identify_exact_session.assert_awaited_once_with(
+                        NEW_SESSION, session_protocol="eybond_framed", identity_probe_kind="framed_fc2",
+                    )
+                else:
+                    probe.async_identify_exact_session.assert_not_awaited()
+
     async def test_operator_restart_never_falls_back_to_a_write_or_software_restart(self) -> None:
         for invalid in (
             {"endpoint_needs_write": True}, {"verify_external_inbound": True},

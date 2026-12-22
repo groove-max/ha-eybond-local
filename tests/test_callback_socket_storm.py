@@ -8,6 +8,7 @@ import socket
 import struct
 import sys
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from time import monotonic
 from types import SimpleNamespace
@@ -648,6 +649,42 @@ class CallbackSocketStormListenerTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await listener.release()
 
+    async def test_same_pn_burst_keeps_the_socket_that_answers_after_all_arrivals(self) -> None:
+        """A burst of identities alone must not decide the working socket."""
+
+        port = _free_tcp_port()
+        listener = _SharedEybondListener(host="127.0.0.1", port=port)
+        listener.register_payload_pn_owner(_PN_A)
+        await listener.acquire()
+        peers = []
+        try:
+            for tid in range(1, 19):
+                reader, writer = await asyncio.open_connection("127.0.0.1", port)
+                peers.append((reader, writer))
+                writer.write(_fc2_parameter_2(tid, _PN_A))
+                await writer.drain()
+            await _wait_until(lambda: sum(
+                s.state == "routed_framed" for s in listener._session_inventory.values()
+            ) == len(peers))
+            # The middle socket, not the oldest or newest, answers two polls.
+            reader, writer = peers[7]
+            port_at_peer = writer.get_extra_info("sockname")[1]
+            chosen = next(
+                s for s in listener._session_inventory.values() if s.remote_port == port_at_peer
+            )
+            conn = await _wait_connected(listener, chosen.session_id)
+            await _complete_framed_exchange(reader, writer, conn)
+            await _complete_framed_exchange(reader, writer, conn)
+            inventory = listener.session_inventory_diagnostics()["sessions"]
+            self.assertEqual(chosen.state, "routed_framed")
+            self.assertEqual(sum(
+                s.get("socket_storm_reason") == "keep_healthy" for s in inventory
+            ), 17)
+        finally:
+            for _, writer in peers:
+                writer.close()
+            await listener.release()
+
     async def test_later_different_fc2_pn_on_same_ip_stays_routed(self) -> None:
         """A later collector behind the same NAT must still be identified.
 
@@ -903,6 +940,14 @@ class CallbackSocketStormListenerTests(unittest.IsolatedAsyncioTestCase):
                 _session_snapshot(listener),
             )
             self.assertEqual(entry_b.state, "routed_framed", _session_snapshot(listener))
+            closed, survivor = listener.session_inventory_diagnostics()["sessions"]
+            self.assertEqual(closed["socket_storm_reason"], "replace_stale")
+            accepted = datetime.fromisoformat(closed["accepted_at"])
+            self.assertEqual(accepted.tzinfo, timezone.utc)
+            self.assertLessEqual(accepted, datetime.fromisoformat(survivor["accepted_at"]))
+            self.assertLessEqual(survivor["accepted_at"], closed["closed_at"])
+            self.assertNotIn("closed_at", survivor)
+            self.assertNotIn("socket_storm_reason", survivor)
             self.assertGreaterEqual(listener._server.sockets[0].fileno(), 0)
             await _expect_rst(reader_a)
         finally:
@@ -1122,6 +1167,8 @@ class CallbackSocketStormListenerTests(unittest.IsolatedAsyncioTestCase):
                 "closed_socket_storm",
                 _session_snapshot(listener),
             )
+            self.assertEqual(entry_b.diagnostics()["socket_storm_reason"], "keep_healthy")
+            self.assertNotIn("closed_at", entry_a.diagnostics())
             await _expect_rst(reader_b)
         finally:
             for writer in (writer_a, writer_b):

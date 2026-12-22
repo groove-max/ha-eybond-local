@@ -557,6 +557,9 @@ class RuntimeSilentIdentityBootstrapTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(queries, 1)
         self.assertEqual(handle.collector_pn, FULL_PN)
         self.assertTrue(handle.uses_at_text_wire)
+        self.assertIs(
+            diagnostics["collector_callback_last_attempt"]["identified_session_in_baseline"], True
+        )
         self.assertEqual(diagnostics["collector_identity_challenge_protocol"], "at_text")
         self.assertEqual(diagnostics["collector_identity_challenge_active"], "")
 

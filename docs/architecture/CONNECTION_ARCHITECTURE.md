@@ -322,6 +322,17 @@ and a second matching destination read are required before the strategy commit.
 The proof method `operator_restart_reconnect_no_trigger` records that the
 restart itself was attested by the user, not acknowledged by the device.
 
+Power loss need not close TCP cleanly. While the prompt is open and while
+waiting for the old socket to disappear, the verifier can request the full PN
+once (FC2/2) on a single fresh, matching short heartbeat on the pinned framed
+listener. Only a full PN match allows an overlapping connection to compete.
+With polling paused, a read of the original session's destination (FC2/21)
+gives a live incumbent a chance to answer after the new arrival. The verifier
+does not force a disconnect, move ownership on this read or infer a reboot
+from silence. The listener applies its usual duplicate-socket policy. Its
+diagnostics record UTC accept/close times and the reason for a storm reset;
+deadlines and socket selection still use monotonic time.
+
 Compound runtime endpoint reads compare the live registry-owned session id and
 listener port before and after the operation. The periodic session-generation
 counter is diagnostic, not the production readback authority: its observer may

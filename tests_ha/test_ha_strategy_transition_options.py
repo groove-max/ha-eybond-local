@@ -20,6 +20,7 @@ hand.
 from __future__ import annotations
 
 import asyncio
+from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
 import socket
@@ -51,11 +52,14 @@ def _free_tcp_port() -> int:
 
 
 @pytest.mark.timeout(180)
-@pytest.mark.parametrize("mode", ["callback", "external", "operator", "cancel", "close", "builtin"])
+@pytest.mark.parametrize("mode", [
+    "callback", "external", "operator", "cancel", "close", "builtin",
+    "half_open_fc2", "half_open_heartbeat", "overlap_live",
+])
 async def test_options_strategy_transition_over_loopback(
     hass: HomeAssistant, socket_enabled, mode
 ) -> None:
-    from unittest.mock import patch
+    from unittest.mock import AsyncMock, patch
 
     from fake_collector import FakeCollectorService
     from fake_collector_lib import CollectorProfile, resolve_scenario
@@ -74,7 +78,10 @@ async def test_options_strategy_transition_over_loopback(
 
     tcp_port = _free_tcp_port()
     verify_external = mode == "external"
-    managed = mode in {"operator", "cancel", "close", "builtin"}
+    half_open = mode.startswith("half_open_")
+    overlap = half_open or mode == "overlap_live"
+    managed = mode in {"operator", "cancel", "close", "builtin"} or overlap
+    successor = None
     endpoint = f"127.0.0.1,{tcp_port},TCP"
     cloud = "cloud.example.invalid,18899,TCP"
     service = FakeCollectorService(
@@ -106,7 +113,12 @@ async def test_options_strategy_transition_over_loopback(
     fast_policy = replace(
         DEFAULT_ONBOARDING_TIMEOUT_POLICY,
         inbound_strong_identity_timeout=5.0,
-        inbound_restart_disconnect_timeout=5.0,
+        # Exercise real arbitration timing on the short-heartbeat path:
+        # the read timeout must not itself close the old connection.
+        inbound_restart_disconnect_timeout=(
+            DEFAULT_ONBOARDING_TIMEOUT_POLICY.inbound_restart_disconnect_timeout
+            if mode == "half_open_heartbeat" else 5.0
+        ),
         inbound_reconnect_timeout=1.5,
         callback_recovery_session_wait=10.0,
         callback_causality_lease_wait=3.0,
@@ -158,7 +170,9 @@ async def test_options_strategy_transition_over_loopback(
             return_value="127.0.0.1",
         ), patch.object(
             st, "DEFAULT_ONBOARDING_TIMEOUT_POLICY", fast_policy
-        ):
+        ), (patch(
+            "custom_components.eybond_local.collector.transport.socket_storm.GRACE_SECONDS", 1.0
+        ) if mode in {"half_open_fc2", "overlap_live"} else nullcontext()):
             entry.add_to_hass(hass)
             assert await hass.config_entries.async_setup(entry.entry_id)
             await hass.async_block_till_done()
@@ -303,23 +317,86 @@ async def test_options_strategy_transition_over_loopback(
                     return
                 if mode == "operator":
                     await service._reboot_and_reconnect()
+                if half_open:
+                    # The old TCP stream remains open on HA when power is lost.
+                    # No FIN, RST, command replies or heartbeats from the old peer.
+                    service._heartbeat_task.cancel()
+                    service._send_framed_response = AsyncMock(return_value=None)
+                if overlap:
+                    successor = FakeCollectorService(
+                        persistent_endpoint=endpoint,
+                        listen_ip="127.0.0.1", udp_port=0, tcp_bind_ip="127.0.0.1",
+                        heartbeat_interval=2.0, connect_timeout=2.0, udp_reply="",
+                        scenario=replace(
+                            service._scenario,
+                            first_heartbeat_delay=30.0 if mode == "half_open_fc2" else 0.0,
+                        ),
+                    )
+                    await successor._ensure_reverse_tcp("127.0.0.1", tcp_port)
+                    if mode == "overlap_live":
+                        # Arbitration must work even before the user confirms.
+                        async with asyncio.timeout(4):
+                            while successor._connection_alive():
+                                await asyncio.sleep(0.05)
+                        assert service._connection_alive()
                 result = await options.async_configure(
-                    result["flow_id"], {"collector_restarted": mode == "operator"},
+                    result["flow_id"], {"collector_restarted": mode == "operator" or overlap},
                 )
                 while result["type"] in (
                     FlowResultType.SHOW_PROGRESS, FlowResultType.SHOW_PROGRESS_DONE,
                 ):
                     await hass.async_block_till_done()
                     result = await options.async_configure(result["flow_id"])
-                assert result["type"] is FlowResultType.CREATE_ENTRY, result
+                if mode == "overlap_live":
+                    assert result["step_id"] == "strategy_transition_failed", result
+                    assert any(
+                        s.get("socket_storm_reason") == "keep_healthy"
+                        for s in injected_listener.session_inventory_diagnostics()["sessions"]
+                    )
+                    assert service._connection_alive()
+                    assert entry.data["connection_strategy"] == "callback_on_demand"
+                    assert not entry.data.get("recovery_contract", {}).get("inbound")
+                    assert service.discovery_rx_count == udp_before
+                    assert get_callback_trigger_ledger().snapshot_generation() == ledger_generation_before
+                    await options.async_configure(
+                        result["flow_id"], {"next_step_id": "strategy_transition_cancel"},
+                    )
+                    return
+                assert result["type"] is FlowResultType.CREATE_ENTRY, (
+                    result.get("description_placeholders"), injected_listener.session_inventory_diagnostics()
+                )
                 await hass.async_block_till_done()
                 assert entry.state is ConfigEntryState.LOADED
-                if mode == "operator":
+                if mode == "operator" or half_open:
                     assert entry.data["connection_strategy"] == "inbound"
                     assert RecoveryContract.from_entry_data(entry.data).inbound_verified
                     assert entry.data["recovery_contract"]["inbound"]["method"] == (
                         "operator_restart_reconnect_no_trigger"
                     )
+                    if half_open:
+                        # A saved strategy is not evidence of resumed telemetry.
+                        # The old socket cannot answer this new measurement.
+                        from fake_collector_lib import _PI30_SUCCESS_REPLIES
+
+                        assert any(
+                            s.get("socket_storm_reason") == "replace_stale"
+                            for s in injected_listener.session_inventory_diagnostics()["sessions"]
+                        )
+                        service._send_framed_response.assert_awaited_once()
+                        frame = service._send_framed_response.await_args.kwargs
+                        assert (frame["fcode"], frame["payload"][1]) == (2, 21)
+                        changed = _PI30_SUCCESS_REPLIES["QPIGS"].replace("57.50", "53.25")
+                        with patch.dict(_PI30_SUCCESS_REPLIES, QPIGS=changed):
+                            async with asyncio.timeout(10):
+                                while True:
+                                    await entry.runtime_data.async_refresh()
+                                    if entry.runtime_data.data.runtime_value("battery_voltage") == 53.25:
+                                        break
+                                    await asyncio.sleep(0.2)
+                        assert entry.runtime_data.data.connected
+                        assert successor._connection_alive()
+                        assert not service._connection_alive()
+                        assert getattr(successor, "discovery_rx_count", 0) == 0
                 else:
                     assert entry.data["connection_strategy"] == "callback_on_demand"
                     assert not entry.data.get("recovery_contract", {}).get("inbound")
@@ -448,3 +525,5 @@ async def test_options_strategy_transition_over_loopback(
         except Exception:
             pass
         await service.stop()
+        if successor is not None:
+            await successor.stop()
