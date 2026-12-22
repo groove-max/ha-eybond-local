@@ -4,6 +4,7 @@ These tests qualify hold consumption; the transaction suite qualifies arming.
 """
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -77,6 +78,184 @@ async def test_persistent_notice_is_localized_and_dismissal_is_not_release(
     c = collector_entry.runtime_data
     assert await c.async_shadow_learning_start_blocker() == "cloud_learning_protection_held"
     assert await hass.async_add_executor_job(store.load, hold.collector_pn) == hold
+    await hass.config_entries.async_unload(collector_entry.entry_id)
+
+
+async def seed_failed_return(hass, collector_entry, monkeypatch, status, attempts, error):
+    from custom_components.eybond_local.connection import collector_endpoint_operation as authority
+    from custom_components.eybond_local.support.shadow_learning.session import (
+        build_shadow_learning_session_state, save_shadow_learning_session_state,
+    )
+
+    operations = authority.CollectorEndpointOperationAuthority()
+    monkeypatch.setattr(authority, "COLLECTOR_ENDPOINT_OPERATION_AUTHORITY", operations)
+    directory = Path(hass.config.config_dir)
+    entry_id = collector_entry.entry_id
+    state = build_shadow_learning_session_state(
+        entry_id=entry_id, route_owner_id=f"shadow_learning:{entry_id}:test",
+        collector_pn=collector_entry.data["collector_pn"], trace_path=str(directory / "shadow.jsonl"),
+        original_endpoint="cloud.invalid,18899,TCP", proxy_endpoint="192.0.2.1,18899,TCP",
+        upstream_endpoint="cloud.invalid,18899,TCP", restore_required=True,
+        started_at="2026-10-15T12:00:00Z", updated_at="2026-10-15T12:01:00Z",
+        status=status, restore_attempt_count=attempts, last_restore_error=error,
+        protection_version=1, cloud_commands_possible=False, cloud_source="smartess",
+    )
+    await hass.async_add_executor_job(lambda: save_shadow_learning_session_state(config_dir=directory, state=state))
+    return state, operations
+
+
+@pytest.mark.parametrize("status,attempts,error,strategy", [
+    ("restore_failed", 0, "", "callback_on_demand"),
+    ("restoring", 9, "collector_not_connected", "callback_on_demand"),
+    ("restore_failed", 2, "collector_not_connected", "inbound"),
+])
+async def test_failed_no_command_return_can_outlive_setup_without_losing_ownership(
+    hass, collector_entry, fake_runtime, monkeypatch, status, attempts, error, strategy,
+):
+    from custom_components.eybond_local.runtime.coordinator.cloud_tools import CoordinatorCloudToolsMixin
+
+    hass.config_entries.async_update_entry(
+        collector_entry, data={**collector_entry.data, "connection_strategy": strategy},
+    )
+    state, operations = await seed_failed_return(hass, collector_entry, monkeypatch, status, attempts, error)
+    entry_id = collector_entry.entry_id
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def delayed_restore(self, endpoint, *, background_retry=False):
+        assert background_retry == (strategy == "callback_on_demand")
+        assert endpoint == state.original_endpoint
+        started.set()
+        await release.wait()
+        return endpoint
+
+    monkeypatch.setattr(CoordinatorCloudToolsMixin, "_async_restore_proxy_capture_endpoint", delayed_restore)
+    verify = AsyncMock(return_value={"restore_confirmed": True, "restored_endpoint": state.original_endpoint})
+    monkeypatch.setattr(CoordinatorCloudToolsMixin, "_async_verify_restored_collector_endpoint", verify)
+    try:
+        async with asyncio.timeout(8):
+            assert await hass.config_entries.async_setup(entry_id)
+            await started.wait()
+            await hass.async_block_till_done()
+        coordinator = collector_entry.runtime_data
+        retry = coordinator._cloud_tool_preparation_task
+        assert retry and not retry.done()
+        assert operations.active_operation(entry_id)
+        assert await coordinator.async_shadow_learning_start_blocker() == "shadow_learning_restore_pending"
+        assert await coordinator._async_update_data() is coordinator.data
+    finally:
+        release.set()
+    await asyncio.wait_for(retry, 5)
+    if strategy == "callback_on_demand":
+        verify.assert_awaited_once_with(state.original_endpoint, background_retry=True)
+    else:
+        verify.assert_awaited_once_with(state.original_endpoint)
+    assert await coordinator._async_active_shadow_learning_state(require_process=False) is None
+    assert not operations.active_operation(entry_id)
+    await hass.config_entries.async_unload(entry_id)
+
+
+@pytest.mark.parametrize("interrupt_retry", [False, True])
+async def test_shutdown_does_not_restart_a_failed_learning_return(
+    hass, collector_entry, fake_runtime, monkeypatch, interrupt_retry,
+):
+    from custom_components.eybond_local.runtime.coordinator.cloud_tools import CoordinatorCloudToolsMixin
+    from custom_components.eybond_local.support.shadow_learning.session import load_shadow_learning_session_state
+
+    state, operations = await seed_failed_return(
+        hass, collector_entry, monkeypatch, "restore_failed", 12, "collector_not_connected",
+    )
+    entry_id = collector_entry.entry_id
+    started, release = asyncio.Event(), asyncio.Event()
+    attempts = []
+
+    async def restore(self, endpoint, *, background_retry=False):
+        assert background_retry
+        attempts.append(endpoint)
+        if len(attempts) == 1:
+            started.set()
+            await release.wait()
+            raise RuntimeError("collector_not_connected")
+        return endpoint
+
+    verify = AsyncMock(return_value={"restore_confirmed": True, "restored_endpoint": state.original_endpoint})
+    monkeypatch.setattr(CoordinatorCloudToolsMixin, "_async_restore_proxy_capture_endpoint", restore)
+    monkeypatch.setattr(CoordinatorCloudToolsMixin, "_async_verify_restored_collector_endpoint", verify)
+    async with asyncio.timeout(10):
+        assert await hass.config_entries.async_setup(entry_id)
+        await started.wait()
+        coordinator = collector_entry.runtime_data
+        retry = coordinator._cloud_tool_preparation_task
+        if not interrupt_retry:
+            release.set()
+            await retry
+        pending = await coordinator._async_active_shadow_learning_state(require_process=False)
+        assert pending.status == ("restoring" if interrupt_retry else "restore_failed")
+        assert pending.restore_attempt_count == (12 if interrupt_retry else 13)
+        assert await hass.config_entries.async_unload(entry_id)
+        assert retry.done()
+        assert attempts == [state.original_endpoint]
+        verify.assert_not_awaited()
+        assert operations.active_operation(entry_id)
+        assert await hass.async_add_executor_job(
+            load_shadow_learning_session_state, Path(hass.config.config_dir),
+        ) == pending
+
+        # The next setup, not teardown, owns the next verification attempt.
+        assert await hass.config_entries.async_setup(entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert attempts == [state.original_endpoint] * 2
+        verify.assert_awaited_once_with(state.original_endpoint, background_retry=True)
+        assert not operations.active_operation(entry_id)
+        assert await hass.config_entries.async_unload(entry_id)
+
+
+@pytest.mark.parametrize("change,hold", [
+    ({"restore_attempt_count": 0}, ""),
+    ({"last_restore_error": ""}, ""),
+    ({"protection_version": 0}, ""),
+    ({"cloud_commands_possible": True}, ""),
+    ({}, "cloud_learning_hold_pending"),
+])
+async def test_interrupted_restore_without_clear_retry_evidence_stays_synchronous(change, hold):
+    from custom_components.eybond_local.runtime.coordinator.cloud_tools import CoordinatorCloudToolsMixin
+
+    state = SimpleNamespace(status="restoring", restore_attempt_count=1, last_restore_error="collector_not_connected",
+                            protection_version=1, cloud_commands_possible=False)
+    vars(state).update(change)
+    coordinator = SimpleNamespace(
+        _async_active_shadow_learning_state=AsyncMock(return_value=state),
+        _async_cloud_learning_hold_reason=AsyncMock(return_value=hold),
+        _async_restore_interrupted_learning=AsyncMock(),
+    )
+    await CoordinatorCloudToolsMixin._async_recover_shadow_learning_state(coordinator)
+    coordinator._async_restore_interrupted_learning.assert_awaited_once_with(state)
+
+
+async def test_queued_startup_retry_cannot_stop_replacement_session(
+    hass, collector_entry, fake_runtime, monkeypatch,
+):
+    assert await hass.config_entries.async_setup(collector_entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = collector_entry.runtime_data
+    stale = SimpleNamespace(status="restore_failed", expires_at="")
+    replacement = SimpleNamespace(status="ready", expires_at="")
+    lock = asyncio.Lock()
+    stop = AsyncMock()
+    with monkeypatch.context() as patch:
+        patch.setattr(coordinator, "_collector_endpoint_terminalization_lock", lock, raising=False)
+        patch.setattr(coordinator, "_async_stop_shadow_learning_once", stop)
+        patch.setattr(coordinator, "_cached_shadow_learning_session_state", stale)
+        patch.setattr(coordinator, "_shadow_learning_session_state_loaded", True)
+        async with lock:
+            retry = collector_entry.async_create_background_task(
+                hass, coordinator._async_restore_interrupted_learning(stale, retry=True), "test_retry"
+            )
+            assert not retry.done()
+            coordinator._cached_shadow_learning_session_state = replacement
+        await asyncio.wait_for(retry, 2)
+        stop.assert_not_awaited()
+        assert coordinator._cached_shadow_learning_session_state is replacement
+        assert coordinator._cloud_tool_preparation_task is None
     await hass.config_entries.async_unload(collector_entry.entry_id)
 
 

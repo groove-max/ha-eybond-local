@@ -130,6 +130,10 @@ class LinkConnectionMixin:
         # A passive attempt reuses inbound handling for this call only. It
         # does not change the strategy or certify autonomous reconnect.
         may_trigger = self._reverse_discovery_enabled and not passive
+        if passive and self._collector_pn and self._domain_ownership_active():
+            return await self._async_wait_for_identified_session(
+                timeout=timeout, require_heartbeat=require_heartbeat,
+            )
         # An inbound entry never sends set>server, but its already-open socket
         # can still volunteer only a weak heartbeat prefix.  Upgrade that exact
         # owned session in place before transport activation.  This is the
@@ -195,6 +199,37 @@ class LinkConnectionMixin:
         return await self._async_await_callback_session(
             timeout=timeout, require_heartbeat=require_heartbeat
         )
+
+    async def _async_wait_for_identified_session(
+        self, *, timeout: float, require_heartbeat: bool
+    ) -> bool:
+        """Wait outside callback causality, activating only our proven socket."""
+
+        from ...connection.callback_ledger import get_callback_trigger_ledger
+
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + max(0.0, float(timeout))
+        ledger = get_callback_trigger_ledger()
+        while not (session_id := self._claimed_session_id()):
+            remaining = deadline - loop.time()
+            if remaining <= 0 or self._route_lease is not None:
+                return False
+            # Do not compete for another attempt's new socket. A late
+            # heartbeat can also share its prefix with a different PN.
+            if not ledger.causality_owner() and self._owned_session_requires_identity_upgrade():
+                if not await self._async_upgrade_owned_session_without_trigger(timeout=remaining):
+                    return False
+                continue
+            await asyncio.sleep(min(0.1, remaining))
+
+        await self._async_follow_owned_session_listener()
+        self._apply_live_wire_to_transports()
+        if self._claimed_session_id() != session_id:
+            return False
+        connected = await self._async_await_callback_session(
+            timeout=max(0.0, deadline - loop.time()), require_heartbeat=require_heartbeat,
+        )
+        return connected and self._claimed_session_id() == session_id
 
     async def _async_upgrade_owned_session_without_trigger(
         self, *, timeout: float

@@ -105,7 +105,9 @@ class LinkCompositionBoundaryTests(unittest.TestCase):
             {},
         )
         # Keep the original decomposition fingerprint intact while explicitly
-        # accounting for the new synchronous monitor observation helper.
+        # accounting for the monitor and the passive ownership wait.
+        self.assertEqual(counts.pop("_async_wait_for_identified_session"), 1)
+        self.assertEqual(owners["_async_wait_for_identified_session"], {"connection.py"})
         self.assertEqual(counts.pop("_observe_owned_session_state"), 1)
         self.assertEqual(
             owners["_observe_owned_session_state"], {"session_projection.py"}

@@ -17,11 +17,34 @@ from ..collector_endpoint import resolve_collector_server_endpoint
 _TRANSPORT_ERRORS = (CollectorManagementTransportError, TimeoutError, OSError, EOFError)
 _RESTORE_RECONNECT_SECONDS = 75.0
 _RESTORE_RETRY_DELAY = 1.0
+_RETRY_ACTIVE_SECONDS = 2.0
 _LOGGER = logging.getLogger(__name__)
+
+
+async def async_wait_for_retry_session(link, *, timeout: float, require_heartbeat: bool) -> bool:
+    """Give an old failed return one ordinary callback, then wait passively.
+
+    Only the active attempt owns the process-wide callback lease. A late
+    arrival must go through normal inbound ownership, never become proof
+    that this trigger caused a connection, and never trigger another send.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    if await link.async_try_connect(
+        timeout=min(timeout, _RETRY_ACTIVE_SECONDS), require_heartbeat=require_heartbeat,
+    ):
+        return True
+    remaining = deadline - loop.time()
+    if remaining <= 0:
+        return False
+    return await link.async_try_connect(
+        timeout=remaining, require_heartbeat=require_heartbeat, passive=True,
+    )
 
 
 async def restore_collector_endpoint(
     runtime, endpoint: str, *, timeout: float, cloud_family: str = "",
+    background_retry: bool = False,
 ) -> str:
     """Reconcile once; never blindly resend a possibly delivered endpoint write."""
 
@@ -32,6 +55,10 @@ async def restore_collector_endpoint(
         )
 
     expected = resolve(endpoint)
+    # Reads may wait for a late owned connection. If it disappears between
+    # read and apply, limit reacquisition; the existing readback loop handles
+    # an uncertain delivery without ever repeating the write.
+    action_timeout = min(timeout, _RETRY_ACTIVE_SECONDS) if background_retry else timeout
 
     async def reconnect():
         await runtime.async_disconnect_collector_connections(
@@ -41,6 +68,7 @@ async def restore_collector_endpoint(
     async def read():
         state = await runtime.async_get_collector_server_endpoint_state(
             timeout=timeout, require_heartbeat=False,
+            **({"background_retry": True} if background_retry else {}),
         )
         observed = state.get("current_endpoint") if type(state) is dict else None
         if type(observed) is not str or not observed or observed != observed.strip():
@@ -90,12 +118,12 @@ async def restore_collector_endpoint(
             # Already staged or no apply-status facility (e.g. AT): apply the
             # existing endpoint without repeating its write.
             result = await runtime.async_apply_collector_changes(
-                timeout=timeout, require_heartbeat=False,
+                timeout=action_timeout, require_heartbeat=False,
             )
             apply_confirmed = type(result) is dict and result.get("status") == "applied"
         else:
             result = await runtime.async_set_collector_server_endpoint(
-                endpoint, apply_changes=True, timeout=timeout, require_heartbeat=False,
+                endpoint, apply_changes=True, timeout=action_timeout, require_heartbeat=False,
             )
             apply_confirmed = type(result) is dict and result.get("apply_performed") is True
     except _TRANSPORT_ERRORS:

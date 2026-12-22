@@ -690,13 +690,20 @@ class HubManagementMixin:
         *,
         timeout: float = 5.0,
         require_heartbeat: bool = True,
+        background_retry: bool = False,
     ) -> dict[str, object]:
         """Return the live collector endpoint and reboot-required flag from local management."""
 
-        await self._async_ensure_connected(
-            timeout=max(0.0, float(timeout)),
-            require_heartbeat=bool(require_heartbeat),
-        )
+        timeout = max(0.0, float(timeout))
+        if background_retry:
+            from ..endpoint_restore import async_wait_for_retry_session
+
+            if not await async_wait_for_retry_session(
+                self._link_manager, timeout=timeout, require_heartbeat=require_heartbeat,
+            ):
+                raise ConnectionError("collector_not_connected")
+        else:
+            await self._async_ensure_connected(timeout=timeout, require_heartbeat=require_heartbeat)
 
         adapter = self._collector_management_adapter()
         identity = getattr(self._link_manager, "owned_session_identity", None)

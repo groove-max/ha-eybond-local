@@ -370,6 +370,22 @@ reconcile is a **no-op** for **every** policy
 `shadow_learning_active`). This is route ownership, not operation-mode coupling,
 and it never writes or restores.
 
+On startup a previous failed return with explicit evidence that no cloud
+commands were possible and no hold can resume as an entry-owned background
+task. It keeps the journal and endpoint ownership. A superseded task cannot
+stop a replacement session. First-time cleanup, uncertain commands and holds
+do not qualify.
+
+For this retry only, a callback read gives the active request two seconds
+for arrival and identity after the UDP exchange. The remainder of the read
+budget waits on the normal inbound path without holding the global callback
+lease or sending another UDP request. For a PN-owned entry the passive
+wait requires a strong registry match before activating that socket. A
+short heartbeat prefix cannot override a different full PN, even behind
+the same NAT. The live endpoint is still read back. This neither changes the
+saved strategy nor proves autonomous recovery. Inbound entries and manual
+restoration keep their normal connection path.
+
 ## What must NOT be reintroduced
 
 - **Hostname/endpoint-string ownership heuristics.** Endpoint strings are opaque.

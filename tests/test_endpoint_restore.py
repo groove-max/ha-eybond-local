@@ -39,6 +39,20 @@ class EndpointRestoreTests(unittest.IsolatedAsyncioTestCase):
             timeout=10, require_heartbeat=False,
         )
 
+    async def test_startup_retry_limits_only_active_callback_and_never_replays_write(self):
+        runtime = self.runtime(ConnectionError(), state(LOCAL), state())
+        await restore_collector_endpoint(runtime, ORIGINAL, timeout=60, background_retry=True)
+        reads = runtime.async_get_collector_server_endpoint_state.await_args_list
+        self.assertEqual(len(reads), 3)
+        for read in reads:
+            self.assertEqual(read.kwargs, dict(
+                timeout=60, require_heartbeat=False, background_retry=True,
+            ))
+        runtime.async_set_collector_server_endpoint.assert_awaited_once_with(
+            ORIGINAL, apply_changes=True, timeout=2.0, require_heartbeat=False,
+        )
+        runtime.async_apply_collector_changes.assert_not_awaited()
+
     async def test_pending_or_unknown_apply_only_applies_existing_endpoint(self):
         for pending in ("1", ""):
             with self.subTest(pending=pending):

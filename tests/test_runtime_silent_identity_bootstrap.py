@@ -707,6 +707,76 @@ class RuntimeSilentIdentityBootstrapTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ManagedCallbackReconnectTests(unittest.IsolatedAsyncioTestCase):
+    async def test_background_retry_waits_for_own_socket_without_blocking_other_collector(self):
+        """Two PNs, same peer and listener. B must finish before A connects."""
+        host, port = "127.0.0.1", _free_port()
+        listener = await _acquire_shared_listener("0.0.0.0", port)
+        self.addAsyncCleanup(
+            _release_shared_listener, listener,
+            close_pending=True, close_payload=True, close_at=True,
+        )
+        registry = CallbackSessionRegistry(sessions_source=lambda: tuple(
+            {**row, "listener_port": port} for row in listener.discovered_collector_sessions()
+        ))
+
+        async def start(pn, label):
+            registry.claim(label, collector_pn=pn)
+            udp = _free_udp_port()
+            spec = build_connection_spec({
+                CONF_SERVER_IP: host, CONF_TCP_PORT: port, CONF_UDP_PORT: udp,
+                CONF_COLLECTOR_IP: host, CONF_COLLECTOR_PN: pn,
+                CONF_DISCOVERY_TARGET: host, CONF_HEARTBEAT_INTERVAL: 60,
+            }, {})
+            hub = create_runtime_manager(spec, driver_hint="modbus_smg")
+            hub.set_callback_ownership(registry, label)
+            service = FakeCollectorService(
+                listen_ip=host, udp_port=udp, tcp_bind_ip=host, heartbeat_interval=30,
+                connect_timeout=2, udp_reply="rsp>server=1;",
+                persistent_endpoint=label + ".invalid,18899,TCP",
+                scenario=resolve_scenario(
+                    preset="modbus_smg_readonly", profile=CollectorProfile(pn=pn),
+                    framed_endpoint_management=True,
+                ),
+            )
+            await service.start()
+            self.addAsyncCleanup(service.stop)
+            await hub.async_start()
+            self.addAsyncCleanup(hub.async_stop)
+            return hub, service
+
+        first, a = await start(FULL_PN, "first")
+        second, b = await start(FOREIGN_PN, "second")
+        dial = a._ensure_reverse_tcp
+        arrival, release = asyncio.Event(), asyncio.Event()
+
+        async def slow(*args, **kwargs):
+            arrival.set()
+            await release.wait()
+            await dial(*args, **kwargs)
+
+        a._ensure_reverse_tcp = slow
+        task = asyncio.create_task(first.async_get_collector_server_endpoint_state(
+            timeout=60, require_heartbeat=False, background_retry=True,
+        ))
+        try:
+            async with asyncio.timeout(8):
+                await arrival.wait()
+                state = await second.async_get_collector_server_endpoint_state(
+                    timeout=2, require_heartbeat=False,
+                )
+                self.assertEqual(state["current_endpoint"], "second.invalid,18899,TCP")
+                self.assertFalse(first._link_manager.connected)
+                self.assertFalse(task.done())
+                release.set()
+                self.assertEqual((await task)["current_endpoint"], "first.invalid,18899,TCP")
+            self.assertEqual(first._link_manager.session_handle.collector_pn, FULL_PN)
+            self.assertEqual(second._link_manager.session_handle.collector_pn, FOREIGN_PN)
+            self.assertEqual((a.discovery_rx_count, b.discovery_rx_count), (1, 1))
+        finally:
+            release.set()
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
     async def test_late_same_pn_redial_and_missing_redial_on_real_sockets(self):
         """Only the collector knows why it dialled; we can count actual UDP."""
         host, port, udp = "127.0.0.1", _free_port(), _free_udp_port()

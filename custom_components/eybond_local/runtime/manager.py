@@ -257,6 +257,7 @@ class RuntimeManager(Protocol):
         *,
         timeout: float = 5.0,
         require_heartbeat: bool = True,
+        background_retry: bool = False,
     ) -> dict[str, object]:
         ...
 

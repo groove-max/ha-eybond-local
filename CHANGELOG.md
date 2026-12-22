@@ -47,6 +47,11 @@ the GitHub release body should be rendered from the matching version section her
 
 ### Fixed
 
+- When retrying a failed Shadow Learning return at startup with no possible
+  cloud command and no hold, wait for late connections without blocking
+  other collectors' callbacks for the entire recovery timeout.
+- A collector's shortened heartbeat ID can no longer select a different
+  collector with a conflicting full serial number on the same listener.
 - Detect the SUN D SSD P-3-70 when PI30 reports an unknown parallel-unit
   limit (`-`) instead of a number (#117). Keep the raw QPIGS temperature
   for diagnostics, but leave readings of 200 or more unknown in °C until

@@ -58,7 +58,7 @@ EXPECTED_MRO = [
 ]
 
 EXPECTED_METHOD_SET_SHA256 = (
-    "7b3687c58f862c838788b7fab2cb953cbcfcecd19cf47b1dca5190dea68b7d39"
+    "3f46e511663041f93dd0a1c67e577757a3030b75cfd0bda555878c27625face5"
 )
 
 
@@ -120,7 +120,7 @@ class CoordinatorCompositionBoundaryTests(unittest.TestCase):
         duplicates = {name: paths for name, paths in owners.items() if len(paths) != 1}
         self.assertEqual(duplicates, {})
         digest = hashlib.sha256("\n".join(sorted(owners)).encode()).hexdigest()
-        self.assertEqual(len(owners), 317)
+        self.assertEqual(len(owners), 318)
         self.assertEqual(owners["_managed_callback_target"], ["runtime_profile.py"])
         self.assertEqual(owners["_async_drain_runtime_poll"], ["lifecycle.py"])
         self.assertEqual(owners["async_set_inverter_display_labels"], ["device_registry.py"])
@@ -134,6 +134,7 @@ class CoordinatorCompositionBoundaryTests(unittest.TestCase):
         self.assertEqual(owners["_async_shadow_learning_recovery_diagnostics"], ["support.py"])
         for method in (
             "_async_cloud_tool_preparation", "_async_cancel_cloud_tool_preparation",
+            "_async_recover_shadow_learning_state", "_async_restore_interrupted_learning",
             "_async_start_proxy_capture_exclusive", "_async_start_shadow_learning_exclusive",
             "shadow_learning_restore_pending", "async_shadow_learning_start_blocker",
             "_async_cloud_learning_hold_reason", "_async_require_cloud_learning_unheld",

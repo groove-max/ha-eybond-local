@@ -98,6 +98,76 @@ class RuntimeCallbackBudgetTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await self.manager.async_try_connect(timeout=0.02))
         probe.assert_awaited_once()
 
+    async def test_restore_releases_the_shared_lease_before_late_arrival(self):
+        from custom_components.eybond_local.runtime.endpoint_restore import async_wait_for_retry_session
+
+        self.manager._started = True
+        self.manager._listener_status = "listening"
+        probe = self.patch_udp(AsyncMock(return_value=SimpleNamespace(reply="", reply_from="")))
+        waiting, resume = asyncio.Event(), asyncio.Event()
+
+        async def wait_for_arrival(*, timeout, require_heartbeat):
+            self.assertGreater(timeout, 1)
+            waiting.set()
+            await resume.wait()
+            return True
+
+        self.activation.side_effect = wait_for_arrival
+        with patch("custom_components.eybond_local.runtime.endpoint_restore._RETRY_ACTIVE_SECONDS", 0.05):
+            retry = asyncio.create_task(async_wait_for_retry_session(
+                self.manager, timeout=60, require_heartbeat=False,
+            ))
+            try:
+                await asyncio.wait_for(waiting.wait(), 1)
+                # A different entry can really trigger and identify its PN
+                # while the first one waits for its own late TCP arrival.
+                other = RuntimeCallbackBudgetTests()
+                await other.asyncSetUp()
+                try:
+                    other.manager._collector_pn = FOREIGN
+
+                    async def reply(**kwargs):
+                        other.observations.append(observation(pn=FOREIGN))
+                        return SimpleNamespace(reply="", reply_from="")
+
+                    other.patch_udp(reply)
+                    self.assertTrue(await asyncio.wait_for(other.connect(.2), 1))
+                    self.assertFalse(retry.done())
+                finally:
+                    other.stack.close()
+                resume.set()
+                self.assertTrue(await retry)
+            finally:
+                retry.cancel()
+                await asyncio.gather(retry, return_exceptions=True)
+        probe.assert_awaited_once()
+        self.assertFalse(get_callback_trigger_ledger().causality_owner())
+
+    async def test_cancel_late_restore_wait_does_not_release_someone_elses_lease(self):
+        from custom_components.eybond_local.runtime.endpoint_restore import async_wait_for_retry_session
+
+        waiting = asyncio.Event()
+
+        async def connect(*, timeout, passive=False, require_heartbeat):
+            if not passive:
+                self.assertEqual(timeout, 2.0)
+                return False
+            waiting.set()
+            await asyncio.Event().wait()
+
+        link = SimpleNamespace(async_try_connect=AsyncMock(side_effect=connect))
+        task = asyncio.create_task(async_wait_for_retry_session(
+            link, timeout=60, require_heartbeat=False,
+        ))
+        await asyncio.wait_for(waiting.wait(), 1)
+        ledger = get_callback_trigger_ledger()
+        async with ledger.causality_lease("other", timeout=0):
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            self.assertEqual(ledger.causality_owner(), "other")
+        self.assertEqual(link.async_try_connect.await_count, 2)
+
     async def test_passive_weak_socket_must_upgrade_without_udp(self):
         probe = self.patch_udp(AsyncMock())
         with patch.object(self.manager, "_owned_session_requires_identity_upgrade", return_value=True), \
