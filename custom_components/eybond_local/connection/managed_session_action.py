@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from time import monotonic
 from typing import Any, Callable
 
 logger = logging.getLogger(__name__)
@@ -40,6 +41,7 @@ class ManagedSessionRestartChannel:
         self._expected_session_id = expected_session_id
         self._endpoint = endpoint
         self._on_confirmed = on_confirmed
+        self._restart_started = None
 
     async def async_send_restart(self) -> None:
         if self._endpoint:
@@ -48,6 +50,7 @@ class ManagedSessionRestartChannel:
                 apply_changes=True,
             )
         else:
+            self._restart_started = monotonic()
             result = await self._session_channel.async_send_restart()
         receipt_session_id = (
             str(result.get("management_session_id") or "").strip()
@@ -68,6 +71,12 @@ class ManagedSessionRestartChannel:
 
     def observed_wire(self) -> str:
         return str(self._session_channel.observed_wire() or "").strip()
+
+    async def async_check_stalled_restart(self) -> str:
+        check = getattr(self._session_channel, "async_check_stalled_restart", None)
+        if not callable(check) or self._restart_started is None:
+            return "unavailable"
+        return await check(self._expected_session_id, self._restart_started)
 
     async def async_probe_identity(self) -> str:
         return await self._session_channel.async_probe_identity()

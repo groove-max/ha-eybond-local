@@ -20,11 +20,13 @@ from ..callback_ledger import CallbackCausalityBusyError, get_callback_trigger_l
 from ..recovery_contract import (
     CALLBACK_RECOVERY_RESET_UNICAST_RECONNECT,
     CallbackRecoveryProof,
+    INBOUND_RECOVERY_OPERATOR_RESTART,
     INBOUND_RECOVERY_REBOOT_RECONNECT_NO_TRIGGER,
     InboundRecoveryProof,
     RecoveryContract,
 )
 from ..session_handle import WIRE_FRAMED, negotiate_session_adapters
+from .operator_restart import OperatorRestart
 from .verification_models import (
     CallbackRecoveryRoute,
     CallbackRecoveryTriggerSender,
@@ -135,6 +137,7 @@ class _ControlledResetRecoveryEngine:
         collector_pn: str,
         session_id: str,
         restart_channel: RestartChannel,
+        operator_restart: OperatorRestart | None = None,
         sessions_source: Callable[[], Iterable[Mapping[str, Any]]],
         clock: Callable[[], str],
         policy: OnboardingTimeoutPolicy = DEFAULT_ONBOARDING_TIMEOUT_POLICY,
@@ -154,6 +157,12 @@ class _ControlledResetRecoveryEngine:
         self._collector_pn = str(collector_pn or "").strip()
         self._session_id = str(session_id or "").strip()
         self._restart_channel = restart_channel
+        if operator_restart is not None and (
+            type(operator_restart) is not OperatorRestart or callback_route is not None
+            or not expected_inbound_listener_port
+        ):
+            raise ValueError("invalid_operator_restart")
+        self._operator_restart = operator_restart
         self._sessions_source = sessions_source
         # The injected time source for ``verified_at`` -- the engine never
         # calls now() itself, and the recovery-contract model validates the
@@ -367,6 +376,12 @@ class _ControlledResetRecoveryEngine:
             for session in sessions
             if str(session.get("session_id") or "").strip()
         }
+        if self._operator_restart is not None:
+            # A user cannot give us a wire ACK. Require actual departure
+            # of the selected socket; a new overlapping callback is not enough.
+            old = by_id.get(self._session_id)
+            departed = old is None or _session_is_closed(old)
+            return departed and not self._restart_channel.is_connected(), "operator_session_closed"
         for session_id in self._reset_target_session_ids:
             session = by_id.get(session_id)
             if session is None or _session_is_closed(session):
@@ -397,7 +412,7 @@ class _ControlledResetRecoveryEngine:
 
         for session in self._sessions():
             session_id = str(session.get("session_id") or "").strip()
-            if not session_id or session_id in self._baseline_session_ids:
+            if not session_id or session_id in self._baseline_session_ids or session_id in self._pending_baseline:
                 # Any baseline socket (or its re-listing) can never confirm a
                 # dial-in -- including parallel baseline sessions of the same PN.
                 continue
@@ -871,7 +886,20 @@ class _ControlledResetRecoveryEngine:
         # until the reset activity and same-PN reconnect below are observed.
         self._enter(STATE_RESTART_REQUESTED)
         try:
-            await self._restart_channel.async_send_restart()
+            if self._operator_restart is None:
+                await self._restart_channel.async_send_restart()
+            else:
+                old = self._observed_session_entry() or {}
+                if (
+                    not self._restart_channel.is_connected()
+                    or not _session_has_strong_identity(old)
+                    or _session_is_closed(old)
+                    or _session_state(old) in _UNTRUSTED_SESSION_STATES
+                    or old.get("collector_pn") != self._collector_pn
+                ):
+                    return self._fail(FAILURE_SESSION_UNAVAILABLE)
+                if not await self._operator_restart.wait(self._policy.inbound_operator_confirm_timeout):
+                    return self._fail("operator_restart_not_confirmed")
         except CollectorManagementUnsupportedError as exc:
             logger.info(
                 "Recovery verification: collector %s management unsupported: %s",
@@ -898,6 +926,15 @@ class _ControlledResetRecoveryEngine:
                 if exc.is_reboot_timeout:
                     observation = await self._async_observe_unconfirmed_restart()
                     detail += f" replacement_identity={observation}"
+                    check = getattr(self._restart_channel, "async_check_stalled_restart", None)
+                    if observation == _SILENT_OBS_NONE and callable(check):
+                        # No further proof is possible. Restore normal polling
+                        # without waiting for a dead socket's heartbeat expiry.
+                        try:
+                            disposition = await check()
+                        except Exception:
+                            disposition = "unavailable"
+                        detail += f" old_session={disposition}"
             else:
                 detail = str(exc) or type(exc).__name__
             logger.warning(
@@ -909,7 +946,8 @@ class _ControlledResetRecoveryEngine:
             return self._fail(FAILURE_RESTART_NOT_CONFIRMED)
 
         logger.info(
-            "Recovery verification: restart confirmed collector=%s old_session=%s",
+            "Recovery verification: restart acknowledged by %s collector=%s old_session=%s",
+            "operator" if self._operator_restart is not None else "collector",
             self._collector_pn,
             self._session_id,
         )
@@ -995,7 +1033,10 @@ class _ControlledResetRecoveryEngine:
         # normal channel/lease/inhibitor cleanup applies.
         verified_at = self._safe_clock()
         proof = InboundRecoveryProof(
-            method=INBOUND_RECOVERY_REBOOT_RECONNECT_NO_TRIGGER,
+            method=(
+                INBOUND_RECOVERY_OPERATOR_RESTART if self._operator_restart is not None
+                else INBOUND_RECOVERY_REBOOT_RECONNECT_NO_TRIGGER
+            ),
             collector_pn=self._collector_pn,
             identity_source=identity_source,
             verified_at=verified_at,

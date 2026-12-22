@@ -66,6 +66,15 @@ class RecoveryVerificationModuleBoundaryTests(unittest.TestCase):
             self.assertEqual(definitions.count(extension), 1)
             self.assertIn(extension, [(type(n).__name__, getattr(n, "name", "")) for n in engine.body])
             definitions.remove(extension)
+        channel = next(
+            node for node in _tree(_RECOVERY / "verification_channel.py").body
+            if isinstance(node, ast.ClassDef) and node.name == "ObservedSessionRestartChannel"
+        )
+        for method in ("async_check_stalled_restart", "async_read_verification_endpoint"):
+            extension = ("AsyncFunctionDef", method)
+            self.assertEqual(definitions.count(extension), 1)
+            self.assertIn(extension, [(type(n).__name__, getattr(n, "name", "")) for n in channel.body])
+            definitions.remove(extension)
         payload = "\n".join(
             f"{kind}:{name}" for kind, name in sorted(definitions)
         ).encode()

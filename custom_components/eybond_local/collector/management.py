@@ -280,6 +280,9 @@ class CollectorManagementAdapter(ABC):
 
         return await self.async_reboot()
 
+    async def async_read_verification_endpoint(self) -> str:
+        return (await self.async_read_endpoint_state()).current_endpoint
+
     @abstractmethod
     async def async_query_parameters(
         self,
@@ -454,6 +457,12 @@ class FramedCollectorManagementAdapter(CollectorManagementAdapter):
                 f"collector_query_wrong_parameter:expected={parameter}:got={got_parameter}"
             )
         return str(getattr(response, "text", "") or "").strip().strip("\x00")
+
+    async def async_read_verification_endpoint(self) -> str:
+        """A read-only route check needs no optional reboot-required flag."""
+
+        session, _ = self._session()
+        return await self._query_confirmed(session, SET_SERVER_ENDPOINT)
 
     async def _apply(
         self, session: CollectorWireManagementSession, *, phase: str = "apply"

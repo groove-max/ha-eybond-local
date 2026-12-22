@@ -414,9 +414,17 @@ _RECOVERY_FAILURE_EXPLANATIONS = {
     ),
     "restart_not_confirmed": (
         "common.dynamic.recovery_fail_restart_not_confirmed",
-        "The collector did not confirm the restart request, so its "
-        "reconnection could not be verified. Try again, or configure "
-        "the connection by hand.",
+        "The collector did not confirm the software restart. Wait for data to resume. "
+        "Do not restart the inverter.",
+    ),
+    "operator_restart_not_confirmed": (
+        "common.dynamic.recovery_fail_operator_timeout",
+        "No separate restart was confirmed in time. The check has stopped.",
+    ),
+    "operator_restart_route_changed": (
+        "common.dynamic.recovery_fail_operator_route",
+        "Home Assistant could not verify the saved address on the collector. "
+        "Check the address and port the collector uses to reach Home Assistant.",
     ),
     "disconnect_not_observed": (
         "common.dynamic.recovery_fail_disconnect_not_observed",

@@ -74,6 +74,9 @@ from ..common.presentation import (
 )
 from ..common.translation import with_translation_bundle as _with_translation_bundle
 from ...timeout_policy import DEFAULT_ONBOARDING_TIMEOUT_POLICY
+from .operator_restart import (
+    async_arm_operator_restart, async_confirm_operator_restart, can_offer_operator_restart,
+)
 from .connection_presentation import (
     CONF_CONFIRM_CONNECTION_STRATEGY_RISK,
     VERIFY_EXTERNAL_INBOUND as _VERIFY_EXTERNAL_INBOUND,
@@ -441,9 +444,13 @@ class StrategyTransitionOptionsMixin:
         prefill = self._transition_prefill()
         endpoint_shape = self._transition_endpoint_write_shape()
         fixed_direct_endpoint = bool(to_inbound and endpoint_shape.port_is_fixed)
+        can_restart_separately = to_inbound and not local_bridge_endpoint and can_offer_operator_restart(self)
 
         if user_input is not None:
             flat = _flatten_sections(user_input)
+            separate = flat.get("operator_restart", False)
+            if type(separate) is not bool or (separate and not can_restart_separately):
+                errors["base"] = "invalid_selection"
             # Mandatory risk consent. STRICT identity check: only the exact bool
             # ``True`` is consent. A missing value, ``False``, a truthy int such
             # as ``1``, the string ``"true"`` or any other object is refused with
@@ -501,6 +508,8 @@ class StrategyTransitionOptionsMixin:
                 # skipped.
                 if self._transition_needs_cloud_rollback():
                     return await self.async_step_strategy_transition_rollback()
+                if separate:
+                    return await async_arm_operator_restart(self)
                 return await self.async_step_strategy_transition_progress()
 
         schema_fields: dict[Any, Any] = {}
@@ -533,6 +542,8 @@ class StrategyTransitionOptionsMixin:
             schema_fields[
                 vol.Required(CONF_COLLECTOR_IP, default=prefill["collector_ip"])
             ] = _IP_TEXT_SELECTOR
+        if can_restart_separately:
+            schema_fields[vol.Optional("operator_restart", default=False)] = BooleanSelector()
         # Mandatory risk consent checkbox, always defaulting to unchecked so the
         # user must make an explicit choice each time. Placed last, after the
         # addresses it refers to.
@@ -729,6 +740,11 @@ class StrategyTransitionOptionsMixin:
             },
         )
 
+    async def async_step_strategy_transition_operator(
+        self, user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        return await async_confirm_operator_restart(self, user_input)
+
     async def async_step_strategy_transition_progress(
         self,
         user_input: dict[str, Any] | None = None,
@@ -778,6 +794,7 @@ class StrategyTransitionOptionsMixin:
                     advertised_host=host,
                     advertised_port=port,
                     option_payload=dict(self._transition_options_payload),
+                    **({"operator_restart": self._operator_restart} if self._operator_restart else {}),
                 )
             else:
                 result = await coordinator.async_run_connection_strategy_transition(
@@ -808,6 +825,7 @@ class StrategyTransitionOptionsMixin:
     ) -> ConfigFlowResult:
         del user_input
         self._transition_task = None
+        self._operator_restart = None
         if not self._transition_error and self._transition_result is not None:
             # Success: the authority already committed the FULL data+options
             # (strategy, RecoveryContract, endpoint policy, compatibility axes,

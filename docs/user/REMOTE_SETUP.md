@@ -76,6 +76,16 @@ collector's server address. If it stays offline, check the forwarding rule
 and the **local** listener port. Do not enter the gateway's source IP as
 the collector address just because it appears in the log.
 
+**Retrying a switch after HA wrote the collector address**
+
+This is different from the gateway check above. If the collector is already
+pointed at HA but did not confirm a software restart, an
+[optional separate collector restart](SETUP_AND_DISCOVERY.md#if-the-collector-does-not-confirm-a-restart)
+may be available. Behind NAT, keep the **collector-facing** address and
+forwarded port. HA checks the incoming connection on its **local** port.
+Do not use this option to assume that an external redirect is a saved HA
+address.
+
 ## When to use remote setup
 
 Use these fields only if at least one is true:

@@ -771,10 +771,19 @@
           "advertised_server_ip": "Home Assistant address",
           "advertised_tcp_port": "Home Assistant port",
           "collector_ip": "Collector address",
+          "operator_restart": "I can restart the collector separately",
           "confirm_connection_strategy_risk": "I understand the connection will be interrupted and want to continue"
         },
         "data_description": {
+          "operator_restart": "Leave this off for a built-in module without a separate restart function. By default Home Assistant requests a software restart. If selected, wait for the next screen; the saved address will not be changed.",
           "confirm_connection_strategy_risk": "The change starts only after confirmation."
+        }
+      },
+      "strategy_transition_operator": {
+        "title": "Restart only the collector",
+        "description": "Home Assistant has checked the address. You have {seconds} seconds to restart the collector using its own restart function and confirm below. Do not restart the inverter or reset any settings. If you cannot restart the collector separately, leave the box unchecked and submit to cancel.",
+        "data": {
+          "collector_restarted": "I have restarted the collector separately"
         }
       },
       "strategy_transition_rollback": {

@@ -31,6 +31,7 @@ from ...const import (
     ENDPOINT_CONTROL_INTEGRATION_MANAGED,
 )
 from ...support.collector_registry import remember_collector_original_endpoint
+from ...connection.recovery.operator_restart import OperatorRestart
 from .endpoint_projection import (
     normalize_preserved_collector_server_endpoint as _normalize_preserved_collector_server_endpoint,
 )
@@ -429,6 +430,7 @@ class CoordinatorStrategyTransitionMixin:
         target_strategy: str,
         inbound_endpoint: str = "",
         verify_external_inbound: bool = False,
+        operator_restart: OperatorRestart | None = None,
         callback_target_ip: str = "",
         advertised_host: str = "",
         advertised_port: int = 0,
@@ -466,6 +468,18 @@ class CoordinatorStrategyTransitionMixin:
 
         target = str(target_strategy or "").strip()
         endpoint_shape = self.collector_endpoint_write_shape
+        if operator_restart is not None:
+            managed = self._managed_callback_target(destination=inbound_endpoint)
+            if (
+                type(operator_restart) is not OperatorRestart
+                or target != CONNECTION_STRATEGY_INBOUND or verify_external_inbound
+                or managed is None or type(inbound_endpoint) is not str or not inbound_endpoint
+                or type(advertised_host) is not str or type(advertised_port) is not int
+                or (advertised_host, advertised_port) != managed.endpoint[:2]
+            ):
+                return StrategyTransitionResult(
+                    success=False, target_strategy=target, failure_reason="operator_restart_route_changed",
+                )
         if type(verify_external_inbound) is not bool or (
             verify_external_inbound and (
                 target != CONNECTION_STRATEGY_INBOUND
@@ -587,7 +601,7 @@ class CoordinatorStrategyTransitionMixin:
                 registry=registry,
                 entry_id=entry_id,
                 target_strategy=target,
-                allow_bootstrap=not verify_external_inbound,
+                allow_bootstrap=not verify_external_inbound and operator_restart is None,
                 timeout=(
                     DEFAULT_ONBOARDING_TIMEOUT_POLICY.callback_recovery_session_wait
                 ),
@@ -726,7 +740,9 @@ class CoordinatorStrategyTransitionMixin:
                 and raw_current_endpoint == raw_current_endpoint.strip()
                 else ""
             )
-            endpoint_needs_write = bool(inbound_endpoint) and (
+            # The independent-restart path checks the live endpoint on both
+            # sockets. It must never turn stale/missing metadata into a write.
+            endpoint_needs_write = operator_restart is None and bool(inbound_endpoint) and (
                 self._endpoint_effective_parts(current_endpoint)
                 != self._endpoint_effective_parts(inbound_endpoint)
             )
@@ -889,6 +905,7 @@ class CoordinatorStrategyTransitionMixin:
                 ledger=get_callback_trigger_ledger(),
                 inbound_endpoint=inbound_endpoint,
                 verify_external_inbound=verify_external_inbound,
+                operator_restart=operator_restart,
                 endpoint_needs_write=endpoint_needs_write,
                 route_metadata_needs_reverification=route_metadata_needs_reverification,
                 management_channel_factory=_management_channel_for_session,

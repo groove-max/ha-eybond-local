@@ -127,9 +127,3 @@ class BleInspectionOptionsMixin:
                 "export_status": str(result.get("export_error") or result.get("download_error") or ""),
             },
         )
-
-    def async_remove(self):
-        task = self._ble_inspection_task
-        if task is not None and not task.done():
-            task.cancel()
-        super().async_remove()

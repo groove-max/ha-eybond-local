@@ -40,6 +40,7 @@ from custom_components.eybond_local.collector.transport_profile import (
 from custom_components.eybond_local.connection.callback_ledger import (
     CallbackTriggerLedger,
 )
+from custom_components.eybond_local.connection.managed_session_action import ManagedSessionRestartChannel
 from custom_components.eybond_local.connection.recovery_contract import (
     INBOUND_RECOVERY_REBOOT_RECONNECT_NO_TRIGGER,
     RecoveryContract,
@@ -266,6 +267,21 @@ class InboundRecoveryProductionWireTests(unittest.IsolatedAsyncioTestCase):
     async def test_lost_ack_enriches_only_the_new_socket_without_proving_recovery(self) -> None:
         """Overlapping TCP connections; the old one goes silent instead of closing."""
 
+        await self._lost_ack("replacement")
+
+    async def test_lost_ack_retires_only_a_silent_old_socket(self) -> None:
+        await self._lost_ack("retired")
+
+    async def test_lost_ack_preserves_a_responsive_old_socket(self) -> None:
+        await self._lost_ack("responsive")
+
+    async def test_heartbeat_after_restart_prevents_an_extra_probe(self) -> None:
+        await self._lost_ack("active")
+
+    async def test_heartbeat_during_a_lost_probe_preserves_the_old_socket(self) -> None:
+        await self._lost_ack("preserved")
+
+    async def _lost_ack(self, expected: str) -> None:
         host, port = "127.0.0.1", self._tcp_port
         owner = "strategy_verification:lost_ack"
         observer = SilentSessionIdentityProbeChannel(host=host, port=port)
@@ -290,29 +306,45 @@ class InboundRecoveryProductionWireTests(unittest.IsolatedAsyncioTestCase):
             host=host, port=port, collector_pn=FULL_PN, session_id=sid,
             session_id_provider=lambda: self._registry.claimed_session_id(owner),
             handle_provider=lambda: self._registry.session_handle_for_claimed_session(owner),
-            request_timeout=0.5,
+            request_timeout=0.4,
         )
         ledger = CallbackTriggerLedger()
         retargeted = []
         verifier = InboundRecoveryVerifier(
-            collector_pn=FULL_PN, session_id=sid, restart_channel=channel,
+            collector_pn=FULL_PN, session_id=sid,
+            restart_channel=ManagedSessionRestartChannel(
+                session_channel=channel, expected_session_id=sid,
+            ),
             sessions_source=_verifier_sessions_source(self._registry),
-            clock=lambda: TS, policy=_FAST_POLICY, ledger=ledger, poll_interval=0.01,
+            clock=lambda: TS, ledger=ledger, poll_interval=0.01,
+            policy=replace(_FAST_POLICY, inbound_unconfirmed_restart_observation=0.2),
             promote_claim=lambda pn: self._registry.promote_claim_to_full_pn(owner, pn),
             retarget_claim=lambda new_sid: retargeted.append(new_sid) or True,
             silent_session_probe=observer, expected_inbound_listener_port=port,
         )
         send = old._send_framed_response
         resets = []
+        checks = []
 
         async def lose_restart_ack(**frame):
             if frame["fcode"] == 3:
                 resets.append(frame["payload"][1])
-                await new._ensure_reverse_tcp(host, port)
+                if expected == "replacement":
+                    await new._ensure_reverse_tcp(host, port)
+                if expected == "active":
+                    await old._send_heartbeat(reason="restart_pending")
                 return
+            if resets and frame["fcode"] == 2:
+                checks.append(frame["payload"][1])
+                if expected == "preserved":
+                    await old._send_heartbeat(reason="probe_pending")
+                    return
+                if expected == "retired":
+                    return
             await send(**frame)
 
         with (
+            self.assertLogs(level="WARNING") as logs,
             patch.object(old, "_send_framed_response", side_effect=lose_restart_ack),
             patch.object(new, "_send_framed_response", wraps=new._send_framed_response) as replies,
         ):
@@ -324,6 +356,14 @@ class InboundRecoveryProductionWireTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(outcome.new_session_id)
         self.assertEqual(ledger.snapshot_generation(), 0)
         self.assertEqual(retargeted, [])
+        if expected != "replacement":
+            self.assertEqual(checks, [] if expected == "active" else [2])
+            self.assertIn(f"replacement_identity=no_candidate old_session={expected}", str(logs.output))
+            replies.assert_not_awaited()
+            current = self._listener.payload_connection_for_session(sid)
+            self.assertEqual(bool(current and current.connected), expected != "retired")
+            return
+        self.assertEqual(checks, [])
         replies.assert_awaited_once()
         self.assertEqual(replies.await_args.kwargs["fcode"], 2)
         self.assertEqual(replies.await_args.kwargs["payload"], b"\x00\x02" + FULL_PN.encode())

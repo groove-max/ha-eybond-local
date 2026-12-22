@@ -210,6 +210,28 @@ class ObservedSessionRestartChannel:
         )
         return full_pn
 
+    async def async_read_verification_endpoint(self) -> str:
+        """Read the endpoint without changing the collector or bootstrapping."""
+
+        from ..session_handle import ADAPTER_COLLECTOR_AT_COMMANDS, ADAPTER_COLLECTOR_FRAMED_COMMANDS
+
+        handle = self._resolve_trusted_handle()
+        adapter_id = handle.collector_management_adapter
+        if adapter_id == ADAPTER_COLLECTOR_FRAMED_COMMANDS:
+            transport = await self._async_ensure_framed_transport()
+        elif adapter_id == ADAPTER_COLLECTOR_AT_COMMANDS:
+            transport = await self._async_ensure_at_transport()
+        else:
+            raise SessionUnavailableError(FAILURE_SESSION_UNAVAILABLE)
+        adapter = select_collector_management_adapter(
+            adapter_id, framed_transport_provider=lambda: transport,
+            at_transport_provider=lambda: transport,
+        )
+        endpoint = await adapter.async_read_verification_endpoint()
+        if self._resolve_trusted_handle().session_id != handle.session_id:
+            raise SessionUnavailableError(FAILURE_SESSION_UNAVAILABLE)
+        return endpoint
+
     async def async_send_restart(self) -> dict[str, object]:
         """Reboot through the ONE management-adapter switch (negotiated wire)."""
 
@@ -332,6 +354,18 @@ class ObservedSessionRestartChannel:
         # load-bearing receipt for the physical socket that carried the write.
         out["management_session_id"] = self._resolve_session_id()
         return out
+
+    async def async_check_stalled_restart(self, session_id: str, started: float) -> str:
+        """Only the original, still-owned framed transport may be retired."""
+
+        from ...collector.transport.restart import check_stalled_restart
+
+        if self._framed_transport is None or session_id != self._session_id:
+            return "unavailable"
+        return await check_stalled_restart(
+            self._framed_transport, session_id=session_id, started=started,
+            still_owned=lambda: self._resolve_trusted_handle().session_id == session_id,
+        )
 
     def is_connected(self) -> bool:
         for transport in (self._framed_transport, self._at_transport):

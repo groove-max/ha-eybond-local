@@ -20,8 +20,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from custom_components.eybond_local.connection.callback_ledger import (  # noqa: E402
+    CallbackTriggerInhibitedError,
     CallbackTriggerLedger,
 )
+from custom_components.eybond_local.connection.recovery.operator_restart import OperatorRestart  # noqa: E402
 from custom_components.eybond_local.connection.recovery_contract import (  # noqa: E402
     RECOVERY_CONTRACT_KEY,
     RecoveryContract,
@@ -322,6 +324,104 @@ class _Harness:
 
 class CallbackToInboundTransitionTests(unittest.IsolatedAsyncioTestCase):
     """B. callback_on_demand -> inbound."""
+
+    async def test_operator_restart_requires_an_independent_matching_route_and_session(self) -> None:
+        # The public NAT port need not be the port on the HA listener.
+        endpoint = "public.example.invalid,48001,TCP"
+        for case in (
+            "success", "overlap", "wrong_port", "foreign", "no_return",
+            "early", "cancel", "timeout", "stale_before", "stale_after",
+        ):
+            with self.subTest(case=case):
+                h = _Harness(current_strategy="callback_on_demand")
+                gate = OperatorRestart()
+                reads = []
+
+                class Channel:
+                    def __init__(self, sid):
+                        self.sid = sid
+
+                    def observed_wire(self):
+                        return "eybond_framed"
+
+                    def is_connected(self):
+                        return any(s["session_id"] == self.sid for s in h.inventory)
+
+                    async def async_read_verification_endpoint(self):
+                        reads.append(self.sid)
+                        if (case == "stale_before" and self.sid == OLD_SESSION) or (
+                            case == "stale_after" and self.sid == NEW_SESSION
+                        ):
+                            return "cloud.example.invalid,18899,TCP"
+                        return endpoint
+
+                    async def async_send_restart(self):
+                        await h.reboot()
+
+                    async def async_close(self):
+                        pass
+
+                if case == "early":
+                    gate.answer(True)
+                task = asyncio.create_task(h.run(
+                    target="inbound", operator_restart=gate, inbound_endpoint=endpoint,
+                    endpoint_control_policy="integration_managed", local_listener_port=18899,
+                    management_channel_factory=Channel,
+                    policy=replace(
+                        FAST_POLICY, inbound_operator_confirm_timeout=0.15,
+                        inbound_restart_disconnect_timeout=0.07, inbound_reconnect_timeout=0.07,
+                    ),
+                ))
+                done, _ = await asyncio.wait(
+                    (task, gate.ready), timeout=1.0, return_when=asyncio.FIRST_COMPLETED,
+                )
+                if case in ("early", "stale_before"):
+                    self.assertIn(task, done)
+                    self.assertFalse(gate.ready.done())
+                else:
+                    self.assertIn(gate.ready, done)
+                    with self.assertRaises(CallbackTriggerInhibitedError), h.ledger.callback_send_scope():
+                        self.fail("UDP trigger admitted during operator restart")
+                    if case != "overlap":
+                        h.inventory.clear()
+                    if case != "no_return":
+                        new = _session(NEW_SESSION, OTHER_FULL_PN if case == "foreign" else FULL_PN)
+                        if case == "wrong_port":
+                            new["listener_port"] = 48001
+                        h.inventory.append(new)
+                    if case != "timeout":
+                        gate.answer(case != "cancel")
+                result = await asyncio.wait_for(task, timeout=1.0)
+                self.assertEqual(result.success, case == "success", result)
+                self.assertEqual(h.committed is not None, result.success)
+                self.assertEqual(h.reboot_calls, 0)
+                self.assertFalse(result.endpoint_written)
+                self.assertEqual(h.ledger.snapshot_generation(), 0)
+                with h.ledger.callback_send_scope():
+                    pass  # The flow always releases the inhibitor, including on timeout.
+                if case in ("success", "stale_after"):
+                    self.assertEqual(reads, [OLD_SESSION, NEW_SESSION])
+                if case.startswith("stale"):
+                    self.assertEqual(result.failure_reason, "operator_restart_route_changed")
+
+    async def test_operator_restart_never_falls_back_to_a_write_or_software_restart(self) -> None:
+        for invalid in (
+            {"endpoint_needs_write": True}, {"verify_external_inbound": True},
+            {"endpoint_control_policy": "external"}, {"local_listener_port": 0},
+            {"operator_restart": True},
+        ):
+            with self.subTest(invalid=invalid):
+                h = _Harness(current_strategy="callback_on_demand")
+                request = dict(
+                    target="inbound", operator_restart=OperatorRestart(),
+                    inbound_endpoint="public.example.invalid,48001,TCP",
+                    endpoint_control_policy="integration_managed", local_listener_port=18899,
+                    reboot=h.reboot, write_endpoint=h.write_endpoint,
+                )
+                result = await h.run(**(request | invalid))
+                self.assertEqual(result.failure_reason, "operator_restart_route_changed")
+                self.assertEqual(h.events, [])
+                self.assertIsNone(h.committed)
 
     async def test_external_check_requires_same_pn_on_same_local_port(self) -> None:
         for case in ("foreign", "other_port", "missing"):

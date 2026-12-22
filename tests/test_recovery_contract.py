@@ -23,6 +23,7 @@ from custom_components.eybond_local.connection.recovery_contract import (
     CALLBACK_RECOVERY_RESET_UNICAST_RECONNECT,
     CallbackRecoveryProof,
     INBOUND_RECOVERY_METHODS,
+    INBOUND_RECOVERY_OPERATOR_RESTART,
     INBOUND_RECOVERY_REBOOT_RECONNECT_NO_TRIGGER,
     InboundRecoveryProof,
     RECOVERY_CONTRACT_KEY,
@@ -639,7 +640,7 @@ class NoLegacyProofArchitectureTests(unittest.TestCase):
     def test_inbound_methods_contain_no_legacy_entry(self) -> None:
         self.assertEqual(
             INBOUND_RECOVERY_METHODS,
-            frozenset({INBOUND_RECOVERY_REBOOT_RECONNECT_NO_TRIGGER}),
+            frozenset({INBOUND_RECOVERY_REBOOT_RECONNECT_NO_TRIGGER, INBOUND_RECOVERY_OPERATOR_RESTART}),
         )
 
     def test_module_exports_no_legacy_helper_or_method(self) -> None:

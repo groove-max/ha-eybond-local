@@ -79,6 +79,7 @@ class OptionsFlowBase(_TranslationBundleMixin, OptionsFlow):
         self._transition_verify_external = False
         self._transition_options_payload: dict[str, Any] = {}
         self._transition_task = None
+        self._operator_restart = None
         self._transition_result = None
         self._transition_error = ""
         # CP2B.2: the ONE typed cloud rollback selection the chooser produced for
@@ -102,6 +103,15 @@ class OptionsFlowBase(_TranslationBundleMixin, OptionsFlow):
         self._collector_uart_last_error = ""
         self._collector_uart_last_result = ""
         self._shadow_learning_state: dict[str, Any] = {}
+
+    def async_remove(self) -> None:
+        """Stop pending inspection and release any unanswered verification prompt."""
+
+        if self._ble_inspection_task is not None and not self._ble_inspection_task.done():
+            self._ble_inspection_task.cancel()
+        if self._operator_restart is not None:
+            self._operator_restart.answer(False)
+        super().async_remove()
 
     def _poll_policy_driver_key(self) -> str:
         """Return the persisted detected driver that owns poll limits."""
@@ -360,6 +370,7 @@ class OptionsFlowBase(_TranslationBundleMixin, OptionsFlow):
         self._transition_options_payload = {}
         self._transition_result = None
         self._transition_task = None
+        self._operator_restart = None
         self._transition_error = ""
 
     @_with_translation_bundle

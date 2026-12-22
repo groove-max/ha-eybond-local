@@ -61,6 +61,7 @@ from ..const import (
 )
 from .collector_endpoint_operation import OPERATION_STRATEGY_REPAIR
 from .managed_session_action import ManagedSessionRestartChannel
+from .recovery.operator_restart import OperatorRestart
 from .recovery.terminal import RecoveryTerminalInput
 from .recovery.verification import (
     CallbackRecoveryRoute,
@@ -320,6 +321,7 @@ async def async_run_strategy_transition(
     # --- to inbound -------------------------------------------------------
     inbound_endpoint: str = "",
     verify_external_inbound: bool = False,
+    operator_restart: OperatorRestart | None = None,
     endpoint_needs_write: bool = False,
     route_metadata_needs_reverification: bool = False,
     management_channel_factory: Callable[[str], Any] | None = None,
@@ -391,6 +393,17 @@ async def async_run_strategy_transition(
             failure_reason=TRANSITION_TARGET_INVALID,
         )
     current = str(current_strategy or "").strip()
+    if operator_restart is not None and (
+        type(operator_restart) is not OperatorRestart
+        or current != CONNECTION_STRATEGY_CALLBACK_ON_DEMAND
+        or target != CONNECTION_STRATEGY_INBOUND
+        or verify_external_inbound is not False or endpoint_needs_write is not False
+        or endpoint_control_policy != ENDPOINT_CONTROL_INTEGRATION_MANAGED
+        or type(local_listener_port) is not int or not 1 <= local_listener_port <= 65535
+    ):
+        return StrategyTransitionResult(
+            success=False, target_strategy=target, failure_reason="operator_restart_route_changed",
+        )
     # Only this explicit, mutually exclusive action can omit a destination.
     # A passive check cannot become a write or prove an advertised address.
     if type(verify_external_inbound) is not bool or (
@@ -467,11 +480,13 @@ async def async_run_strategy_transition(
             poll_interval=poll_interval,
             inbound_endpoint=inbound_endpoint,
             verify_external_inbound=verify_external_inbound,
+            operator_restart=operator_restart,
             endpoint_needs_write=endpoint_needs_write,
             prepare_listener=prepare_listener,
             local_listener_port=local_listener_port,
             expected_inbound_listener_port=(
-                local_listener_port if verify_external_inbound else expected_inbound_listener_port
+                local_listener_port if verify_external_inbound or operator_restart is not None
+                else expected_inbound_listener_port
             ),
             on_endpoint_written=on_endpoint_written,
             current_external_endpoint=current_external_endpoint,
@@ -524,6 +539,7 @@ async def _async_transition_to_inbound(
     poll_interval: float,
     inbound_endpoint: str,
     verify_external_inbound: bool,
+    operator_restart: OperatorRestart | None,
     endpoint_needs_write: bool,
     prepare_listener: Callable[[int], Awaitable[None]] | None,
     local_listener_port: int,
@@ -565,7 +581,9 @@ async def _async_transition_to_inbound(
     if (
         not endpoint_needs_write
         and management_action_available is not None
-        and not management_action_available("reboot")
+        and not management_action_available(
+            "read_endpoint_state" if operator_restart is not None else "reboot"
+        )
     ):
         return StrategyTransitionResult(
             success=False,
@@ -618,7 +636,27 @@ async def _async_transition_to_inbound(
         if written and on_endpoint_written is not None:
             on_endpoint_written(written["value"])
 
+    async def _route_matches(pinned: Any) -> bool:
+        """Compare the exact address on the wire, not the local listener or peer IP."""
+
+        try:
+            return await pinned.async_read_verification_endpoint() == endpoint
+        except Exception:
+            return False
+
     session_channel = management_channel_factory(session_id)
+    if operator_restart is not None:
+        try:
+            matched = await _route_matches(session_channel)
+        except asyncio.CancelledError:
+            await session_channel.async_close()
+            raise
+        if not matched:
+            await session_channel.async_close()
+            return StrategyTransitionResult(
+                success=False, target_strategy=CONNECTION_STRATEGY_INBOUND,
+                failure_reason="operator_restart_route_changed",
+            )
     channel = ManagedSessionRestartChannel(
         session_channel=session_channel,
         expected_session_id=session_id,
@@ -637,6 +675,7 @@ async def _async_transition_to_inbound(
             await successor.async_close()
 
     verifier = InboundRecoveryVerifier(
+        operator_restart=operator_restart,
         collector_pn=collector_pn,
         session_id=session_id,
         restart_channel=channel,
@@ -666,6 +705,11 @@ async def _async_transition_to_inbound(
             endpoint_written=bool(written),
             endpoint_written_value=written.get("value", ""),
         )
+    finally:
+        # A read-only preflight may have opened the channel before the
+        # verifier acquired its lease. Closure is idempotent and preserves it.
+        if operator_restart is not None:
+            await channel.async_close()
 
     if not outcome.inbound_verified:
         return StrategyTransitionResult(
@@ -677,6 +721,19 @@ async def _async_transition_to_inbound(
             endpoint_written_value=written.get("value", ""),
             outcome=outcome,
         )
+
+    if operator_restart is not None:
+        # A restarted collector might have reverted to a different persistent
+        # endpoint. Re-read it on the verifier's newly acquired session.
+        successor = management_channel_factory(outcome.new_session_id)
+        try:
+            if not await _route_matches(successor):
+                return StrategyTransitionResult(
+                    success=False, target_strategy=CONNECTION_STRATEGY_INBOUND,
+                    failure_reason="operator_restart_route_changed",
+                )
+        finally:
+            await successor.async_close()
 
     terminal = RecoveryTerminalInput.from_inbound_outcome(outcome)
     updates: dict[str, Any] = {

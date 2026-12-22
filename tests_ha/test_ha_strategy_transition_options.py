@@ -51,9 +51,9 @@ def _free_tcp_port() -> int:
 
 
 @pytest.mark.timeout(180)
-@pytest.mark.parametrize("verify_external", [False, True])
+@pytest.mark.parametrize("mode", ["callback", "external", "operator", "cancel", "close", "builtin"])
 async def test_options_strategy_transition_over_loopback(
-    hass: HomeAssistant, socket_enabled, verify_external
+    hass: HomeAssistant, socket_enabled, mode
 ) -> None:
     from unittest.mock import patch
 
@@ -73,9 +73,12 @@ async def test_options_strategy_transition_over_loopback(
     )
 
     tcp_port = _free_tcp_port()
+    verify_external = mode == "external"
+    managed = mode in {"operator", "cancel", "close", "builtin"}
+    endpoint = f"127.0.0.1,{tcp_port},TCP"
     cloud = "cloud.example.invalid,18899,TCP"
     service = FakeCollectorService(
-        persistent_endpoint=cloud if verify_external else "",
+        persistent_endpoint=endpoint if managed else cloud if verify_external else "",
         listen_ip="127.0.0.1",
         udp_port=0,
         tcp_bind_ip="127.0.0.1",
@@ -92,7 +95,7 @@ async def test_options_strategy_transition_over_loopback(
             # FULLY silent and does NOT come back on its own — only the
             # single set>server proves the callback strategy.
             set_29_mode="reboot" if verify_external else "reboot_silent",
-            framed_endpoint_management=verify_external,
+            framed_endpoint_management=verify_external or managed,
             first_heartbeat_delay=0.0,
             pi30_mode="success",
         ),
@@ -121,8 +124,14 @@ async def test_options_strategy_transition_over_loopback(
             "tcp_port": tcp_port,
             "udp_port": udp_port,
             "driver_hint": "pi30",
-            "connection_strategy": "callback_on_demand" if verify_external else "inbound",
-            "endpoint_control_policy": "external",
+            "connection_strategy": "callback_on_demand" if verify_external or managed else "inbound",
+            "endpoint_control_policy": "integration_managed" if managed else "external",
+            **({
+                "endpoint_written_value": endpoint,
+                "endpoint_written_at": "2026-01-01T00:00:00+00:00",
+                "advertised_server_ip": "127.0.0.1",
+                "advertised_tcp_port": tcp_port,
+            } if managed else {}),
             "discovery_target": "127.0.0.1",
             "discovery_interval": 3,
             "heartbeat_interval": 60,
@@ -216,6 +225,109 @@ async def test_options_strategy_transition_over_loopback(
             )
             assert result["type"] is FlowResultType.FORM, result
             assert result["step_id"] == "connection", result
+
+            if managed:
+                udp_before = service.discovery_rx_count
+                result = await options.async_configure(
+                    result["flow_id"], {"connection_strategy": "inbound"},
+                )
+                assert result["step_id"] == "strategy_transition"
+                assert "operator_restart" in result["data_schema"].schema
+                inputs = {
+                    "advertised_server_ip": "127.0.0.1",
+                    "advertised_tcp_port": tcp_port,
+                    "confirm_connection_strategy_risk": True,
+                }
+                if mode == "builtin":
+                    # No separate restart: omit the optional flag entirely.
+                    # The initial socket becomes unresponsive, with no FIN.
+                    service._scenario = replace(service._scenario, set_29_mode="reject")
+                    original = service._send_framed_response
+                    attempts = []
+
+                    async def go_silent(**frame):
+                        if frame["fcode"] == 3 or attempts:
+                            attempts.append((frame["fcode"], frame["payload"][1]))
+                            return
+                        await original(**frame)
+
+                    with (
+                        patch.object(service, "_send_framed_response", side_effect=go_silent),
+                        patch.object(service, "_send_heartbeat", return_value=None),
+                    ):
+                        result = await options.async_configure(result["flow_id"], inputs)
+                        while result["type"] in (
+                            FlowResultType.SHOW_PROGRESS, FlowResultType.SHOW_PROGRESS_DONE,
+                        ):
+                            await hass.async_block_till_done()
+                            result = await options.async_configure(result["flow_id"])
+                    assert result["step_id"] == "strategy_transition_failed", result
+                    assert attempts == [(3, 29), (2, 2)]
+                    assert not service._connection_alive()
+                    assert service.discovery_rx_count == udp_before
+                    assert get_callback_trigger_ledger().snapshot_generation() == ledger_generation_before
+                    await options.async_configure(
+                        result["flow_id"], {"next_step_id": "strategy_transition_cancel"},
+                    )
+                    # A later autonomous redial can restore polling, but never
+                    # retroactively earns the failed strategy transition.
+                    from fake_collector_lib import _PI30_SUCCESS_REPLIES
+
+                    changed = _PI30_SUCCESS_REPLIES["QPIGS"].replace("57.50", "53.25")
+                    with patch.dict(_PI30_SUCCESS_REPLIES, QPIGS=changed):
+                        await service._ensure_reverse_tcp("127.0.0.1", tcp_port)
+                        for _ in range(3):
+                            await entry.runtime_data.async_refresh()
+                            if entry.runtime_data.data.runtime_value("battery_voltage") == 53.25:
+                                break
+                            await asyncio.sleep(0.2)
+                    assert entry.runtime_data.data.connected
+                    assert entry.runtime_data.data.runtime_value("battery_voltage") == 53.25
+                    assert entry.data["connection_strategy"] == "callback_on_demand"
+                    assert not entry.data.get("recovery_contract", {}).get("inbound")
+                    return
+
+                result = await options.async_configure(
+                    result["flow_id"], {**inputs, "operator_restart": True},
+                )
+                assert result["step_id"] == "strategy_transition_operator", result
+                assert service._connection_alive()
+                assert entry.data["connection_strategy"] == "callback_on_demand"
+                if mode == "close":
+                    options.async_abort(result["flow_id"])
+                    await asyncio.wait_for(hass.async_block_till_done(), timeout=3)
+                    with get_callback_trigger_ledger().callback_send_scope():
+                        pass
+                    assert service._connection_alive()
+                    assert entry.data["connection_strategy"] == "callback_on_demand"
+                    return
+                if mode == "operator":
+                    await service._reboot_and_reconnect()
+                result = await options.async_configure(
+                    result["flow_id"], {"collector_restarted": mode == "operator"},
+                )
+                while result["type"] in (
+                    FlowResultType.SHOW_PROGRESS, FlowResultType.SHOW_PROGRESS_DONE,
+                ):
+                    await hass.async_block_till_done()
+                    result = await options.async_configure(result["flow_id"])
+                assert result["type"] is FlowResultType.CREATE_ENTRY, result
+                await hass.async_block_till_done()
+                assert entry.state is ConfigEntryState.LOADED
+                if mode == "operator":
+                    assert entry.data["connection_strategy"] == "inbound"
+                    assert RecoveryContract.from_entry_data(entry.data).inbound_verified
+                    assert entry.data["recovery_contract"]["inbound"]["method"] == (
+                        "operator_restart_reconnect_no_trigger"
+                    )
+                else:
+                    assert entry.data["connection_strategy"] == "callback_on_demand"
+                    assert not entry.data.get("recovery_contract", {}).get("inbound")
+                assert entry.data["endpoint_written_at"] == "2026-01-01T00:00:00+00:00"
+                assert service._cloud_endpoint == endpoint
+                assert service.discovery_rx_count == udp_before
+                assert get_callback_trigger_ledger().snapshot_generation() == ledger_generation_before
+                return
 
             if verify_external:
                 # An existing callback entry now has an external forward.

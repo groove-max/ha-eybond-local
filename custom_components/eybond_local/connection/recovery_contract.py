@@ -77,6 +77,7 @@ RECOVERY_CONTRACT_SCHEMA_VERSION = 1
 # Typed proof methods. A proof whose method is not in the matching set is
 # malformed and does not exist.
 INBOUND_RECOVERY_REBOOT_RECONNECT_NO_TRIGGER = "reboot_reconnect_no_trigger"
+INBOUND_RECOVERY_OPERATOR_RESTART = "operator_restart_reconnect_no_trigger"
 CALLBACK_RECOVERY_RESET_UNICAST_RECONNECT = "reset_unicast_reconnect_same_pn"
 
 # There is deliberately NO legacy method: <=v4 entry schemas stored neither a
@@ -84,7 +85,7 @@ CALLBACK_RECOVERY_RESET_UNICAST_RECONNECT = "reset_unicast_reconnect_same_pn"
 # nothing from before the contract era can ever be represented as a proof. The
 # v4->v5 migration is a pure version bump, pinned by the migration tests.
 INBOUND_RECOVERY_METHODS = frozenset(
-    {INBOUND_RECOVERY_REBOOT_RECONNECT_NO_TRIGGER}
+    {INBOUND_RECOVERY_REBOOT_RECONNECT_NO_TRIGGER, INBOUND_RECOVERY_OPERATOR_RESTART}
 )
 CALLBACK_RECOVERY_METHODS = frozenset({CALLBACK_RECOVERY_RESET_UNICAST_RECONNECT})
 
@@ -705,6 +706,7 @@ __all__ = [
     "CallbackRecoveryProof",
     "INBOUND_RECOVERY_METHODS",
     "INBOUND_RECOVERY_REBOOT_RECONNECT_NO_TRIGGER",
+    "INBOUND_RECOVERY_OPERATOR_RESTART",
     "InboundRecoveryProof",
     "RECOVERY_CONTRACT_KEY",
     "RECOVERY_CONTRACT_SCHEMA_VERSION",

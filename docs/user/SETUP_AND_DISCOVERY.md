@@ -170,6 +170,28 @@ These are setup routes. The normal product choice after setup is shown as
 **Cloud + Home Assistant** or **Home Assistant only** under
 **Collector connection and cloud**.
 
+### If the collector does not confirm a restart
+
+When switching to **Home Assistant only**, HA normally asks the collector to
+restart by software. A missing reply does not tell us whether it restarted.
+Wait for readings to resume. Do not restart the inverter, reset the collector,
+or repeatedly submit the switch. If readings stay unavailable, keep the entry
+and save a support package with the time of the attempt.
+
+If HA previously wrote the address and the collector is connected again,
+you may see **I can restart the collector separately**. This is optional.
+Leave it off for a built-in module without its own restart function.
+
+1. Select it only if you can restart the collector independently using its
+   documented controls. Keep the address and port that the collector uses
+   to reach HA. **Wait for the next screen** before restarting anything.
+2. When prompted, restart only the collector and confirm within 45 seconds.
+   To cancel, submit with the confirmation box unchecked.
+3. HA checks that the old connection ended, the same collector returned on
+   its own, and its saved address still matches. If verification fails, HA
+   keeps the previous mode. This check does not change the address or send
+   another restart command.
+
 ## Repairing an older unidentified entry
 
 An older entry may have worked without storing the collector's identity. After

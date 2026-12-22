@@ -303,6 +303,25 @@ session-pinned and its teardown preserves that socket; it cannot switch to a
 same-PN sibling and cannot create reconnect evidence by closing the socket
 itself.
 
+For a timed-out framed reboot (FC3/29), a missing replacement is not proof
+of failure or success at the device. After the observation window, a managed
+transition may issue one read-only FC2/2 on the original unresponsive session.
+Only a second timeout with unchanged socket ownership and no intervening
+liveness can retire that socket. This is cleanup on a failed attempt, **never**
+evidence of restart. Normal polling and its callback policy resume separately.
+
+An optional retry for an already HA-managed destination accepts an independent
+collector restart, not a power cycle of the inverter. It requires a live
+claimed session, prior write provenance and a matching live destination.
+It sends no bootstrap, write or software restart. Only after freezing the
+baseline under the causal lease and trigger inhibitor does HA prompt the user
+(45 seconds). The prompt alone proves nothing. Unlike the software-acknowledged
+case, the selected old session must disappear. A fresh full-PN session on the
+pinned local listener, no intervening integration trigger, successful retarget,
+and a second matching destination read are required before the strategy commit.
+The proof method `operator_restart_reconnect_no_trigger` records that the
+restart itself was attested by the user, not acknowledged by the device.
+
 Compound runtime endpoint reads compare the live registry-owned session id and
 listener port before and after the operation. The periodic session-generation
 counter is diagnostic, not the production readback authority: its observer may

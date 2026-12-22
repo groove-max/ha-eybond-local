@@ -132,7 +132,7 @@ class CoordinatorRuntimeProfileMixin:
         except ValueError:
             return "", 0, ""
 
-    def _managed_callback_target(self) -> ManagedCallbackTarget | None:
+    def _managed_callback_target(self, *, destination: str | None = None) -> ManagedCallbackTarget | None:
         """A prior HA write scopes retry timing, never proves the live endpoint."""
 
         data = self.config_entry.data
@@ -152,7 +152,12 @@ class CoordinatorRuntimeProfileMixin:
             return None
         try:
             datetime.fromisoformat(stamp)
-            target = self._endpoint_effective_parts(self.collector_callback_target_endpoint)
+            # A failed switch can have written a new public NAT destination
+            # without committing it as the callback route. Never guess a LAN
+            # address in place of an explicitly submitted destination.
+            target = self._endpoint_effective_parts(
+                self.collector_callback_target_endpoint if destination is None else destination
+            )
         except ValueError:
             return None
         if not target[0] or self._endpoint_effective_parts(written) != target:
