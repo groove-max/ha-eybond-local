@@ -6,6 +6,7 @@ from collections.abc import Awaitable
 
 from ...const import PI30_FLAG_CASE_PROFILE, PI30_FLAG_COMMAND_CASES
 from ...models import ProbeTarget
+from ..managed_callback import ManagedCallbackGrace
 
 from .common import (
     Any,
@@ -69,6 +70,7 @@ class EybondHub(
             else DEFAULT_DRIVER_DETECTION_STRATEGY
         )
         self._connection = connection
+        self._managed_callback_grace = ManagedCallbackGrace()
         self._connection_mode = connection_mode
         # Mandatory in HA's composition root; standalone protocol harnesses do
         # not have an HA config directory. Reads and inverter writes are not
@@ -173,12 +175,8 @@ class EybondHub(
         self._runtime_measurement_expired_keys: set[str] = set()
         self._persistent_unsupported_commands: tuple[str, ...] = ()
         self._admit_short_ascii_mppt = False
-        # Collector-metadata TELEMETRY ownership lives entirely in the service:
-        # the generic hub owns neither the wire, the cadence, the caches, nor the
-        # dead-channel verdict. It reads the negotiated metadata routes from the
-        # link (route authority) and consumes one normalized result. The service
-        # keeps its OWN channel health -- separate from the driver's
-        # unsupported-command negative cache.
+        # The link selects metadata routes; the service owns cadence, caches
+        # and channel health independently of unsupported driver commands.
         self._collector_metadata_service = CollectorMetadataService(
             generation_provider=self._owned_session_generation,
         )

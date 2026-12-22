@@ -12,6 +12,7 @@ from ...collector.cloud_family import (
     collector_cloud_family_observation_from_mapping,
 )
 from ...collector.transport_profile import collector_cloud_family_from_entry_context
+from ...connection.connection_policy import may_auto_manage_endpoint
 from ...const import (
     COLLECTOR_CONFIRMED_SESSION_PROTOCOL_SOURCE_LIVE,
     CONF_COLLECTOR_CLOUD_FAMILY,
@@ -22,11 +23,11 @@ from ...const import (
     CONF_COLLECTOR_IP,
     CONF_COLLECTOR_ORIGINAL_SERVER_ENDPOINT_OBSERVED_AT,
     CONF_COLLECTOR_PN,
-    CONF_CONNECTION_MODE,
     CONF_DETECTED_DRIVER,
     CONF_DETECTED_MODEL,
     CONF_DETECTED_SERIAL,
     CONF_DETECTION_CONFIDENCE,
+    CONF_ENDPOINT_CONTROL_POLICY,
     CONF_SERVER_IP,
     CONF_SMARTESS_COLLECTOR_VERSION,
     CONF_SMARTESS_DEVICE_ADDRESS,
@@ -39,7 +40,6 @@ from ...models import RuntimeSnapshot
 from ...naming import installation_title, legacy_installation_titles
 from ...support.collector_registry import (
     get_collector_registry_record,
-    get_collector_registry_record_by_last_seen_ip,
     remember_collector_original_endpoint,
 )
 from .endpoint_projection import (
@@ -186,7 +186,17 @@ class CoordinatorPersistenceMixin:
             if key in data:
                 del data[key]
                 changed = True
-        if changed:
+        # An explicit bind/restore supersedes any legacy options-first policy.
+        # Commit the new owner and remove the shadow in the same HA update,
+        # even when the stale data copy already contained the new value.
+        if (
+            CONF_ENDPOINT_CONTROL_POLICY in (updates or {})
+            and CONF_ENDPOINT_CONTROL_POLICY in self.config_entry.options
+        ):
+            options = dict(self.config_entry.options)
+            options.pop(CONF_ENDPOINT_CONTROL_POLICY)
+            self._async_update_entry_without_reload(data=data, options=options)
+        elif changed:
             self._async_update_entry_without_reload(data=data)
 
     def _normalized_remembered_collector_server_endpoint(self) -> str:
@@ -217,10 +227,21 @@ class CoordinatorPersistenceMixin:
             getattr(self._connection_spec, "effective_advertised_server_ip", "") or ""
         ).strip()
 
-    async def _async_prepare_home_assistant_callback_listener(self, endpoint: str) -> None:
+    async def _async_prepare_home_assistant_callback_listener(
+        self, endpoint: str | None = None
+    ) -> None:
+        """Prepare a local listener, keeping external routing out of bind decisions."""
         ensure_listener = getattr(self._runtime, "async_ensure_callback_listener", None)
         if ensure_listener is None:
             return
+
+        if endpoint is None:
+            # Startup/rebind of an externally routed entry: the network owns
+            # any translation. Even the firmware's implicit port may differ.
+            if not may_auto_manage_endpoint(self.endpoint_control_policy):
+                await ensure_listener(self._connection_spec.tcp_port)
+                return
+            endpoint = self.collector_callback_target_endpoint
 
         callback_host, callback_port, _callback_protocol = _resolve_collector_server_endpoint(
             endpoint,
@@ -229,6 +250,14 @@ class CoordinatorPersistenceMixin:
         if callback_host != self._effective_callback_server_host:
             return
 
+        # For a managed, port-bearing route use the same local listener as
+        # the verified transition. Preserve fixed-port and explicit redirects.
+        spec = self._connection_spec
+        if (
+            callback_port == getattr(spec, "advertised_tcp_port", 0)
+            and not self.collector_endpoint_write_shape.port_is_fixed
+        ):
+            callback_port = spec.tcp_port
         await ensure_listener(callback_port)
 
     def _endpoint_looks_like_local_collector_callback(self, endpoint: str) -> bool:
@@ -311,33 +340,19 @@ class CoordinatorPersistenceMixin:
         if self._normalized_remembered_collector_server_endpoint():
             return
         collector_pn = self._preferred_collector_pn(snapshot)
-        collector = getattr(snapshot, "collector", None)
-        collector_ip = (
-            str(getattr(collector, "remote_ip", "") or "").strip()
-            or str(self.config_entry.data.get(CONF_COLLECTOR_IP, "") or "").strip()
-        )
-        if not collector_pn and not collector_ip:
+        if not collector_pn:
             return
+        collector_ip = str(self.config_entry.data.get(CONF_COLLECTOR_IP, "") or "").strip()
 
         config_dir = Path(self.hass.config.config_dir)
         try:
             record = await self.hass.async_add_executor_job(
-                lambda: (
-                    get_collector_registry_record(
-                        config_dir=config_dir,
-                        collector_pn=collector_pn,
-                    )
-                    if collector_pn
-                    else None
+                lambda: get_collector_registry_record(
+                    config_dir=config_dir,
+                    collector_pn=collector_pn,
+                    legacy_collector_ip=collector_ip,
                 )
             )
-            if record is None and collector_ip:
-                record = await self.hass.async_add_executor_job(
-                    lambda: get_collector_registry_record_by_last_seen_ip(
-                        config_dir=config_dir,
-                        last_seen_ip=collector_ip,
-                    )
-                )
         except Exception as exc:
             logger.debug("Could not read collector registry: %s", exc)
             return
@@ -430,15 +445,9 @@ class CoordinatorPersistenceMixin:
         if collector_pn and updated_data.get(CONF_COLLECTOR_PN) != collector_pn:
             updated_data[CONF_COLLECTOR_PN] = collector_pn
 
+        # Even a manually added collector may return through a gateway. The
+        # live peer belongs in diagnostics, never in the saved UDP target.
         collector = snapshot.collector
-        collector_ip = str(getattr(collector, "remote_ip", "") or "").strip()
-        connection_mode = str(current_data.get(CONF_CONNECTION_MODE) or "").strip()
-        if (
-            collector_ip
-            and connection_mode != "callback_listener"
-            and not str(updated_data.get(CONF_COLLECTOR_IP) or "").strip()
-        ):
-            updated_data[CONF_COLLECTOR_IP] = collector_ip
 
         collector_cloud_family = collector_cloud_family_from_entry_context(
             current_data,

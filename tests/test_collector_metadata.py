@@ -700,6 +700,7 @@ class GenerationGuardTests(unittest.TestCase):
         result, merged = asyncio.run(_run())
         self.assertEqual(result.channel_status[FRAMED_METADATA_CHANNEL], STATUS_STALE_GENERATION)
         self.assertNotIn("collector_server_endpoint", merged)
+        self.assertIsNone(result.observed_endpoint)
 
     def test_generation_preflight_skips_second_reader(self) -> None:
         async def _run():
@@ -821,14 +822,28 @@ class AuthoritativeOverlayTests(unittest.TestCase):
             routes = _routeset(
                 framed=_framed_route(_reader({"collector_server_endpoint": "swept"}, calls=calls))
             )
-            await service.async_refresh(routes, poll_interval=10.0)
+            first = await service.async_refresh(routes, poll_interval=10.0)
+            self.assertEqual(first.observed_endpoint, "swept")
             service.apply_authoritative_values({"collector_server_endpoint": "written"})
             result = await service.async_refresh(routes, poll_interval=10.0)
+            self.assertIsNone(result.observed_endpoint)
             return result.merged_values["collector_server_endpoint"], len(calls)
 
         endpoint, calls = asyncio.run(_run())
         self.assertEqual(endpoint, "written")
         self.assertEqual(calls, 1)
+
+    def test_partial_sweep_with_other_fresh_values_does_not_confirm_endpoint(self) -> None:
+        async def _run():
+            service = CollectorMetadataService()
+            service.apply_authoritative_values({"collector_server_endpoint": "written"})
+            routes = _routeset(framed=_framed_route(_reader({"x": 1}, outcome=OUTCOME_PARTIAL)))
+            result = await service.async_refresh(routes, poll_interval=10, force_liveness=True)
+            self.assertTrue(result.fresh)
+            self.assertEqual(result.merged_values["collector_server_endpoint"], "written")
+            self.assertIsNone(result.observed_endpoint)
+
+        asyncio.run(_run())
 
 
 class DiagnosticsTests(unittest.TestCase):

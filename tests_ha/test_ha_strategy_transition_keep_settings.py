@@ -15,6 +15,30 @@ from synthetic import SYNTHETIC_SERVER_IP
 from test_ha_config_flow import collector_entry  # noqa: F401
 
 
+async def test_managed_redirect_without_proof_keeps_callback_strategy(
+    hass, collector_entry, fake_runtime,
+):
+    """The coordinator may scope retry timing, but cannot manufacture proof."""
+    hass.config_entries.async_update_entry(collector_entry, data={
+        **collector_entry.data,
+        "endpoint_control_policy": "integration_managed",
+        "endpoint_written_value": f"{SYNTHETIC_SERVER_IP},8899,TCP",
+        "endpoint_written_at": "2026-01-01T00:00:00+00:00",
+    })
+    assert await hass.config_entries.async_setup(collector_entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = collector_entry.runtime_data
+    await coordinator.async_refresh()
+    target = fake_runtime[-1].managed_callback_target
+    assert target.endpoint == (SYNTHETIC_SERVER_IP, 8899, "TCP")
+    assert target.collector_pn == collector_entry.data["collector_pn"]
+    assert coordinator.collector_operating_profile.reason == "axis_mismatch"
+    assert collector_entry.data["connection_strategy"] == "callback_on_demand"
+    assert "recovery_contract" not in collector_entry.data
+    assert await hass.config_entries.async_unload(collector_entry.entry_id)
+    await hass.async_block_till_done()
+
+
 @pytest.mark.parametrize("failure_kind", ["exception", "typed_result"])
 @pytest.mark.parametrize("action", ["keep_settings", "cancel"])
 @pytest.mark.parametrize("update_while_failed", [False, True])

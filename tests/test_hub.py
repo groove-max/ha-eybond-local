@@ -44,6 +44,7 @@ from custom_components.eybond_local.drivers.local_register_evidence import (
 )
 from custom_components.eybond_local.payload.modbus import ModbusError
 from custom_components.eybond_local.runtime.hub import EybondHub
+from custom_components.eybond_local.runtime.managed_callback import ManagedCallbackTarget
 from custom_components.eybond_local.runtime.hub.common import _write_readback_matches
 from custom_components.eybond_local.metadata.profile_loader import load_driver_profile
 from custom_components.eybond_local.const import DRIVER_DETECTION_FULL_SCAN
@@ -77,13 +78,14 @@ class HubEvidenceAdmissionAndRecoveryTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(stable.call_count, 2)
         self.assertEqual(hub._link_manager.reset_calls, 0)
 
-    def make_hub(self):
+    def make_hub(self, *, collector_pn=""):
         from custom_components.eybond_local.drivers.srne import SrneModbusDriver
 
         hub = EybondHub(connection=EybondConnectionSpec(
             server_ip="192.0.2.10", collector_ip="192.0.2.14", tcp_port=8899,
             udp_port=58899, discovery_target="192.0.2.255", discovery_interval=30,
             heartbeat_interval=60, request_timeout=5.0,
+            collector_pn=collector_pn,
         ))
         hub._link_manager = _FakeLinkManager()
         hub._link_manager.collector_info.collector_pn = "E50000200000000001"
@@ -95,6 +97,96 @@ class HubEvidenceAdmissionAndRecoveryTests(unittest.IsolatedAsyncioTestCase):
         )
         hub._accept_inverter_binding_identity()
         return hub
+
+    def managed_hub(self):
+        target = ManagedCallbackTarget(
+            "E50000200000000001", ("192.0.2.10", 8899, "TCP"), "", "2026-01-01T00:00:00+00:00",
+        )
+        hub = self.make_hub(collector_pn=target.collector_pn)
+        hub._driver = _RuntimeValuesDriver()
+        link = hub._link_manager
+        link.route_lease = None
+        link.transport = _CollectorManagementTransport()
+        link.transport.endpoint = "192.0.2.10,8899,TCP"
+        return hub, link, target
+
+    async def test_passive_window_is_bounded_across_polls_and_manual_connect_bypasses_it(self):
+        hub, link, target = self.managed_hub()
+
+        async def refresh():
+            return await hub.async_refresh(poll_interval=60, managed_callback_target=target)
+
+        key = "collector_callback_grace_remaining_seconds"
+        with patch("custom_components.eybond_local.runtime.managed_callback.monotonic") as clock:
+            clock.return_value = 10.0
+            self.assertTrue((await refresh()).connected)
+            self.assertEqual(hub._last_collector_metadata_result.observed_endpoint, link.transport.endpoint)
+            link.connected = False
+            link.async_try_connect = AsyncMock(return_value=False)
+            snapshot = await refresh()
+            self.assertFalse(snapshot.connected)
+            self.assertEqual(snapshot.values[key], 120.0)
+            link.async_try_connect.assert_awaited_once_with(
+                timeout=0.75, require_heartbeat=False, passive=True,
+            )
+            await hub.async_ensure_collector_management_session(timeout=0.5)
+            link.async_try_connect.assert_awaited_with(timeout=0.5, require_heartbeat=False)
+            clock.return_value = 129.0
+            self.assertEqual((await refresh()).values[key], 1.0)
+            for now in (130.0, 190.0):
+                clock.return_value = now
+                self.assertNotIn(key, (await refresh()).values)
+                link.async_try_connect.assert_awaited_with(timeout=0.75, require_heartbeat=False)
+            self.assertFalse(any(fc == 3 for fc, _ in link.transport.requests))
+
+    async def test_heartbeat_reset_defers_trigger_until_fresh_telemetry_recovers(self):
+        hub, link, target = self.managed_hub()
+        key = "collector_callback_grace_remaining_seconds"
+        await hub.async_refresh(managed_callback_target=target)
+        link.heartbeat_result = False
+        link.async_ensure_connected = AsyncMock(side_effect=ConnectionError("collector_not_connected"))
+        offline = await hub.async_refresh(managed_callback_target=target)
+        self.assertEqual(link.reset_calls, 1)
+        link.async_ensure_connected.assert_awaited_once_with(
+            timeout=5.0, require_heartbeat=True, passive=True,
+        )
+        self.assertGreater(offline.values[key], 0)
+        link.connected = link.heartbeat_result = True
+        # The next scheduled poll is after the ordinary recovery backoff.
+        hub._recovery_backoff_until_monotonic = 0.0
+        with patch.object(hub._driver, "async_read_values", return_value={}):
+            empty = await hub.async_refresh(managed_callback_target=target)
+        self.assertGreater(empty.values[key], 0, "even a live socket is not inverter telemetry")
+        recovered = await hub.async_refresh(managed_callback_target=target)
+        self.assertNotIn(key, recovered.values)
+        self.assertTrue(recovered.connected)
+        self.assertEqual(recovered.runtime_value("output_power"), 420)
+
+    async def test_cached_target_and_changed_route_do_not_delay_callback(self):
+        for case in ("overlay", "read_mismatch", "target_changed", "foreign_pn", "normal", "lease"):
+            with self.subTest(case=case):
+                hub, link, target = self.managed_hub()
+                if case == "overlay":
+                    link.transport = object()
+                    hub._collector_metadata_service.apply_authoritative_values(
+                        {"collector_server_endpoint": "192.0.2.10,8899,TCP"}
+                    )
+                await hub.async_refresh(managed_callback_target=target)
+                if case == "read_mismatch":
+                    link.transport.endpoint = "cloud.example,18899,TCP"
+                    await hub.async_get_collector_server_endpoint_state()
+                elif case == "target_changed":
+                    target = replace(target, endpoint=("192.0.2.10", 18899, "TCP"))
+                elif case == "foreign_pn":
+                    target = replace(target, collector_pn="E50000200000009777")
+                elif case == "normal":
+                    target = None
+                elif case == "lease":
+                    link.route_lease = object()
+                link.connected = False
+                link.async_try_connect = AsyncMock(return_value=False)
+                await hub.async_refresh(managed_callback_target=target)
+                link.async_try_connect.assert_awaited_once_with(timeout=0.75, require_heartbeat=False)
 
     async def test_payload_error_survives_empty_delta_and_clears_on_new_read(self):
         from custom_components.eybond_local.drivers.read_result import DriverReadResult, DriverReadMode
@@ -232,7 +324,10 @@ class _FakeLinkManager:
         *,
         timeout: float,
         require_heartbeat: bool = False,
+        passive: bool = False,
     ) -> None:
+        if passive and not self.connected:
+            raise ConnectionError("collector_not_connected")
         ok = await self.async_try_connect(timeout=timeout, require_heartbeat=require_heartbeat)
         if not ok:
             if require_heartbeat and self.connected:

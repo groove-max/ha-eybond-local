@@ -7,12 +7,24 @@ from datetime import datetime, timezone
 import logging
 from typing import Any
 
-from ...connection.connection_policy import may_auto_manage_endpoint
-from ...const import CONF_DETECTION_CONFIDENCE
+from ...collector_identity import validated_collector_pn
+from ...connection.collector_endpoint_operation import (
+    COLLECTOR_ENDPOINT_OPERATION_AUTHORITY as _OP_AUTHORITY,
+    OPERATION_RECONCILE_ENDPOINT as _OP_RECONCILE,
+)
+from ...connection.connection_policy import is_callback_on_demand, may_auto_manage_endpoint
+from ...const import (
+    CONF_COLLECTOR_PN,
+    CONF_DETECTION_CONFIDENCE,
+    CONF_ENDPOINT_WRITTEN_AT,
+    CONF_ENDPOINT_WRITTEN_VALUE,
+    CONF_STRATEGY_TRANSITION_STATE,
+)
 from ...metadata.effective_metadata import resolve_effective_metadata_selection
 from ...metadata.effective_metadata_snapshot import build_effective_metadata_snapshot_from_runtime
 from ...models import RuntimeSnapshot
 from ...support.shadow_learning.session import shadow_learning_session_is_active
+from ..managed_callback import ManagedCallbackTarget
 from .endpoint_projection import (
     normalize_preserved_collector_server_endpoint as _normalize_preserved_collector_server_endpoint,
     resolve_collector_server_endpoint as _resolve_collector_server_endpoint,
@@ -120,6 +132,33 @@ class CoordinatorRuntimeProfileMixin:
         except ValueError:
             return "", 0, ""
 
+    def _managed_callback_target(self) -> ManagedCallbackTarget | None:
+        """A prior HA write scopes retry timing, never proves the live endpoint."""
+
+        data = self.config_entry.data
+        written = data.get(CONF_ENDPOINT_WRITTEN_VALUE)
+        stamp = data.get(CONF_ENDPOINT_WRITTEN_AT)
+        if (
+            type(written) is not str or not written or written != written.strip()
+            or type(stamp) is not str or not stamp
+            or CONF_STRATEGY_TRANSITION_STATE in data
+            or not is_callback_on_demand(self.connection_strategy)
+            or not may_auto_manage_endpoint(self.endpoint_control_policy)
+            or _OP_AUTHORITY.is_held(self.config_entry.entry_id)
+        ):
+            return None
+        pn = validated_collector_pn(data.get(CONF_COLLECTOR_PN))
+        if not pn:
+            return None
+        try:
+            datetime.fromisoformat(stamp)
+            target = self._endpoint_effective_parts(self.collector_callback_target_endpoint)
+        except ValueError:
+            return None
+        if not target[0] or self._endpoint_effective_parts(written) != target:
+            return None
+        return ManagedCallbackTarget(pn, target, self.collector_cloud_family, stamp)
+
     async def _async_reconcile_managed_collector_endpoint(
         self,
         snapshot: RuntimeSnapshot,
@@ -207,11 +246,6 @@ class CoordinatorRuntimeProfileMixin:
         # a manual write or bind/rollback), SILENTLY skip the write with an honest
         # diagnostic status and no cooldown stamp (so it retries once free) --
         # never breaking the refresh and never a second endpoint owner.
-        from ...connection.collector_endpoint_operation import (
-            COLLECTOR_ENDPOINT_OPERATION_AUTHORITY as _OP_AUTHORITY,
-            OPERATION_RECONCILE_ENDPOINT as _OP_RECONCILE,
-        )
-
         _op = _OP_AUTHORITY.acquire(self.config_entry.entry_id, _OP_RECONCILE)
         if not _op.acquired:
             snapshot.values["collector_operation_endpoint_sync_status"] = (

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ..managed_callback import ManagedCallbackTarget
 from .common import (
     Any,
     DriverReadMode,
@@ -211,14 +212,24 @@ def _sanitize_probe_diagnostic(value: object) -> dict[str, object] | None:
 class HubRefreshMixin:
     """Methods owned by HubRefreshMixin."""
 
-    async def async_refresh(self, *, poll_interval: float | None = None) -> RuntimeSnapshot:
+    async def async_refresh(
+        self, *, poll_interval: float | None = None,
+        managed_callback_target: ManagedCallbackTarget | None = None,
+    ) -> RuntimeSnapshot:
         """Refresh the current runtime snapshot."""
 
+        if managed_callback_target is not None and (
+            managed_callback_target.collector_pn != self._connection.collector_pn
+            or self._link_manager.route_lease is not None
+        ):
+            managed_callback_target = None
+        self._managed_callback_grace.configure(managed_callback_target)
         self._configure_runtime_measurement_freshness(poll_interval)
         if not self._link_manager.connected:
             self._reset_runtime_read_state()
             ok = await self._async_try_connect_for_session_lifecycle(
                 timeout=0.75,
+                background_poll=True,
             )
             if not ok:
                 collector_values = await self._async_read_collector_runtime_values(
@@ -251,6 +262,7 @@ class HubRefreshMixin:
         ok = await self._async_try_connect_for_session_lifecycle(
             timeout=1.5,
             require_heartbeat=True,
+            background_poll=True,
         )
         if not ok:
             self._reset_runtime_read_state()
@@ -274,7 +286,7 @@ class HubRefreshMixin:
                     "Collector heartbeat timed out; resetting stale runtime connection"
                 )
                 try:
-                    await self._async_recover_heartbeat_timeout(timeout=5.0)
+                    await self._async_recover_heartbeat_timeout(timeout=5.0, background_poll=True)
                     ok = True
                 except Exception as exc:
                     logger.warning("Collector heartbeat recovery failed: %s", exc)
@@ -346,6 +358,7 @@ class HubRefreshMixin:
                 reconnected = await self._link_manager.async_try_connect(
                     timeout=1.5,
                     require_heartbeat=True,
+                    passive=self._defer_poll_trigger(),
                 )
                 _mark_refresh_phase("session_handover")
                 if reconnected:
@@ -467,6 +480,7 @@ class HubRefreshMixin:
                             await self._async_ensure_connected(
                                 timeout=5.0,
                                 require_heartbeat=True,
+                                background_poll=True,
                             )
                             self._reset_runtime_read_state()
                             runtime_values = await _async_read_driver_values()
@@ -514,7 +528,9 @@ class HubRefreshMixin:
                 logger.warning("Runtime refresh failed: %s; retrying after collector reconnect", exc)
                 try:
                     self._record_recovery_attempt(reason=_error_code(exc))
-                    await self._async_ensure_connected(timeout=5.0, require_heartbeat=True)
+                    await self._async_ensure_connected(
+                        timeout=5.0, require_heartbeat=True, background_poll=True,
+                    )
                     self._reset_runtime_read_state()
                     runtime_values = await _async_read_driver_values()
                 except Exception as retry_exc:
@@ -536,7 +552,9 @@ class HubRefreshMixin:
                 try:
                     self._record_recovery_attempt(reason=_error_code(exc))
                     await self._link_manager.async_reset_connection(reason=str(exc))
-                    await self._async_ensure_connected(timeout=5.0, require_heartbeat=True)
+                    await self._async_ensure_connected(
+                        timeout=5.0, require_heartbeat=True, background_poll=True,
+                    )
                     self._reset_runtime_read_state()
                     runtime_values = await _async_read_driver_values()
                 except Exception as retry_exc:
@@ -563,6 +581,7 @@ class HubRefreshMixin:
 
         if self._runtime_measurement_fresh_count:
             self._record_refresh_success()
+            self._managed_callback_grace.record_poll_success()
         merged_values = {**collector_values, **runtime_values}
         snapshot = self._build_snapshot(
             extra_values=merged_values,
@@ -626,6 +645,10 @@ class HubRefreshMixin:
             force_liveness=force_liveness,
         )
         self._last_collector_metadata_result = result
+        if routes.provenance == "conflict":
+            self._managed_callback_grace.invalidate()
+        elif result.observed_endpoint is not None:
+            self._managed_callback_grace.observe(result.observed_endpoint)
         self._collector_runtime_read_fresh = result.fresh
         return result.merged_values
 

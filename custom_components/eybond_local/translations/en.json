@@ -70,13 +70,13 @@
         }
       },
       "scan_collector_route": {
-        "title": "Choose the collector address",
-        "description": "Collector **{collector_pn}** was found. Its incoming connection came from **{peer_ip}**, which may be your router rather than the collector itself.\n\nAddresses found during the scan:\n{route_candidates}\n\nChoose the collector's address. Home Assistant will verify that it leads to this collector before saving the device.",
+        "title": "Choose how to connect",
+        "description": "The connection from collector **{collector_pn}** came from **{peer_ip}**. This may be a router, not the collector.\n\nIf the collector already connects to Home Assistant directly or through port forwarding, choose the option without a UDP request. Otherwise select or enter an IPv4 address reachable from Home Assistant.\n\nAddresses seen during the scan:\n{route_candidates}",
         "data": {
-          "collector_ip": "Reachable collector address"
+          "collector_ip": "Connection or collector address"
         },
         "data_description": {
-          "collector_ip": "Choose a found address or enter the collector's IPv4 address."
+          "collector_ip": "Home Assistant will ask before restarting the collector to check reconnection."
         }
       },
       "change_scan_interface": {
@@ -504,7 +504,7 @@
           "connection_strategy": "Operating profile"
         },
         "data_description": {
-          "connection_strategy": "Cloud + Home Assistant keeps the collector on its external service and requests a Home Assistant connection when needed. Home Assistant only makes the collector connect directly to Home Assistant and stops normal cloud reporting."
+          "connection_strategy": "“Cloud + Home Assistant” requests connections when needed. “Home Assistant only” directs the collector to Home Assistant. The incoming check, when available, leaves the saved server address unchanged."
         }
       },
       "inverter_protocol": {
@@ -766,12 +766,12 @@
       },
       "strategy_transition": {
         "title": "Connection settings",
-        "description": "Home Assistant will apply **{target_strategy}** and verify that the same collector reconnects.\n\n{connection_strategy_risk}\n\n{connection_strategy_rollback}\n\nCheck the addresses and confirm to continue.",
+        "description": "Home Assistant will check **{target_strategy}** and verify that the same collector reconnects.\n\n{connection_strategy_risk}\n\n{connection_strategy_rollback}",
         "data": {
           "advertised_server_ip": "Home Assistant address",
           "advertised_tcp_port": "Home Assistant port",
           "collector_ip": "Collector address",
-          "confirm_connection_strategy_risk": "I checked the addresses and want to continue"
+          "confirm_connection_strategy_risk": "I understand the connection will be interrupted and want to continue"
         },
         "data_description": {
           "confirm_connection_strategy_risk": "The change starts only after confirmation."

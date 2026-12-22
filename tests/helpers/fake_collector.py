@@ -51,6 +51,7 @@ class FakeCollectorService:
         udp_reply: str,
         scenario: CollectorScenario,
         nat_peer_scenarios: tuple[CollectorScenario, ...] = (),
+        persistent_endpoint: str = "",
     ) -> None:
         self._listen_ip = listen_ip
         self._udp_port = int(udp_port)
@@ -81,7 +82,8 @@ class FakeCollectorService:
         self._tid = TIDCounter()
         self._unsolicited_tid = 0x8000
         self._last_discovery: tuple[str, int] | None = None
-        self._cloud_endpoint = ""
+        self._cloud_endpoint = persistent_endpoint
+        self._externally_routed = bool(persistent_endpoint)
         self._background_tasks: set[asyncio.Task[Any]] = set()
         self._heartbeat_ready = asyncio.Event()
 
@@ -184,7 +186,8 @@ class FakeCollectorService:
 
             await self._close_tcp_only()
             self._last_discovery = endpoint
-            self._cloud_endpoint = f"{server_ip},{server_port},TCP"
+            if not self._externally_routed:
+                self._cloud_endpoint = f"{server_ip},{server_port},TCP"
 
             local_addr = (self._tcp_bind_ip, 0) if self._tcp_bind_ip else None
             try:

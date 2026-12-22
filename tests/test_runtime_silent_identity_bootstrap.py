@@ -52,6 +52,7 @@ from custom_components.eybond_local.const import (
 )
 from custom_components.eybond_local.runtime.factory import create_runtime_manager
 from custom_components.eybond_local.runtime.link import EybondRuntimeLinkManager
+from custom_components.eybond_local.runtime.managed_callback import ManagedCallbackTarget
 from custom_components.eybond_local.drivers.catalog_identity import (
     async_probe_catalog_identity,
 )
@@ -703,6 +704,76 @@ class RuntimeSilentIdentityBootstrapTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await collector.stop()
             await manager.async_stop()
+
+
+class ManagedCallbackReconnectTests(unittest.IsolatedAsyncioTestCase):
+    async def test_late_same_pn_redial_and_missing_redial_on_real_sockets(self):
+        """Only the collector knows why it dialled; we can count actual UDP."""
+        host, port, udp = "127.0.0.1", _free_port(), _free_udp_port()
+        listener = await _acquire_shared_listener("0.0.0.0", port)
+        self.addAsyncCleanup(
+            _release_shared_listener, listener,
+            close_pending=True, close_payload=True, close_at=True,
+        )
+        registry = CallbackSessionRegistry(sessions_source=lambda: tuple(
+            {**row, "listener_port": port} for row in listener.discovered_collector_sessions()
+        ))
+        registry.claim("managed-retry", collector_pn=FULL_PN)
+        spec = build_connection_spec({
+            CONF_SERVER_IP: host, CONF_TCP_PORT: port, CONF_UDP_PORT: udp,
+            CONF_COLLECTOR_IP: host, CONF_COLLECTOR_PN: FULL_PN,
+            CONF_DISCOVERY_TARGET: host, CONF_HEARTBEAT_INTERVAL: 60,
+        }, {})
+        hub = create_runtime_manager(spec, driver_hint="modbus_smg")
+        hub.set_callback_ownership(registry, "managed-retry")
+        target = ManagedCallbackTarget(FULL_PN, (host, port, "TCP"), "", "2026-01-01T00:00:00Z")
+        collector = FakeCollectorService(
+            listen_ip=host, udp_port=udp, tcp_bind_ip=host, heartbeat_interval=30,
+            connect_timeout=2, udp_reply="rsp>server=1;",
+            scenario=resolve_scenario(
+                preset="modbus_smg_readonly", profile=CollectorProfile(pn=FULL_PN),
+                framed_endpoint_management=True,
+            ),
+        )
+        await collector.start()
+        self.addAsyncCleanup(collector.stop)
+        await hub.async_start()
+        self.addAsyncCleanup(hub.async_stop)
+
+        async def poll():
+            return await hub.async_refresh(poll_interval=60, managed_callback_target=target)
+
+        async def lose_connection():
+            await collector._close_tcp_only()
+            async with asyncio.timeout(3):
+                while listener.discovered_collector_sessions() or hub._link_manager.connected:
+                    await asyncio.sleep(0.01)
+            self.assertFalse((await poll()).connected)
+
+        with patch("custom_components.eybond_local.runtime.managed_callback.monotonic") as now:
+            now.return_value = 0
+            self.assertTrue((await poll()).connected)
+            self.assertEqual(collector.discovery_rx_count, 1)  # Cold start, no read yet.
+            await hub.async_get_collector_server_endpoint_state()
+            await lose_connection()
+            now.return_value = 119
+            self.assertFalse((await poll()).connected)
+            self.assertEqual(collector.discovery_rx_count, 1)
+
+            await collector._ensure_reverse_tcp(host, port)
+            async with asyncio.timeout(3):
+                while not listener.discovered_collector_sessions():
+                    await asyncio.sleep(0.01)
+            recovered = await poll()
+            self.assertTrue(recovered.connected)
+            self.assertGreater(recovered.values["runtime_measurement_fresh_count"], 0)
+            self.assertEqual(collector.discovery_rx_count, 1)
+            await hub.async_get_collector_server_endpoint_state()
+            await lose_connection()
+            self.assertEqual(collector.discovery_rx_count, 1)
+            now.return_value = 239
+            self.assertTrue((await poll()).connected)
+            self.assertEqual(collector.discovery_rx_count, 2)
 
 
 class Issue37WeakHeartbeatRuntimeRegressionTests(

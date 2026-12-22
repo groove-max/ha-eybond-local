@@ -33,7 +33,7 @@ EXPECTED_MRO = [
 ]
 
 EXPECTED_METHOD_MULTISET_SHA256 = (
-    "b5fa9580e71d73f72e8a969d4b0f550a007a002b0024f61bbf9705a755797dc8"
+    "61c62fe3663c0680ae1ef1fc5fc9b513b4f276f616086949a23ba895b9659f8d"
 )
 
 
@@ -99,8 +99,9 @@ class HubCompositionBoundaryTests(unittest.TestCase):
         payload = "\n".join(f"{name}:{count}" for name, count in sorted(counts.items()))
         # Includes the new read-only adapter diagnostic helper; ownership and
         # the exact method multiset remain pinned, not merely a size ceiling.
-        self.assertEqual(sum(counts.values()), 117)
-        self.assertEqual(len(counts), 112)
+        self.assertEqual(sum(counts.values()), 118)
+        self.assertEqual(len(counts), 113)
+        self.assertEqual(owners["_defer_poll_trigger"], {"lifecycle.py"})
         self.assertEqual(owners["_management_adapter_diagnostic"], {"management.py"})
         for method in (
             "_configure_runtime_measurement_freshness",

@@ -203,6 +203,11 @@ class CallbackContinuation(ABC):
     def terminal_input(self) -> RecoveryTerminalInput:
         """The recovery terminal input carried into the terminal handoff."""
 
+    @property
+    @abstractmethod
+    def verified_inbound_listener_port(self) -> int:
+        """Local listener on the verified successor socket, or zero if unknown."""
+
     @abstractmethod
     def consume_recovery_outcome(self) -> RecoveryVerificationOutcome | None:
         """Return and clear the held recovery outcome (for finalize/adoption)."""

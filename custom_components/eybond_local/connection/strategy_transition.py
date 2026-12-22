@@ -319,6 +319,7 @@ async def async_run_strategy_transition(
     poll_interval: float = 0.2,
     # --- to inbound -------------------------------------------------------
     inbound_endpoint: str = "",
+    verify_external_inbound: bool = False,
     endpoint_needs_write: bool = False,
     route_metadata_needs_reverification: bool = False,
     management_channel_factory: Callable[[str], Any] | None = None,
@@ -390,6 +391,22 @@ async def async_run_strategy_transition(
             failure_reason=TRANSITION_TARGET_INVALID,
         )
     current = str(current_strategy or "").strip()
+    # Only this explicit, mutually exclusive action can omit a destination.
+    # A passive check cannot become a write or prove an advertised address.
+    if type(verify_external_inbound) is not bool or (
+        verify_external_inbound and (
+            target != CONNECTION_STRATEGY_INBOUND
+            or current not in CONNECTION_STRATEGIES
+            or endpoint_control_policy != ENDPOINT_CONTROL_EXTERNAL
+            or inbound_endpoint != ""
+            or endpoint_needs_write is not False
+            or type(local_listener_port) is not int
+            or not 1 <= local_listener_port <= 65535
+        )
+    ):
+        return StrategyTransitionResult(
+            success=False, target_strategy=target, failure_reason=TRANSITION_TARGET_INVALID,
+        )
     # A verified inbound endpoint relocation is not a no-op merely because the
     # strategy axis remains ``inbound``.  The coordinator computes the exact
     # endpoint delta from the live typed snapshot and the user-confirmed target;
@@ -403,7 +420,7 @@ async def async_run_strategy_transition(
             or route_metadata_needs_reverification is True
         )
     )
-    if target == current and not endpoint_relocation:
+    if target == current and not (endpoint_relocation or verify_external_inbound):
         return StrategyTransitionResult(
             success=False,
             target_strategy=target,
@@ -449,10 +466,13 @@ async def async_run_strategy_transition(
             ledger=ledger,
             poll_interval=poll_interval,
             inbound_endpoint=inbound_endpoint,
+            verify_external_inbound=verify_external_inbound,
             endpoint_needs_write=endpoint_needs_write,
             prepare_listener=prepare_listener,
             local_listener_port=local_listener_port,
-            expected_inbound_listener_port=expected_inbound_listener_port,
+            expected_inbound_listener_port=(
+                local_listener_port if verify_external_inbound else expected_inbound_listener_port
+            ),
             on_endpoint_written=on_endpoint_written,
             current_external_endpoint=current_external_endpoint,
             persist_inbound_rollback_endpoint=persist_inbound_rollback_endpoint,
@@ -503,6 +523,7 @@ async def _async_transition_to_inbound(
     ledger: Any,
     poll_interval: float,
     inbound_endpoint: str,
+    verify_external_inbound: bool,
     endpoint_needs_write: bool,
     prepare_listener: Callable[[int], Awaitable[None]] | None,
     local_listener_port: int,
@@ -517,7 +538,7 @@ async def _async_transition_to_inbound(
     options_updates: dict[str, Any],
 ) -> StrategyTransitionResult:
     endpoint = str(inbound_endpoint or "").strip()
-    if not endpoint:
+    if not endpoint and not verify_external_inbound:
         # The USER-CONFIRMED Home Assistant endpoint is mandatory input: it is
         # never derived from peer IP / hostname / local-vs-external guessing.
         return StrategyTransitionResult(
@@ -604,6 +625,17 @@ async def _async_transition_to_inbound(
         endpoint=endpoint if endpoint_needs_write else "",
         on_confirmed=_confirmed,
     )
+
+    async def _probe_reconnected_identity(new_session_id: str) -> str:
+        # A short heartbeat is neither silent nor proof of the full PN.
+        # The verifier retargets the claim first. The management channel for
+        # the reboot is immutable, so read identity on the exact successor.
+        successor = management_channel_factory(new_session_id)
+        try:
+            return await successor.async_probe_identity()
+        finally:
+            await successor.async_close()
+
     verifier = InboundRecoveryVerifier(
         collector_pn=collector_pn,
         session_id=session_id,
@@ -615,6 +647,7 @@ async def _async_transition_to_inbound(
         poll_interval=poll_interval,
         promote_claim=_registry_promote_hook(registry, owner_id),
         retarget_claim=_registry_retarget_hook(registry, owner_id),
+        probe_reconnected_identity=_probe_reconnected_identity,
         silent_session_probe=silent_session_probe,
         expected_inbound_listener_port=expected_inbound_listener_port,
     )

@@ -192,6 +192,7 @@ class FakeRuntimeManager:
     def __init__(self, *_args: Any, **_kwargs: Any) -> None:
         self.started = 0
         self.stopped = 0
+        self.managed_callback_target = None
 
     # --- addressing -------------------------------------------------------
     @property
@@ -231,9 +232,10 @@ class FakeRuntimeManager:
         del expected_session_id, timeout
         return True
 
-    async def async_refresh(self, *, poll_interval: float | None = None):
+    async def async_refresh(self, *, poll_interval: float | None = None, managed_callback_target=None):
         from custom_components.eybond_local.models import RuntimeSnapshot
 
+        self.managed_callback_target = managed_callback_target
         # Offline-but-healthy: no collector session, no inverter, no values. This
         # is the honest shape for "no device present" and exercises the
         # coordinator's disconnected path without inventing fake telemetry.

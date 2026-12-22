@@ -79,6 +79,35 @@ class RuntimeCallbackBudgetTests(unittest.IsolatedAsyncioTestCase):
     def attempt(self):
         return self.manager.callback_trigger_diagnostics()["collector_callback_last_attempt"]
 
+    async def test_passive_attempt_does_not_claim_callback_causality(self):
+        self.manager._started = True
+        self.manager._listener_status = "listening"
+        probe = self.patch_udp(AsyncMock(return_value=SimpleNamespace(reply="", reply_from="")))
+        self.activation.return_value = False
+        self.assertFalse(await self.manager.async_try_connect(timeout=0.02, passive=True))
+        self.activation.assert_awaited_once_with(timeout=0.02, require_heartbeat=False)
+        probe.assert_not_called()
+        self.assertEqual(self.attempt(), {})
+        self.assertTrue(self.manager.callback_trigger_diagnostics()["collector_callback_on_demand"])
+
+        # A late same-PN redial can be used, but is not a trigger response.
+        self.activation.return_value = True
+        await self.manager.async_ensure_connected(timeout=0.02, passive=True)
+        probe.assert_not_called()
+        self.assertEqual(self.attempt(), {})
+        self.assertFalse(await self.manager.async_try_connect(timeout=0.02))
+        probe.assert_awaited_once()
+
+    async def test_passive_weak_socket_must_upgrade_without_udp(self):
+        probe = self.patch_udp(AsyncMock())
+        with patch.object(self.manager, "_owned_session_requires_identity_upgrade", return_value=True), \
+                patch.object(self.manager, "_async_upgrade_owned_session_without_trigger",
+                             new=AsyncMock(return_value=False)) as upgrade:
+            self.assertFalse(await self.manager.async_try_connect(timeout=0.02, passive=True))
+        upgrade.assert_awaited_once()
+        probe.assert_not_called()
+        self.activation.assert_not_awaited()
+
     async def test_no_available_server_address_does_not_send_empty_callback(self):
         self.manager._effective_server_ip = ""
         probe = self.patch_udp(AsyncMock(return_value=SimpleNamespace(reply="", reply_from="")))

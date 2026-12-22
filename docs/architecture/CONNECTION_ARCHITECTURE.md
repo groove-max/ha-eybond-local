@@ -40,11 +40,11 @@ derives it from legacy fields exactly as `migrate_entry_axes` does).
 ### `connection_strategy`
 
 - **`inbound`** — the collector connects to Home Assistant on its own (an ESP
-  bridge, or a collector whose endpoint was already pointed at Home Assistant).
+  bridge, a directly configured collector, or an externally forwarded stream).
   Runtime **never** sends a UDP callback trigger; it claims or waits for the
   inbound session.
 - **`callback_on_demand`** — Home Assistant asks the collector to dial back.
-  Runtime sends **exactly one** UDP trigger per connect attempt (see below).
+  Runtime sends **one** UDP trigger per active connect attempt (see below).
 
 ESP EyeBond Collector persists a valid discovery redirect as its server endpoint.
 The options form may prefill the bridge's current management-readback endpoint,
@@ -242,7 +242,7 @@ payload limits, auxiliary ownership and malformed-frame rejection still apply.
 
 ## `callback_on_demand` is one-shot
 
-`runtime/link/` sends exactly one `async_probe_target` datagram per connect
+`runtime/link/` sends exactly one `async_probe_target` datagram per active connect
 attempt, then bounded-waits for the inbound session. There is **no** continuous
 `DiscoveryAnnouncer` loop in the connect path. Typed outcomes are recorded in
 `_last_callback_state` and surfaced via `callback_trigger_diagnostics()` into
@@ -256,6 +256,33 @@ snapshot values (and the support bundle):
 - `callback_listener_unavailable` / `callback_listener_error`
 
 `inbound` entries send **zero** UDP triggers, even while disconnected.
+
+There is a bounded exception before an automatic callback attempt on an
+incomplete managed redirect. For `callback_on_demand + integration_managed`,
+the runtime can wait up to 120 seconds after losing healthy telemetry if a
+live read on the owned session confirmed the same HA endpoint the integration
+wrote. It compares the collector-facing advertised destination, **not** the
+local listener. A TCP reconnect alone does not renew the window. This delay
+is not persisted and never earns a recovery contract or changes the strategy.
+It does not apply to an external route or to an explicit user trigger.
+
+## Externally forwarded connections
+
+For `inbound + external`, a gateway can deliver a compatible stream while
+the collector retains an unrelated endpoint. HA owns the local listener,
+not the redirect. Startup and network rebind use the local TCP port, never
+the observed peer, advertised port or a cloud protocol's implicit port.
+An incoming connection proves neither the gateway topology nor cloud access.
+
+Discovery and selection of a live scan result share the same restart and
+identity verification. An existing callback entry can explicitly request this
+check on its **already owned** session without a destination. It must not
+bootstrap via UDP, write the endpoint, or change rollback data. The transition
+requires a new strong same-PN session on the configured local listener after
+the controlled restart. A short heartbeat can trigger an identity read on
+that exact socket, but cannot itself pass the check. Success commits inbound
+recovery, not an advertised route. An ordinary socket loss and redial is
+never a substitute for this transaction.
 
 ## Controlled reset and overlapping sessions
 
@@ -329,7 +356,7 @@ collector cloud-profile catalog is the single authority for both:
   integration passively listens on the conventional `502`, `8899` and `18899`
   ports, but those listener defaults are not a global allowlist for advertised
   callback ports.
-- A pre-existing host-only record with generic-port metadata is never rewritten
+- A pre-existing **managed** host-only record with generic-port metadata is never rewritten
   as a migration guess. Selecting the current HA-only profile routes through the
   normal restart/same-PN verification and commits the corrected route only after
   the collector reconnects on the fixed listener.

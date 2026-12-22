@@ -595,6 +595,14 @@ class CoordinatorPollingMixin:
                     round((_loop.time() - phase_started) * 1000.0)
                 )
 
+        async def _poll_runtime() -> RuntimeSnapshot:
+            target = self._managed_callback_target()
+            if target is None:
+                return await self._runtime.async_refresh(poll_interval=poll_interval)
+            return await self._runtime.async_refresh(
+                poll_interval=poll_interval, managed_callback_target=target,
+            )
+
         await _timed("network_reconcile", self._async_reconcile_network(reason="refresh"))
         await _timed(
             "session_profile",
@@ -602,7 +610,7 @@ class CoordinatorPollingMixin:
         )
         snapshot = await _timed(
             "runtime_refresh",
-            self._runtime.async_refresh(poll_interval=poll_interval),
+            _poll_runtime(),
         )
         if bool(getattr(snapshot, "connected", False)):
             event = getattr(self, "_runtime_connected_event", None)
@@ -620,7 +628,7 @@ class CoordinatorPollingMixin:
         ):
             snapshot = await _timed(
                 "runtime_refresh",
-                self._runtime.async_refresh(poll_interval=poll_interval),
+                _poll_runtime(),
             )
             if bool(getattr(snapshot, "connected", False)):
                 event = getattr(self, "_runtime_connected_event", None)

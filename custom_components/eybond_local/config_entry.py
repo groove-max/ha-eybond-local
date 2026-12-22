@@ -61,6 +61,7 @@ from .const import (
     CONF_POLL_INTERVAL,
     CONF_POLL_MODE,
     CONF_SERVER_IP,
+    CONF_TCP_PORT,
     CONNECTION_STRATEGIES,
     CONNECTION_STRATEGY_CALLBACK_ON_DEMAND,
     CONNECTION_STRATEGY_INBOUND,
@@ -579,6 +580,11 @@ class EntryCommitFlowMixin:
             # router/NAT), not a verified collector address. An inbound entry
             # never dials or triggers, so persist no unverified address.
             data[CONF_COLLECTOR_IP] = ""
+            # The scan defaults need not match the port the collector actually
+            # returned to. Preserve this local listener across a cold start.
+            port = self._callback_continuation.verified_inbound_listener_port
+            if port:
+                data[CONF_TCP_PORT] = port
 
     async def _async_create_manual_entry(
         self,

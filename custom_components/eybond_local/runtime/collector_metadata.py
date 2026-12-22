@@ -82,6 +82,8 @@ class CollectorMetadataRefreshResult:
     framed_duration_ms: int = 0
     at_duration_ms: int = 0
     partial_channels: tuple[str, ...] = ()
+    # None: not read on this sweep. Empty: explicitly blank/unsupported.
+    observed_endpoint: str | None = None
 
 
 class CollectorMetadataService:
@@ -519,6 +521,18 @@ class CollectorMetadataService:
         framed_ms: int,
         at_ms: int,
     ) -> CollectorMetadataRefreshResult:
+        # A partial sweep can merge an old address or a requested write into
+        # otherwise fresh values. Only use this sweep's accepted wire results.
+        observed_endpoint = None
+        key = "collector_server_endpoint"
+        for channel, result in self._channel_results.items():
+            if self._channel_status[channel] not in (STATUS_FRESH, STATUS_EMPTY):
+                continue
+            if key in result.values:
+                value = result.values[key]
+                observed_endpoint = value if type(value) is str else ""
+            elif key in result.observed_semantic_fields | result.unsupported_semantic_fields:
+                observed_endpoint = ""
         return CollectorMetadataRefreshResult(
             merged_values=merged,
             fresh=self._last_fresh,
@@ -531,6 +545,7 @@ class CollectorMetadataService:
             framed_duration_ms=framed_ms,
             at_duration_ms=at_ms,
             partial_channels=partial_channels,
+            observed_endpoint=observed_endpoint,
         )
 
     # -- identity --------------------------------------------------------------

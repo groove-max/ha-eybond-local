@@ -101,6 +101,7 @@ class HubLifecycleMixin:
         self._snapshot_observer = None
         self._inverter_overlay_applier = None
         self._inverter_detection_observer = None
+        self._managed_callback_grace.configure(None)
         self.set_collector_connection_watcher(None)
         await self._link_manager.async_stop()
 
@@ -200,11 +201,21 @@ class HubLifecycleMixin:
             != self._stable_owned_session_generation
         )
 
+    def _defer_poll_trigger(self) -> bool:
+        """A connected poll must not consume the next outage's window."""
+
+        return (
+            self._managed_callback_grace.target is not None
+            and not self._link_manager.connected
+            and self._managed_callback_grace.defer_trigger()
+        )
+
     async def _async_try_connect_for_session_lifecycle(
         self,
         *,
         timeout: float,
         require_heartbeat: bool = False,
+        background_poll: bool = False,
     ) -> bool:
         """Connect once normally, or follow a bounded same-PN handover chain.
 
@@ -220,6 +231,13 @@ class HubLifecycleMixin:
         # the loop's capacity independent of the initial handover flag; the
         # evidence gate below still prevents retries for an ordinary outage.
         for attempt in range(_SESSION_HANDOVER_MAX_GENERATIONS):
+            if background_poll and self._defer_poll_trigger():
+                # Losing the old socket also advances the generation. Do not
+                # spend the extended handover budget waiting for an absent
+                # replacement on every passive poll. The listener stays live.
+                return await self._link_manager.async_try_connect(
+                    timeout=timeout, require_heartbeat=require_heartbeat, passive=True,
+                )
             generation = self._owned_session_generation()
             attempt_timeout = (
                 max(float(timeout), _SESSION_HANDOVER_CONNECT_TIMEOUT)

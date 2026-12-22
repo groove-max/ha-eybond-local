@@ -185,6 +185,22 @@ class StrategyTransitionSessionBootstrapTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(selected, "")
                 self.assertEqual(registry.claimed_session_id(ENTRY_ID), "")
 
+    async def test_external_check_requires_existing_socket_without_udp(self) -> None:
+        inventory: list[dict[str, object]] = []
+        runtime = _Runtime(inventory=inventory, error=AssertionError("unexpected UDP"))
+        subject = _subject(
+            current_strategy=CONNECTION_STRATEGY_CALLBACK_ON_DEMAND, runtime=runtime
+        )
+        selected = await subject._async_prepare_strategy_transition_management_session(
+            registry=_registry(inventory),
+            entry_id=ENTRY_ID,
+            target_strategy=CONNECTION_STRATEGY_INBOUND,
+            allow_bootstrap=False,
+            timeout=60.0,
+        )
+        self.assertEqual(selected, "")
+        self.assertEqual(runtime.calls, [])
+
     async def test_other_direction_never_bootstraps_callback(self) -> None:
         inventory: list[dict[str, object]] = []
         runtime = _Runtime(

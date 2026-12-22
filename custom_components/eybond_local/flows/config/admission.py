@@ -332,7 +332,7 @@ class CollectorAdmissionFlowMixin:
         self,
         user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
-        """Choose a reachable route for one strongly identified scan session."""
+        """Choose an inbound check or a callback target for the selected session."""
 
         result = self._selected_result
         observed = getattr(result, "observed_session", None) if result else None
@@ -343,6 +343,16 @@ class CollectorAdmissionFlowMixin:
         errors: dict[str, str] = {}
         if user_input is not None:
             raw_address = user_input.get(CONF_COLLECTOR_IP)
+            if type(raw_address) is str and raw_address == CONNECTION_STRATEGY_INBOUND:
+                # An explicit choice, not a conclusion from the peer, PN or
+                # endpoint. Use the very same consent and controlled restart
+                # as passive discovery, with no callback route armed.
+                return await self._async_begin_collector_admission(
+                    CollectorAdmissionRequest(
+                        observed_session=observed,
+                        origin="scan_selected_inbound",
+                    )
+                )
             if (
                 type(raw_address) is not str
                 or raw_address != raw_address.strip()
@@ -370,18 +380,24 @@ class CollectorAdmissionFlowMixin:
         selector = SelectSelector(
             SelectSelectorConfig(
                 options=[
-                    SelectOptionDict(value=address, label=label)
-                    for address, label in options.items()
+                    SelectOptionDict(
+                        value=CONNECTION_STRATEGY_INBOUND,
+                        label=self._tr(
+                            "common.dynamic.scan_route_inbound",
+                            "Collector connects on its own (no UDP request)",
+                        ),
+                    ),
+                    *(
+                        SelectOptionDict(value=address, label=label)
+                        for address, label in options.items()
+                    ),
                 ],
                 custom_value=True,
                 mode=SelectSelectorMode.DROPDOWN,
             )
         )
-        field = (
-            vol.Required(CONF_COLLECTOR_IP, default=next(iter(options)))
-            if len(options) == 1
-            else vol.Required(CONF_COLLECTOR_IP)
-        )
+        # Even a single observed IP may be the gateway for many collectors.
+        field = vol.Required(CONF_COLLECTOR_IP)
         return self.async_show_form(
             step_id="scan_collector_route",
             data_schema=vol.Schema({field: selector}),
@@ -395,7 +411,7 @@ class CollectorAdmissionFlowMixin:
                 )
                 or self._tr(
                     "common.dynamic.scan_route_no_candidates",
-                    "No route address was observed; enter one manually.",
+                    "No IPv4 address was found.",
                 ),
             },
         )
@@ -441,7 +457,10 @@ class CollectorAdmissionFlowMixin:
             if transaction.request.callback_route is not None
             else self._tr(
                 "common.dynamic.verify_inbound_explanation",
-                "Collector **{collector_pn}** was found at {peer_ip}. Home Assistant will restart it and verify that it reconnects on its own. After the current connection closes, Home Assistant waits up to one minute for the replacement.",
+                "The connection for collector **{collector_pn}** came from {peer_ip}. "
+                "Home Assistant will restart the collector without changing its server "
+                "address or sending a UDP request. After disconnection it waits up "
+                "to one minute for the same collector to reconnect.",
                 verification_values,
             )
         )

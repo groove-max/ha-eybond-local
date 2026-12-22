@@ -131,21 +131,27 @@ class HubDetectionMixin:
         *,
         timeout: float,
         require_heartbeat: bool = False,
+        background_poll: bool = False,
     ) -> None:
         """Ensure there is an active collector connection, retrying discovery if needed."""
 
         ok = await self._async_try_connect_for_session_lifecycle(
             timeout=timeout,
             require_heartbeat=require_heartbeat,
+            background_poll=background_poll,
         )
         if ok:
             return
         if require_heartbeat and self._link_manager.connected:
-            await self._async_recover_heartbeat_timeout(timeout=timeout)
+            await self._async_recover_heartbeat_timeout(
+                timeout=timeout, background_poll=background_poll,
+            )
             return
         raise ConnectionError("collector_not_connected")
 
-    async def _async_recover_heartbeat_timeout(self, *, timeout: float) -> None:
+    async def _async_recover_heartbeat_timeout(
+        self, *, timeout: float, background_poll: bool = False,
+    ) -> None:
         """Drop a stale connected socket and wait for a fresh heartbeat."""
 
         self._record_recovery_attempt(reason="collector_heartbeat_timeout")
@@ -153,6 +159,7 @@ class HubDetectionMixin:
         await self._link_manager.async_ensure_connected(
             timeout=timeout,
             require_heartbeat=True,
+            passive=background_poll and self._defer_poll_trigger(),
         )
 
     async def _async_attempt_runtime_link_baud_sweep(

@@ -101,6 +101,29 @@ class CollectorRegistryTests(unittest.TestCase):
             self.assertEqual(record.cloud_profile_key, "valuecloud_at")
             self.assertEqual(record.last_seen_ip, "192.168.8.111")
 
+    def test_legacy_ip_cannot_supply_a_different_collectors_endpoint(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            config_dir = Path(tmp)
+            gateway = "192.0.2.51"
+            record = remember_collector_original_endpoint(
+                config_dir=config_dir,
+                collector_pn="E50000200000000001",
+                original_endpoint_raw="cloud.example.invalid,18899,TCP",
+                cloud_profile_key="valuecloud_at",
+                last_seen_ip=gateway,
+            )
+
+            def lookup(pn):
+                return get_collector_registry_record(
+                    config_dir=config_dir, collector_pn=pn, legacy_collector_ip=gateway,
+                )
+
+            self.assertIsNone(lookup(""))
+            self.assertIsNone(lookup("E50000200000009777"))
+            self.assertIsNone(lookup("E5000099990003"))
+            self.assertEqual(lookup("E5000020000000"), record)
+            self.assertEqual(lookup(record.collector_pn), record)
+
     def test_lookup_by_last_seen_ip_requires_unique_match(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             config_dir = Path(tmp)

@@ -329,36 +329,23 @@ async def _async_self_heal_collector_cloud_family(
     family = _cloud_family_from_entry_endpoint_shape(entry)
     registry_record = None
     if not family:
-        from .support.collector_registry import (
-            get_collector_registry_record,
-            get_collector_registry_record_by_last_seen_ip,
-        )
+        from .support.collector_registry import get_collector_registry_record
 
         collector_pn = str(entry.data.get(CONF_COLLECTOR_PN, "") or "").strip()
         collector_ip = str(entry.data.get(CONF_COLLECTOR_IP, "") or "").strip()
         hass_config = getattr(hass, "config", None)
         config_dir_raw = str(getattr(hass_config, "config_dir", "") or "").strip()
-        if not config_dir_raw:
+        if not config_dir_raw or not collector_pn:
             return
         config_dir = Path(config_dir_raw)
         try:
             registry_record = await hass.async_add_executor_job(
-                lambda: (
-                    get_collector_registry_record(
-                        config_dir=config_dir,
-                        collector_pn=collector_pn,
-                    )
-                    if collector_pn
-                    else None
+                lambda: get_collector_registry_record(
+                    config_dir=config_dir,
+                    collector_pn=collector_pn,
+                    legacy_collector_ip=collector_ip,
                 )
             )
-            if registry_record is None and collector_ip:
-                registry_record = await hass.async_add_executor_job(
-                    lambda: get_collector_registry_record_by_last_seen_ip(
-                        config_dir=config_dir,
-                        last_seen_ip=collector_ip,
-                    )
-                )
         except Exception as exc:
             logger.debug("Could not read EyeBond collector registry during family self-heal: %s", exc)
             registry_record = None

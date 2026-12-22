@@ -41,6 +41,41 @@ the UDP request, not that its TCP callback or inverter telemetry works. Setup
 still verifies collector identity and recovery separately. A router's observed
 source IP is not used as a replacement collector address or as its identity.
 
+## The collector already connects through a gateway
+
+Use this path when the collector **already reaches EyeBond Local on its own**.
+For example, a gateway might forward a compatible collector TCP stream to
+Home Assistant. The collector can still have the manufacturer's server saved.
+NAT by itself does not create this route. Home Assistant does not configure the
+gateway, and accepting this connection does not forward data to the cloud.
+
+**New collector**
+
+1. Look in **Settings → Devices & Services** for the discovered collector.
+   Match its PN to the label on the device. If you have already run a scan,
+   select the matching incoming connection and, when asked for a route, choose
+   **Collector connects on its own (no UDP request)**. A scan itself can send
+   UDP discovery packets; use background discovery to avoid that scan.
+2. Confirm the brief interruption only when the collector can be restarted.
+   Home Assistant asks the collector to restart, leaves its server address
+   unchanged and waits for a new connection from the same collector.
+3. Complete setup and check for fresh inverter readings. The saved local port
+   is the one that received the verified connection, not the public port.
+
+**Existing Cloud + Home Assistant entry**
+
+While the collector is connected, open **Configure → Collector connection
+and cloud**. Choose **Check incoming connection without changing the server
+address** and confirm the restart. This check requires a live session. It
+does not send a UDP request to obtain one. If verification fails, the previous
+profile stays selected; normal callback requests may resume under that profile.
+
+After a successful check, Home Assistant waits for the collector after a
+disconnect or HA restart. It does not request a callback or rewrite the
+collector's server address. If it stays offline, check the forwarding rule
+and the **local** listener port. Do not enter the gateway's source IP as
+the collector address just because it appears in the log.
+
 ## When to use remote setup
 
 Use these fields only if at least one is true:
@@ -92,7 +127,10 @@ VPN is usually safer and more reliable than public port forwarding.
 
 ### Public IP or DDNS with port forwarding
 
-Use this only when VPN is not available and the collector must reach Home Assistant from outside your network.
+This callback example requires a route **in both directions**, including a
+reachable UDP target at the collector site. A public IP shared by several
+collectors is not sufficient. If only incoming TCP works, see the gateway
+setup above.
 
 Example:
 
@@ -125,8 +163,10 @@ port may be rejected even when the router forwards it correctly.
 6. Open **Advanced connection settings**.
 7. Fill **Advertised callback IP** and **Advertised callback TCP port** only for VPN/NAT/port-forwarding cases.
 8. Choose **Ask the collector to connect when needed** to request a callback.
-   This uses **Collector IP** as the exact UDP target. **Collector connects to
-   Home Assistant on its own** only waits; it deliberately sends no request.
+   This uses **Collector IP** as the exact UDP target. For incoming-only
+   connections select the collector by PN as described above. A manual form
+   without a selected identity cannot pick a collector just because there is
+   only one open connection.
 9. Confirm the check and wait. Home Assistant accepts the route only after the
    expected collector identity reconnects through this attempt.
 10. If setup stays partial, create a Support Archive.

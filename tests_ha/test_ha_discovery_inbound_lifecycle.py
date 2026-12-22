@@ -85,7 +85,9 @@ async def test_discovery_inbound_full_ha_lifecycle(
     )
 
     tcp_port = _free_tcp_port()
+    cloud = "cloud.example.invalid,18899,TCP"
     service = FakeCollectorService(
+        persistent_endpoint=cloud,
         listen_ip="127.0.0.1",
         udp_port=0,
         tcp_bind_ip="127.0.0.1",
@@ -99,6 +101,7 @@ async def test_discovery_inbound_full_ha_lifecycle(
         scenario=resolve_scenario(
             preset="collector_only",
             profile=CollectorProfile(pn=FULL_PN),
+            framed_endpoint_management=True,
             # The collector reconnects on its OWN after the reboot -- the
             # autonomous inbound recovery this flow proves. No UDP is involved.
             set_29_mode="reboot",
@@ -337,6 +340,8 @@ async def test_discovery_inbound_full_ha_lifecycle(
             # The discovery flow proved INBOUND -- the user's intent for a
             # passively-dialing collector -- and stored a real RecoveryContract.
             assert data["connection_strategy"] == "inbound"
+            assert data["endpoint_control_policy"] == "external"
+            assert data["tcp_port"] == tcp_port
             # Admission creates one collector-first entry regardless of source.
             # The scan-time heartbeat/probe never becomes inverter authority.
             assert data["driver_hint"] == "auto"
@@ -401,8 +406,72 @@ async def test_discovery_inbound_full_ha_lifecycle(
             assert await hass.config_entries.async_unload(entry.entry_id)
             await hass.async_block_till_done()
             assert entry.state is ConfigEntryState.NOT_LOADED
-            assert await hass.config_entries.async_setup(entry.entry_id)
-            await hass.async_block_till_done()
+            # A gateway forwards a different port to the proven local socket.
+            # The external port is deliberately NOT available for a local bind.
+            assert service._cloud_endpoint == cloud
+            with socket.socket() as occupied:
+                occupied.bind(("127.0.0.1", 0))
+                occupied.listen()
+                external_port = occupied.getsockname()[1]
+                hass.config_entries.async_update_entry(entry, data={
+                    **entry.data,
+                    "advertised_server_ip": "203.0.113.8",
+                    "advertised_tcp_port": external_port,
+                })
+                assert await hass.config_entries.async_setup(entry.entry_id)
+                await hass.async_block_till_done()
+                options = hass.config_entries.options
+                step = await options.async_init(entry.entry_id)
+                step = await options.async_configure(
+                    step["flow_id"], {"next_step_id": "connection"}
+                )
+                assert step["step_id"] == "connection"
+                assert "UDP" in step["description_placeholders"]["profile_summary"]
+                saved = await options.async_configure(
+                    step["flow_id"], {"connection_strategy": "inbound"}
+                )
+                assert saved["type"] is FlowResultType.CREATE_ENTRY
+                await hass.async_block_till_done()
+                # A real polling change rebuilds the options and reloads the
+                # entry. It needs neither a UDP target nor a new route proof.
+                menu = await options.async_init(entry.entry_id)
+                form = await options.async_configure(
+                    menu["flow_id"], {"next_step_id": "runtime"}
+                )
+                assert form["step_id"] == "runtime"
+                interval = await options.async_configure(form["flow_id"], {
+                    "driver_hint": "auto",
+                    "poll_mode": "manual",
+                    "control_mode": "auto",
+                    "connection": {
+                        "server_ip": "127.0.0.1",
+                        "collector_ip": "",
+                        "tcp_port": tcp_port,
+                        "advertised_server_ip": "203.0.113.8",
+                        "advertised_tcp_port": str(external_port),
+                        "udp_port": 58899,
+                        "discovery_target": "127.255.255.255",
+                        "discovery_interval": 3,
+                        "heartbeat_interval": 60,
+                    },
+                })
+                assert interval["step_id"] == "runtime_poll_interval", interval
+                saved = await options.async_configure(
+                    interval["flow_id"], {"poll_interval": 40}
+                )
+                assert saved["type"] is FlowResultType.CREATE_ENTRY, saved
+                await hass.async_block_till_done()
+                assert entry.options["poll_interval"] == 40
+                assert not entry.options.get("collector_ip")
+                assert entry.data["advertised_tcp_port"] == external_port
+                assert entry.data["tcp_port"] == tcp_port
+                assert entry.data["connection_strategy"] == "inbound"
+                assert entry.data["endpoint_control_policy"] == "external"
+                assert not entry.data.get("collector_ip")
+                assert RecoveryContract.from_entry_data(entry.data) == contract
+                assert service._cloud_endpoint == cloud
+                assert service.discovery_rx_count == discovery_rx_before
+                assert get_callback_trigger_ledger().snapshot_generation() == ledger_generation_before
             assert entry.state is ConfigEntryState.LOADED
             # A normal unload/reload never executes the removal ticket.
             assert registry.claimed_session_id(entry.entry_id) == recovered_session_id

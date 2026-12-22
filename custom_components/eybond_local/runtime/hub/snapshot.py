@@ -394,6 +394,7 @@ class HubSnapshotMixin:
         if collector.collector_pn:
             values["collector_pn"] = collector.collector_pn
         if collector_pn_identity_conflict:
+            self._managed_callback_grace.invalidate()
             values["collector_pn_identity_conflict"] = True
         if collector.profile_name:
             values["collector_profile"] = collector.profile_name
@@ -660,6 +661,11 @@ class HubSnapshotMixin:
         values["runtime_recovery_streak"] = self._recovery_streak
         values["runtime_reconnect_count"] = self._reconnect_count
         values["runtime_backoff_seconds"] = round(self._recovery_backoff_remaining(), 1)
+        grace = self._managed_callback_grace.remaining_seconds
+        if grace > 0:
+            values["collector_callback_grace_remaining_seconds"] = round(grace, 1)
+        else:
+            values.pop("collector_callback_grace_remaining_seconds", None)
         values["runtime_measurement_expired_count"] = len(self._runtime_measurement_expired_keys)
         values["runtime_measurement_max_age_seconds"] = self._runtime_measurement_budget_at_read
         values.update(self._runtime_measurement_diagnostics())

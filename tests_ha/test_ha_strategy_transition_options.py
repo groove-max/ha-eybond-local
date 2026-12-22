@@ -51,8 +51,9 @@ def _free_tcp_port() -> int:
 
 
 @pytest.mark.timeout(180)
-async def test_options_strategy_transition_inbound_to_callback(
-    hass: HomeAssistant, socket_enabled
+@pytest.mark.parametrize("verify_external", [False, True])
+async def test_options_strategy_transition_over_loopback(
+    hass: HomeAssistant, socket_enabled, verify_external
 ) -> None:
     from unittest.mock import patch
 
@@ -72,7 +73,9 @@ async def test_options_strategy_transition_inbound_to_callback(
     )
 
     tcp_port = _free_tcp_port()
+    cloud = "cloud.example.invalid,18899,TCP"
     service = FakeCollectorService(
+        persistent_endpoint=cloud if verify_external else "",
         listen_ip="127.0.0.1",
         udp_port=0,
         tcp_bind_ip="127.0.0.1",
@@ -88,7 +91,8 @@ async def test_options_strategy_transition_inbound_to_callback(
             # After the transition's controlled reboot the collector goes
             # FULLY silent and does NOT come back on its own — only the
             # single set>server proves the callback strategy.
-            set_29_mode="reboot_silent",
+            set_29_mode="reboot" if verify_external else "reboot_silent",
+            framed_endpoint_management=verify_external,
             first_heartbeat_delay=0.0,
             pi30_mode="success",
         ),
@@ -117,7 +121,8 @@ async def test_options_strategy_transition_inbound_to_callback(
             "tcp_port": tcp_port,
             "udp_port": udp_port,
             "driver_hint": "pi30",
-            "connection_strategy": "inbound",
+            "connection_strategy": "callback_on_demand" if verify_external else "inbound",
+            "endpoint_control_policy": "external",
             "discovery_target": "127.0.0.1",
             "discovery_interval": 3,
             "heartbeat_interval": 60,
@@ -211,6 +216,38 @@ async def test_options_strategy_transition_inbound_to_callback(
             )
             assert result["type"] is FlowResultType.FORM, result
             assert result["step_id"] == "connection", result
+
+            if verify_external:
+                # An existing callback entry now has an external forward.
+                # Once the check starts it must never bootstrap over UDP.
+                udp_before = service.discovery_rx_count
+                result = await options.async_configure(
+                    result["flow_id"], {"connection_strategy": "verify_external_inbound"}
+                )
+                assert result["step_id"] == "strategy_transition"
+                assert set(result["data_schema"].schema) == {"confirm_connection_strategy_risk"}
+                assert entry.data["connection_strategy"] == "callback_on_demand"
+                result = await options.async_configure(
+                    result["flow_id"], {"confirm_connection_strategy_risk": True}
+                )
+                while result["type"] in (
+                    FlowResultType.SHOW_PROGRESS, FlowResultType.SHOW_PROGRESS_DONE,
+                ):
+                    await hass.async_block_till_done()
+                    result = await options.async_configure(result["flow_id"])
+                assert result["type"] is FlowResultType.CREATE_ENTRY, result
+                await hass.async_block_till_done()
+                assert entry.state is ConfigEntryState.LOADED
+                assert entry.data["connection_strategy"] == "inbound"
+                assert entry.data["endpoint_control_policy"] == "external"
+                assert RecoveryContract.from_entry_data(entry.data).inbound_verified
+                assert "advertised_server_ip" not in entry.data
+                assert "advertised_tcp_port" not in entry.data
+                assert "endpoint_written_value" not in entry.data
+                assert service._cloud_endpoint == cloud
+                assert service.discovery_rx_count == udp_before
+                assert get_callback_trigger_ledger().snapshot_generation() == ledger_generation_before
+                return
 
             result = await options.async_configure(
                 result["flow_id"],

@@ -742,6 +742,7 @@ def earned_advertised_route(
     terminal: object,
     attempted_host: object,
     attempted_port: object,
+    verify_external_inbound: bool = False,
 ) -> tuple[str, int, str]:
     """The EARNED advertised route to persist on a verified strategy commit.
 
@@ -772,13 +773,32 @@ def earned_advertised_route(
     # ``inbound``/``callback_on_demand`` is a strategy commit; ANY other value
     # (duck / non-string / unknown string) is a typed refusal -- it must never be
     # treated as a harmless merge that lets a bogus strategy commit with no route.
-    if committed_strategy is None:
+    if type(verify_external_inbound) is not bool:
+        return "", 0, "transition_advertised_route_invalid"
+    if committed_strategy is None and not verify_external_inbound:
         return "", 0, ""
     if type(committed_strategy) is not str or committed_strategy not in (
         CONNECTION_STRATEGY_INBOUND,
         CONNECTION_STRATEGY_CALLBACK_ON_DEMAND,
     ):
         return "", 0, "transition_committed_strategy_invalid"
+    if verify_external_inbound:
+        # Verification of an externally routed connection proves autonomous
+        # recovery only. It cannot earn an address or amend an existing one.
+        if (
+            committed_strategy != CONNECTION_STRATEGY_INBOUND
+            or type(attempted_host) is not str
+            or attempted_host != ""
+            or type(attempted_port) is not int
+            or attempted_port != 0
+        ):
+            return "", 0, "transition_advertised_route_invalid"
+        if (
+            type(terminal) is not RecoveryTerminalInput
+            or type(terminal.inbound_proof) is not InboundRecoveryProof
+        ):
+            return "", 0, "transition_inbound_route_unproven"
+        return "", 0, ""
     host = _advertisable_host(attempted_host)
     if host is None or not _valid_port(attempted_port):
         return "", 0, "transition_advertised_route_invalid"

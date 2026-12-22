@@ -1102,6 +1102,55 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
         c.hass = hass
         return c, entry, updates, reloads
 
+    def test_endpoint_write_retires_legacy_policy_override_without_losing_options(self) -> None:
+        for old, new in (
+            ("external", "integration_managed"),
+            ("integration_managed", "external"),
+        ):
+            with self.subTest(old=old):
+                c, entry, updates, reloads = self._commit_coordinator(
+                    options={"endpoint_control_policy": old, "poll_interval": 30}
+                )
+                entry.data["endpoint_control_policy"] = new
+                self.assertEqual(c.endpoint_control_policy, old)
+                c._persist_connection_axes({"endpoint_control_policy": new})
+                self.assertEqual(c.endpoint_control_policy, new)
+                self.assertEqual(entry.options, {"poll_interval": 30})
+                self.assertEqual(len(updates), 1)
+                self.assertEqual(reloads, [])
+
+    def test_di_external_check_earns_only_inbound_recovery(self) -> None:
+        for case in ("verified", "wrong_proof", "pending", "managed"):
+            with self.subTest(case=case):
+                c, entry, updates, reloads = self._commit_coordinator(options={})
+                entry.data["endpoint_control_policy"] = (
+                    "integration_managed" if case == "managed" else "external"
+                )
+                if case == "pending":
+                    entry.data["connection_strategy_transition_state"] = {"phase": "pending"}
+                refusal = c._apply_transition_commit(
+                    {"connection_strategy": "inbound"},
+                    self._callback_terminal("192.168.1.50:8899")
+                    if case == "wrong_proof" else self._inbound_terminal(),
+                    {},
+                    advertised_host="",
+                    advertised_port=0,
+                    verify_external_inbound=True,
+                )
+                if case != "verified":
+                    self.assertTrue(refusal)
+                    self.assertEqual(updates, [])
+                    self.assertEqual(reloads, [])
+                    continue
+                self.assertEqual(refusal, "")
+                self.assertEqual(entry.data["connection_strategy"], "inbound")
+                self.assertEqual(entry.data["endpoint_control_policy"], "external")
+                self.assertNotIn("advertised_server_ip", entry.data)
+                self.assertNotIn("advertised_tcp_port", entry.data)
+                self.assertIn("recovery_contract", entry.data)
+                self.assertEqual(len(updates), 1)
+                self.assertEqual(reloads, ["entry-cp1b"])
+
     def test_di_inbound_commit_persists_route_strategy_contract_one_update(self) -> None:
         c, entry, updates, reloads = self._commit_coordinator(
             options={"advertised_server_ip": "stale", "advertised_tcp_port": 1, "control_mode": "manual"},
@@ -3219,11 +3268,13 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
             coordinator._connection_spec = types.SimpleNamespace(
                 effective_advertised_server_ip="192.168.1.50",
                 effective_advertised_tcp_port=18899,
+                tcp_port=8899,
             )
             coordinator._runtime = types.SimpleNamespace(
                 effective_advertised_server_ip="192.168.1.50",
                 async_start=_async_start,
                 async_ensure_callback_listener=_ensure_listener,
+                async_reconcile_network=AsyncMock(return_value=True),
             )
             coordinator.config_entry = types.SimpleNamespace(
                 data={},
@@ -3247,7 +3298,11 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
             await coordinator.async_setup()
 
             self.assertEqual(started, [True])
-            self.assertEqual(listener_ports, [18899])
+            self.assertEqual(listener_ports, [8899])
+            coordinator.config_entry.entry_id = "external-routed"
+            coordinator.async_request_refresh = AsyncMock()
+            self.assertTrue(await coordinator.async_reconcile_network())
+            self.assertEqual(listener_ports, [8899, 8899])
 
         asyncio.run(_run())
 
@@ -4425,6 +4480,47 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
 
         self.assertEqual(reverse_discovery_flags, [True])
 
+    def test_passive_retry_scope_needs_managed_write_to_current_advertised_target(self) -> None:
+        coordinator = object.__new__(self.coordinator_module.EybondLocalCoordinator)
+        coordinator._connection_spec = types.SimpleNamespace(
+            server_ip="192.0.2.50", effective_advertised_server_ip="203.0.113.4",
+            tcp_port=8899, effective_advertised_tcp_port=18899,
+        )
+        coordinator._runtime = types.SimpleNamespace(
+            effective_advertised_server_ip="203.0.113.4",
+            collector_server_endpoint_rollback_target="cloud.example,18899,TCP",
+        )
+        coordinator.data = self.RuntimeSnapshot(
+            values={"collector_server_endpoint": "203.0.113.4,18899,TCP"},
+        )
+        data = {
+            "collector_pn": "E50000200000000001",
+            "connection_strategy": "callback_on_demand",
+            "endpoint_control_policy": "integration_managed",
+            "endpoint_written_value": "203.0.113.4,18899,TCP",
+            "endpoint_written_at": "2026-01-01T00:00:00+00:00",
+        }
+        entry = coordinator.config_entry = types.SimpleNamespace(
+            entry_id="managed-retry", data=dict(data), options={},
+        )
+        target = coordinator._managed_callback_target()
+        self.assertEqual(target.endpoint, ("203.0.113.4", 18899, "TCP"))
+        coordinator.data = self.RuntimeSnapshot(connected=False)
+        self.assertEqual(coordinator._managed_callback_target(), target)
+        self.assertEqual(entry.data, data)
+        for key, value in (
+            ("endpoint_control_policy", "external"),
+            ("connection_strategy", "inbound"),
+            ("connection_strategy_transition_state", {}),
+            ("endpoint_written_value", "203.0.113.4,8899,TCP"),
+            ("endpoint_written_value", "cloud.example,18899,TCP"),
+            ("endpoint_written_at", "invalid"),
+            ("collector_pn", ""),
+        ):
+            with self.subTest(key=key, value=value):
+                entry.data = {**data, key: value}
+                self.assertIsNone(coordinator._managed_callback_target())
+
     def test_configure_reverse_discovery_keeps_on_when_endpoint_targets_cloud(self) -> None:
         reverse_discovery_flags: list[bool] = []
 
@@ -5285,6 +5381,15 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
             "V001020SYN62344022",
         )
         self.assertEqual(len(updated_entries), 1)
+
+        # A manual callback check can prove autonomous recovery on reboot.
+        # The legacy mode is then still manual, but this is an inbound entry.
+        coordinator.config_entry.data.update({
+            "connection_mode": "manual", "connection_strategy": "inbound",
+            "endpoint_control_policy": "external", "collector_ip": "",
+        })
+        asyncio.run(coordinator._async_remember_runtime_identity(snapshot))
+        self.assertEqual(coordinator.config_entry.data["collector_ip"], "")
 
     def test_remember_runtime_identity_does_not_replace_routed_ip_with_nat_peer(
         self,

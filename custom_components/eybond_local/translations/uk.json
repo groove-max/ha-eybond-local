@@ -70,13 +70,13 @@
         }
       },
       "scan_collector_route": {
-        "title": "Виберіть адресу колектора",
-        "description": "Колектор **{collector_pn}** знайдено. Вхідне з’єднання надійшло від **{peer_ip}** — це може бути адреса маршрутизатора, а не самого колектора.\n\nАдреси, знайдені під час пошуку:\n{route_candidates}\n\nВиберіть адресу колектора. Home Assistant перевірить, що ця адреса веде до знайденого колектора, перш ніж зберегти пристрій.",
+        "title": "Виберіть спосіб підключення",
+        "description": "З’єднання від колектора **{collector_pn}** надійшло з адреси **{peer_ip}**. Це може бути адреса маршрутизатора, а не колектора.\n\nЯкщо колектор уже підключається до Home Assistant напряму або через перенаправлення порту, виберіть варіант без запиту UDP. Інакше виберіть або введіть IPv4-адресу колектора, доступну з Home Assistant.\n\nАдреси, виявлені під час пошуку:\n{route_candidates}",
         "data": {
-          "collector_ip": "Доступна адреса колектора"
+          "collector_ip": "Спосіб підключення або адреса колектора"
         },
         "data_description": {
-          "collector_ip": "Виберіть знайдену адресу або введіть IPv4-адресу колектора."
+          "collector_ip": "Перед перезапуском колектора для перевірки повторного підключення Home Assistant попросить підтвердження."
         }
       },
       "change_scan_interface": {
@@ -504,7 +504,7 @@
           "connection_strategy": "Профіль роботи"
         },
         "data_description": {
-          "connection_strategy": "Хмара + Home Assistant зберігає підключення колектора до зовнішнього сервісу та запитує з’єднання з Home Assistant за потреби. Лише Home Assistant спрямовує колектор безпосередньо до Home Assistant і припиняє звичайне надсилання даних у хмару."
+          "connection_strategy": "«Хмара + Home Assistant» запитує підключення за потреби. «Тільки Home Assistant» задає Home Assistant як сервер колектора. Перевірка вхідного підключення, якщо вона доступна, не змінює адресу сервера."
         }
       },
       "inverter_protocol": {
@@ -766,12 +766,12 @@
       },
       "strategy_transition": {
         "title": "Параметри підключення",
-        "description": "Home Assistant застосує **{target_strategy}** і перевірить повторне підключення того самого колектора.\n\n{connection_strategy_risk}\n\n{connection_strategy_rollback}\n\nПеревірте адреси та підтвердьте продовження.",
+        "description": "Home Assistant перевірить вибраний варіант **{target_strategy}** і повторне підключення того самого колектора.\n\n{connection_strategy_risk}\n\n{connection_strategy_rollback}",
         "data": {
           "advertised_server_ip": "Адреса Home Assistant",
           "advertised_tcp_port": "Порт Home Assistant",
           "collector_ip": "Адреса колектора",
-          "confirm_connection_strategy_risk": "Я перевірив(ла) адреси та хочу продовжити"
+          "confirm_connection_strategy_risk": "Я розумію, що зв’язок перерветься, і хочу продовжити"
         },
         "data_description": {
           "confirm_connection_strategy_risk": "Зміна почнеться лише після підтвердження."

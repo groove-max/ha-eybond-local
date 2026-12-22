@@ -76,6 +76,7 @@ class OptionsFlowBase(_TranslationBundleMixin, OptionsFlow):
         # Verified strategy-transition state: the target selected on the
         # dedicated connection/profile step and the progress task/result.
         self._transition_target_strategy = ""
+        self._transition_verify_external = False
         self._transition_options_payload: dict[str, Any] = {}
         self._transition_task = None
         self._transition_result = None
@@ -345,10 +346,14 @@ class OptionsFlowBase(_TranslationBundleMixin, OptionsFlow):
         }
         return labels.get(profile, labels[OPERATING_PROFILE_CUSTOM])
 
-    def _stage_connection_strategy_transition(self, target: str) -> None:
+    def _stage_connection_strategy_transition(
+        self, target: str, *, verify_external: bool = False,
+    ) -> None:
         """Stage one strategy target without creating a second authority."""
 
         self._transition_target_strategy = target
+        self._transition_verify_external = verify_external
+        self._transition_confirmed_input = {}
         self._transition_rollback_selection = None
         self._transition_rollback_candidate_snapshot = None
         self._transition_rollback_candidate_pinned = False

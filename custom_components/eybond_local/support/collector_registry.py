@@ -15,6 +15,8 @@ from pathlib import Path
 import re
 from typing import Any
 
+from ..collector_identity import pn_is_same_identity
+
 
 _REGISTRY_FILENAME = "eybond_local.collectors"
 _PN_RE = re.compile(r"^[A-Za-z0-9_.:-]{4,128}$")
@@ -144,13 +146,25 @@ def get_collector_registry_record(
     *,
     config_dir: Path,
     collector_pn: str,
+    legacy_collector_ip: str = "",
 ) -> CollectorRegistryRecord | None:
-    """Return one registry record by collector PN."""
+    """Look up by PN; a legacy address may only corroborate a short PN.
+
+    A unique address in the registry need not be unique on the network (NAT,
+    a relay, or DHCP reuse). Never borrow a different collector's endpoint.
+    """
 
     normalized_pn = _normalize_collector_pn(collector_pn)
     if not normalized_pn:
         return None
-    return load_collector_registry(config_dir).get(normalized_pn)
+    records = load_collector_registry(config_dir)
+    exact = records.get(normalized_pn)
+    if exact is not None or not legacy_collector_ip:
+        return exact
+    candidate = _unique_record_by_ip(records, legacy_collector_ip)
+    if candidate and pn_is_same_identity(normalized_pn, candidate.collector_pn):
+        return candidate
+    return None
 
 
 def get_collector_registry_record_by_last_seen_ip(
@@ -165,13 +179,19 @@ def get_collector_registry_record_by_last_seen_ip(
     record only when the match is unique.
     """
 
+    return _unique_record_by_ip(load_collector_registry(config_dir), last_seen_ip)
+
+
+def _unique_record_by_ip(
+    records: dict[str, CollectorRegistryRecord], last_seen_ip: str
+) -> CollectorRegistryRecord | None:
     normalized_ip = str(last_seen_ip or "").strip()
     if not normalized_ip:
         return None
 
     matches = [
         record
-        for record in load_collector_registry(config_dir).values()
+        for record in records.values()
         if record.last_seen_ip == normalized_ip
     ]
     if len(matches) != 1:

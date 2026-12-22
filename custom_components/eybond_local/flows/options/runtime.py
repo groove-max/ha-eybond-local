@@ -27,7 +27,10 @@ from ...collector.collector_wire import (
     SET_TARGET_SSID,
 )
 from ...connection.branch_registry import get_connection_branch
-from ...connection.connection_policy import resolve_connection_strategy
+from ...connection.connection_policy import (
+    resolve_connection_strategy,
+    resolve_endpoint_control_policy,
+)
 from ...connection.entry import (
     apply_catalog_choice,
     apply_driver_choice,
@@ -51,6 +54,7 @@ from ...const import (
     CONF_COLLECTOR_ORIGINAL_SERVER_ENDPOINT_PROFILE_KEY,
     CONF_COLLECTOR_ORIGINAL_SERVER_ENDPOINT_SOURCE,
     CONF_CONNECTION_STRATEGY,
+    CONF_ENDPOINT_CONTROL_POLICY,
     CONF_CONNECTION_TYPE,
     CONF_CONTROL_MODE,
     CONF_DETECTED_DRIVER,
@@ -839,6 +843,12 @@ class RuntimeOptionsMixin:
             # strategy. The runtime caller overwrites any stale posted strategy
             # with this value before reaching this boundary.
             data[CONF_CONNECTION_STRATEGY] = current_strategy
+        if CONF_ENDPOINT_CONTROL_POLICY in self._config_entry.options:
+            # Rebuilding options must not expose a stale managed route in
+            # data when a legacy options override says it is external.
+            data[CONF_ENDPOINT_CONTROL_POLICY] = resolve_endpoint_control_policy(
+                data, self._config_entry.options
+            )
         current_driver_intent = resolve_driver_hint(
             self._config_entry.data,
             self._config_entry.options,

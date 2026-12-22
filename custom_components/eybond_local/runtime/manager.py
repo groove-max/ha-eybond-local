@@ -11,6 +11,7 @@ from ..drivers.local_register_evidence import (
     LocalRegisterSnapshot,
 )
 from ..support.shadow_learning import ShadowWriteObservation
+from .managed_callback import ManagedCallbackTarget
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,7 +85,10 @@ class RuntimeManager(Protocol):
     def listener_diagnostics(self) -> dict[str, object]:
         ...
 
-    async def async_refresh(self, *, poll_interval: float | None = None) -> RuntimeSnapshot:
+    async def async_refresh(
+        self, *, poll_interval: float | None = None,
+        managed_callback_target: ManagedCallbackTarget | None = None,
+    ) -> RuntimeSnapshot:
         ...
 
     async def async_ensure_collector_management_session(

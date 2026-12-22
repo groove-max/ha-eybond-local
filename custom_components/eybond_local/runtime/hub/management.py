@@ -626,6 +626,8 @@ class HubManagementMixin:
 
         normalized_endpoint = _normalize_collector_server_endpoint(endpoint)
         adapter = self._collector_management_adapter()
+        # Even a timed-out write might have reached the collector.
+        self._managed_callback_grace.invalidate()
         result = await self._run_management_operation(
             "write_endpoint",
             lambda: adapter.async_write_endpoint(
@@ -716,6 +718,7 @@ class HubManagementMixin:
             "read_endpoint_state",
             lambda: adapter.async_read_endpoint_state(check_session=check_session),
         )
+        self._managed_callback_grace.observe(state.current_endpoint)
 
         overlay: dict[str, object] = {}
         if state.current_endpoint:

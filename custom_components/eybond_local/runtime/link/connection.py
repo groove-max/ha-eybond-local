@@ -102,6 +102,7 @@ class LinkConnectionMixin:
         *,
         timeout: float,
         require_heartbeat: bool = False,
+        passive: bool = False,
     ) -> bool:
         """Try to ensure a live collector connection without raising on timeout."""
 
@@ -126,6 +127,9 @@ class LinkConnectionMixin:
             await self._async_follow_owned_session_listener()
         self._apply_live_wire_to_transports()
 
+        # A passive attempt reuses inbound handling for this call only. It
+        # does not change the strategy or certify autonomous reconnect.
+        may_trigger = self._reverse_discovery_enabled and not passive
         # An inbound entry never sends set>server, but its already-open socket
         # can still volunteer only a weak heartbeat prefix.  Upgrade that exact
         # owned session in place before transport activation.  This is the
@@ -134,7 +138,7 @@ class LinkConnectionMixin:
         # strong collector identity.  Peer IP and weak PN prefixes remain
         # ineligible for routing.
         if (
-            not self._reverse_discovery_enabled
+            not may_trigger
             and not self.connected
             and self._owned_session_requires_identity_upgrade()
         ):
@@ -158,7 +162,7 @@ class LinkConnectionMixin:
         # proven handoff with another set>server sequence merely because a
         # co-located foreign socket delayed facade activation.
         if (
-            self._reverse_discovery_enabled
+            may_trigger
             and not self.connected
             and self._claimed_session_id()
         ):
@@ -172,7 +176,7 @@ class LinkConnectionMixin:
         # have _reverse_discovery_enabled=False and never reach this, so they
         # never send a UDP trigger -- they only claim/wait for an already-inbound
         # session.
-        if self._reverse_discovery_enabled and not self.connected:
+        if may_trigger and not self.connected:
             if not self._callback_listener_ready():
                 self._note_callback_failure()
                 return False
@@ -589,12 +593,14 @@ class LinkConnectionMixin:
         *,
         timeout: float,
         require_heartbeat: bool = False,
+        passive: bool = False,
     ) -> None:
         """Ensure a live collector connection or raise a standard transport error."""
 
         ok = await self.async_try_connect(
             timeout=timeout,
             require_heartbeat=require_heartbeat,
+            passive=passive,
         )
         if not ok:
             if require_heartbeat and self.connected:

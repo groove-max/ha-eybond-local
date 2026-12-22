@@ -323,6 +323,58 @@ class _Harness:
 class CallbackToInboundTransitionTests(unittest.IsolatedAsyncioTestCase):
     """B. callback_on_demand -> inbound."""
 
+    async def test_external_check_requires_same_pn_on_same_local_port(self) -> None:
+        for case in ("foreign", "other_port", "missing"):
+            with self.subTest(case=case):
+                h = _Harness(current_strategy="callback_on_demand")
+                h.reconnect_after_restart = case != "missing"
+
+                async def reboot():
+                    reply = await h.reboot()
+                    if case == "foreign":
+                        h.inventory[:] = [_session(NEW_SESSION, OTHER_FULL_PN)]
+                    return reply
+
+                result = await h.run(
+                    target="inbound",
+                    verify_external_inbound=True,
+                    endpoint_control_policy="external",
+                    local_listener_port=8899 if case == "other_port" else 18899,
+                    reboot=reboot,
+                    write_endpoint=h.write_endpoint,
+                )
+                self.assertFalse(result.success)
+                self.assertIsNone(h.committed)
+                self.assertEqual(h.reboot_calls, 1)
+                self.assertEqual(h.write_calls, [])
+                self.assertEqual(h.ledger.snapshot_generation(), 0)
+
+    async def test_external_check_rejects_mixed_requests_before_io(self) -> None:
+        for invalid in (
+            {"endpoint_control_policy": "integration_managed"},
+            {"inbound_endpoint": "192.168.1.50:8899"},
+            {"endpoint_needs_write": True},
+            {"local_listener_port": 0},
+            {"verify_external_inbound": 1},
+        ):
+            with self.subTest(invalid=invalid):
+                h = _Harness(current_strategy="callback_on_demand")
+                params = dict(
+                    verify_external_inbound=True,
+                    endpoint_control_policy="external",
+                    local_listener_port=18899,
+                )
+                params.update(invalid)
+                result = await h.run(
+                    target="inbound", reboot=h.reboot, write_endpoint=h.write_endpoint,
+                    **params,
+                )
+                self.assertFalse(result.success)
+                self.assertIsNone(h.committed)
+                self.assertEqual(h.reboot_calls, 0)
+                self.assertEqual(h.write_calls, [])
+                self.assertEqual(h.ledger.snapshot_generation(), 0)
+
     async def test_write_then_single_restart_then_proof_then_strategy(self) -> None:
         h = _Harness(current_strategy="callback_on_demand")
         prepared: list[int] = []

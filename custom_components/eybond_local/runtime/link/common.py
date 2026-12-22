@@ -361,6 +361,7 @@ class RuntimeLinkManager(Protocol):
         *,
         timeout: float,
         require_heartbeat: bool = False,
+        passive: bool = False,
     ) -> bool:
         ...
 
@@ -369,6 +370,7 @@ class RuntimeLinkManager(Protocol):
         *,
         timeout: float,
         require_heartbeat: bool = False,
+        passive: bool = False,
     ) -> None:
         ...
 

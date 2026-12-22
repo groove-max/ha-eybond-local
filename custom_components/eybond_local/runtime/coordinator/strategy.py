@@ -48,6 +48,7 @@ class CoordinatorStrategyTransitionMixin:
         entry_id: str,
         target_strategy: str,
         timeout: float,
+        allow_bootstrap: bool = True,
     ) -> str:
         """Pin the exact live socket needed by one strategy transaction.
 
@@ -79,7 +80,7 @@ class CoordinatorStrategyTransitionMixin:
             )
             return pinned_session_id
 
-        if not (
+        if not allow_bootstrap or not (
             self.connection_strategy == CONNECTION_STRATEGY_CALLBACK_ON_DEMAND
             and target_strategy == CONNECTION_STRATEGY_INBOUND
         ):
@@ -130,6 +131,7 @@ class CoordinatorStrategyTransitionMixin:
         *,
         advertised_host: str,
         advertised_port: int,
+        verify_external_inbound: bool = False,
     ) -> str:
         """Apply ONE verified strategy-transition commit (the facade's commit).
 
@@ -139,7 +141,9 @@ class CoordinatorStrategyTransitionMixin:
         the PROVEN route -- callback: the callback proof's advertised endpoint,
         which MUST equal this attempt's advertised route (mismatch/absent => typed
         refusal, no write); inbound: the confirmed HA endpoint the verified
-        reconnect used. ``entry.data`` becomes the SINGLE canonical owner: stale
+        reconnect used. Verifying an external route earns no address and
+        preserves any existing hints. For an earned address, ``entry.data``
+        becomes the SINGLE canonical owner: stale
         ``options`` shadow copies are dropped in this same commit. A route or
         contract refusal aborts BEFORE any write.
         """
@@ -148,6 +152,13 @@ class CoordinatorStrategyTransitionMixin:
         from ...connection.strategy_transition_context import earned_advertised_route
 
         data = dict(self.config_entry.data)
+        if verify_external_inbound and (
+            self.endpoint_control_policy != ENDPOINT_CONTROL_EXTERNAL
+            or CONF_STRATEGY_TRANSITION_STATE in data
+        ):
+            # Do not clear a concurrently started repair or take ownership
+            # of a route that changed while waiting for the collector.
+            return "transition_advertised_route_invalid"
         data.update(updates)
         # Only a TRUE strategy commit clears the recovery state: an
         # ``inbound_recovered_after_restore`` merge (no strategy in ``updates``)
@@ -160,6 +171,7 @@ class CoordinatorStrategyTransitionMixin:
             terminal=terminal,
             attempted_host=advertised_host,
             attempted_port=advertised_port,
+            verify_external_inbound=verify_external_inbound,
         )
         if route_refusal:
             return route_refusal
@@ -416,6 +428,7 @@ class CoordinatorStrategyTransitionMixin:
         *,
         target_strategy: str,
         inbound_endpoint: str = "",
+        verify_external_inbound: bool = False,
         callback_target_ip: str = "",
         advertised_host: str = "",
         advertised_port: int = 0,
@@ -453,8 +466,22 @@ class CoordinatorStrategyTransitionMixin:
 
         target = str(target_strategy or "").strip()
         endpoint_shape = self.collector_endpoint_write_shape
+        if type(verify_external_inbound) is not bool or (
+            verify_external_inbound and (
+                target != CONNECTION_STRATEGY_INBOUND
+                or inbound_endpoint != "" or advertised_host != "" or advertised_port != 0
+                or self.endpoint_control_policy != ENDPOINT_CONTROL_EXTERNAL
+                or self.collector_capabilities.ha_only_required
+                or CONF_STRATEGY_TRANSITION_STATE in self.config_entry.data
+            )
+        ):
+            return StrategyTransitionResult(
+                success=False, target_strategy=target,
+                failure_reason="transition_advertised_route_invalid",
+            )
         if (
             target == CONNECTION_STRATEGY_INBOUND
+            and not verify_external_inbound
             and type(endpoint_shape) is CollectorEndpointWriteShape
             and endpoint_shape.port_is_fixed
             and (
@@ -538,6 +565,7 @@ class CoordinatorStrategyTransitionMixin:
             callback_listener_port = int(getattr(spec, "tcp_port", 0) or 0)
             if (
                 target == CONNECTION_STRATEGY_INBOUND
+                and not verify_external_inbound
                 and type(endpoint_shape) is CollectorEndpointWriteShape
                 and endpoint_shape.port_is_fixed
             ):
@@ -559,6 +587,7 @@ class CoordinatorStrategyTransitionMixin:
                 registry=registry,
                 entry_id=entry_id,
                 target_strategy=target,
+                allow_bootstrap=not verify_external_inbound,
                 timeout=(
                     DEFAULT_ONBOARDING_TIMEOUT_POLICY.callback_recovery_session_wait
                 ),
@@ -709,6 +738,7 @@ class CoordinatorStrategyTransitionMixin:
             )
             route_metadata_needs_reverification = bool(
                 target == CONNECTION_STRATEGY_INBOUND
+                and not verify_external_inbound
                 and self.connection_strategy == CONNECTION_STRATEGY_INBOUND
                 and not endpoint_needs_write
                 and type(endpoint_shape) is CollectorEndpointWriteShape
@@ -837,6 +867,7 @@ class CoordinatorStrategyTransitionMixin:
                     option_updates,
                     advertised_host=advertised_host,
                     advertised_port=advertised_port,
+                    verify_external_inbound=verify_external_inbound,
                 )
 
             silent_probe = SilentSessionIdentityProbeChannel(
@@ -857,6 +888,7 @@ class CoordinatorStrategyTransitionMixin:
                 commit=_commit,
                 ledger=get_callback_trigger_ledger(),
                 inbound_endpoint=inbound_endpoint,
+                verify_external_inbound=verify_external_inbound,
                 endpoint_needs_write=endpoint_needs_write,
                 route_metadata_needs_reverification=route_metadata_needs_reverification,
                 management_channel_factory=_management_channel_for_session,

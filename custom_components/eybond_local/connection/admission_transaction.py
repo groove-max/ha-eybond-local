@@ -196,6 +196,7 @@ class CollectorAdmissionTransaction(CallbackContinuation):
         self._expected_pn = identity_context.expected_pn
         self._old_session_id = identity_context.old_session_id
         self._outcome: InboundRecoveryOutcome | None = None
+        self._recovered_listener_port = 0
         # Held claim (only after a successful claim_session).
         self._registry: Any = None
         self._owner = ""
@@ -266,6 +267,24 @@ class CollectorAdmissionTransaction(CallbackContinuation):
             self._outcome is not None
             and getattr(self._outcome, "inbound_verified", False)
         )
+
+    @property
+    def verified_inbound_listener_port(self) -> int:
+        """Local port of the exact recovered socket, not the advertised destination."""
+        if not self.verified and self._callback_terminal_input.inbound_proof is None:
+            return 0
+        return self._recovered_listener_port
+
+    @staticmethod
+    def _recovered_port(registry: Any, session_id: str) -> int:
+        # Capture at verification, before the UI confirmation wait. The
+        # successor may no longer exist by the time the user clicks Save.
+        for session in registry_sessions_projection(registry)():
+            if session["session_id"] == session_id:
+                port = session["listener_port"]
+                if type(port) is int and 1 <= port <= 65535:
+                    return port
+        return 0
 
     @property
     def terminal_input(self) -> RecoveryTerminalInput:
@@ -495,6 +514,10 @@ class CollectorAdmissionTransaction(CallbackContinuation):
                 ),
             )
             self._outcome = await verifier.async_verify()
+            if self.verified:
+                self._recovered_listener_port = self._recovered_port(
+                    registry, self._outcome.new_session_id
+                )
         except asyncio.CancelledError:
             # Defer propagation until the mandatory finalizer has closed both
             # channels and released this attempt's owner.
@@ -870,6 +893,7 @@ class CollectorAdmissionTransaction(CallbackContinuation):
         self._identity_previous_pn = ""
         self._identity_enrichment_pending = False
         self._silent_offer = None
+        self._recovered_listener_port = 0
         self._callback_terminal_input = RecoveryTerminalInput.none()
         self._terminal_owner_mode = _TERMINAL_NONE
 
@@ -1128,6 +1152,10 @@ class CollectorAdmissionTransaction(CallbackContinuation):
             raise TypeError("recovery_verification_outcome_required")
         self._recovery_outcome = outcome
         self._produced_recovery_outcome = outcome
+        if outcome.inbound_proof is not None:
+            self._recovered_listener_port = self._recovered_port(
+                registry, outcome.new_session_id
+            )
         if self._close_requested:
             self._release_callback_recovery_capability()
             self._state = _STATE_CLOSED

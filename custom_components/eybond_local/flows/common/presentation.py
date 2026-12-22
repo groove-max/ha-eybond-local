@@ -232,6 +232,8 @@ def _driver_detection_strategy_selector(
 def _connection_strategy_selector(
     inbound_label: str,
     callback_on_demand_label: str,
+    *,
+    extra_action: SelectOptionDict | None = None,
 ) -> SelectSelector:
     """Return the primary connection-strategy selector (how HA gets the session).
 
@@ -254,6 +256,7 @@ def _connection_strategy_selector(
                     value=CONNECTION_STRATEGY_CALLBACK_ON_DEMAND,
                     label=callback_on_demand_label,
                 ),
+                *([extra_action] if extra_action is not None else []),
             ],
             mode=SelectSelectorMode.DROPDOWN,
         )

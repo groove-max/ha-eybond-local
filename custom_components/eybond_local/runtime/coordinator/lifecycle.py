@@ -34,9 +34,7 @@ class CoordinatorLifecycleMixin:
         await self._runtime.async_start()
         await self._async_activate_owned_callback_session_on_setup()
         if self.collector_callback_listener_required:
-            await self._async_prepare_home_assistant_callback_listener(
-                self.collector_callback_target_endpoint
-            )
+            await self._async_prepare_home_assistant_callback_listener()
         await self._async_recover_proxy_capture_state()
         await self._async_recover_shadow_learning_state()
         # Cloud-evidence context resolves activated profile/schema metadata.

@@ -6954,6 +6954,33 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
             "none",
         )
 
+    async def test_runtime_polling_save_preserves_legacy_external_override(self) -> None:
+        flow = self._make_options_flow()
+        entry = flow._config_entry
+        entry.data.update(
+            connection_strategy="inbound",
+            endpoint_control_policy="integration_managed",
+        )
+        entry.options = {"endpoint_control_policy": "external"}
+        result = await flow.async_step_runtime({
+            "poll_mode": "manual",
+            "poll_interval": 30,
+            "control_mode": "auto",
+            "connection": {
+                "server_ip": "192.168.1.50",
+                "collector_ip": "",
+                "tcp_port": 8899,
+                "udp_port": 58899,
+                "discovery_target": "192.168.1.255",
+                "discovery_interval": 3,
+                "heartbeat_interval": 60,
+            },
+        })
+        self.assertEqual(result["type"], "create_entry", result)
+        self.assertEqual(entry.data["endpoint_control_policy"], "external")
+        self.assertEqual(entry.data["connection_strategy"], "inbound")
+        self.assertNotIn("endpoint_control_policy", result["data"])
+
     async def test_options_runtime_auto_mode_hides_poll_interval_and_preserves_fallback(self) -> None:
         options = self._make_options_flow()
         options._config_entry.options = {"poll_interval": 15, "poll_mode": "auto"}
@@ -13024,6 +13051,58 @@ class ConnectionStrategyVerificationFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(flow._verified_connection_strategy, "")
         self.assertEqual(registry.owner_for_pn(self.FULL_PN), "")
 
+    async def test_scan_inbound_through_gateway_verifies_and_keeps_local_port(self):
+        from custom_components.eybond_local.connection.recovery_contract import RecoveryContract
+
+        flow = self._make_flow()
+        flow._auto_config.update(tcp_port=8899, advertised_tcp_port=19000)
+        inventory = [self._inventory_session(self.OLD_SESSION, self.FULL_PN)]
+        inventory[0]["listener_port"] = 8899
+        registry = self._install_registry(flow, inventory)
+        selected = self._callback_listener_selected_result(with_observed_session=True)
+        flow._autodetect_results = {"0": selected}
+        form = await flow.async_step_scan_results({CONF_RESULT_KEY: "0"})
+        self.assertEqual(form["step_id"], "scan_collector_route")
+        selector = next(iter(form["data_schema"].schema.values()))
+        self.assertIn("inbound", [item["value"] for item in selector.config.kwargs["options"]])
+        consent = await flow.async_step_scan_collector_route({"collector_ip": "inbound"})
+        self.assertEqual(consent["step_id"], "verify_connection")
+        self.assertIsNone(flow._admission_transaction.request.callback_route)
+        self.assertEqual(flow._verified_connection_strategy, "")
+        self.assertFalse(registry.owner_for_pn(self.FULL_PN))
+
+        # The replacement socket is on a different local listener. Neither
+        # the original scan port nor the advertised port is the proven one.
+        replacement = self._inventory_session(self.NEW_SESSION, self.FULL_PN)
+
+        def reboot():
+            inventory[:] = [replacement]
+
+        channel = types.SimpleNamespace(
+            is_connected=lambda: False,
+            async_send_restart=AsyncMock(side_effect=reboot),
+            async_close=AsyncMock(),
+        )
+        with patch.object(
+            admission_transaction_module, "ObservedSessionRestartChannel", return_value=channel
+        ):
+            confirmed = await self._drive_verification(flow)
+        self.assertEqual(confirmed["step_id"], "confirm")
+        channel.async_send_restart.assert_awaited_once()
+        inventory.clear()
+        self.assertEqual(flow._callback_continuation.verified_inbound_listener_port, 18899)
+        inventory.append(replacement)
+        result = await flow.async_step_confirm({"poll_mode": "auto"})
+        self.assertEqual(result["type"], "create_entry")
+        data = result["data"]
+        self.assertEqual(data["connection_strategy"], "inbound")
+        self.assertEqual(data["endpoint_control_policy"], "external")
+        self.assertEqual(data["tcp_port"], 18899)
+        self.assertEqual(data["advertised_tcp_port"], 19000)
+        self.assertFalse(data.get("collector_ip"))
+        self.assertNotIn("endpoint_written_value", data)
+        self.assertTrue(RecoveryContract.from_entry_data(data).inbound_verified)
+
     async def test_single_udp_route_equal_to_exact_peer_skips_redundant_ip_form(
         self,
     ) -> None:
@@ -16939,6 +17018,26 @@ class OptionsStrategyTransitionStepsTests(unittest.IsolatedAsyncioTestCase):
             cloud_family="legacy_binary",
             template_endpoint="ess.eybond.com",
         )
+
+    async def test_external_route_check_requires_explicit_consent_and_external_policy(self) -> None:
+        flow, calls = self._make_flow(endpoint_shape=self._legacy_host_only_shape())
+        flow._config_entry.data.update(
+            connection_strategy="callback_on_demand", endpoint_control_policy="external"
+        )
+        selection = {"connection_strategy": "verify_external_inbound"}
+        form = await flow.async_step_connection(selection)
+        self.assertEqual(form["step_id"], "strategy_transition")
+        self.assertEqual(list(form["data_schema"].schema), ["confirm_connection_strategy_risk"])
+        for value in (1, False, "true"):
+            result = await flow.async_step_strategy_transition(
+                {"confirm_connection_strategy_risk": value}
+            )
+            self.assertIn("confirm_connection_strategy_risk", result["errors"])
+            self.assertEqual(calls, [])
+        flow._config_entry.data["endpoint_control_policy"] = "integration_managed"
+        rejected = await flow.async_step_connection(selection)
+        self.assertEqual(rejected["errors"]["connection_strategy"], "invalid_selection")
+        self.assertEqual(calls, [])
 
     async def test_host_only_transition_shows_address_only_and_uses_fixed_port(self) -> None:
         flow, calls = self._make_flow(endpoint_shape=self._legacy_host_only_shape())

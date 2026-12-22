@@ -16,9 +16,7 @@ class CoordinatorNetworkReconcileMixin:
         changed = await self._async_reconcile_network(reason=reason)
         if changed:
             if self.collector_callback_listener_required:
-                await self._async_prepare_home_assistant_callback_listener(
-                    self.collector_callback_target_endpoint
-                )
+                await self._async_prepare_home_assistant_callback_listener()
             await self.async_request_refresh()
         return changed
 

@@ -29,8 +29,9 @@ from ...connection.connection_policy import (
 )
 from ...connection.operating_profile import (
     OPERATING_PROFILE_CLOUD_AND_HA,
-    OPERATING_PROFILE_CUSTOM,
     OPERATING_PROFILE_HA_ONLY,
+    PROFILE_REASON_AXIS_MISMATCH,
+    PROFILE_REASON_CALLBACK_EXTERNAL,
 )
 from ...connection.strategy_transition_context import (
     PROVENANCE_EXPLICIT_ADVERTISED,
@@ -68,17 +69,19 @@ from ...const import (
     ENDPOINT_CONTROL_INTEGRATION_MANAGED,
 )
 from ..common.presentation import (
-    _connection_strategy_selector,
     _flatten_sections,
     _shared_recovery_failure_explanation,
 )
 from ..common.translation import with_translation_bundle as _with_translation_bundle
 from ...timeout_policy import DEFAULT_ONBOARDING_TIMEOUT_POLICY
+from .connection_presentation import (
+    CONF_CONFIRM_CONNECTION_STRATEGY_RISK,
+    VERIFY_EXTERNAL_INBOUND as _VERIFY_EXTERNAL_INBOUND,
+    show_connection_form,
+    show_external_inbound_confirmation,
+)
 
 logger = logging.getLogger(__name__)
-
-
-CONF_CONFIRM_CONNECTION_STRATEGY_RISK = "confirm_connection_strategy_risk"
 
 
 _PORT_EMPTY_TEXT_SELECTOR = TextSelector(TextSelectorConfig())
@@ -121,13 +124,27 @@ class StrategyTransitionOptionsMixin:
 
         current_strategy = self._transition_current_strategy()
         profile = self._collector_operating_profile()
+        can_verify_external = (
+            profile.endpoint_control_policy == ENDPOINT_CONTROL_EXTERNAL
+            and profile.reason in (PROFILE_REASON_CALLBACK_EXTERNAL, PROFILE_REASON_AXIS_MISMATCH)
+        )
         errors: dict[str, str] = {}
         if user_input is not None:
             target = user_input.get(CONF_CONNECTION_STRATEGY)
+            if can_verify_external and type(target) is str and target == _VERIFY_EXTERNAL_INBOUND:
+                self._stage_connection_strategy_transition(
+                    CONNECTION_STRATEGY_INBOUND, verify_external=True,
+                )
+                return await self.async_step_strategy_transition()
             if type(target) is not str or target not in CONNECTION_STRATEGIES:
                 errors[CONF_CONNECTION_STRATEGY] = "invalid_selection"
             elif target == current_strategy:
-                if self._transition_route_metadata_requires_verification(target):
+                # A firmware's implicit port constrains our own endpoint
+                # writes, not an external router's forwarding destination.
+                if (
+                    profile.endpoint_control_policy == ENDPOINT_CONTROL_INTEGRATION_MANAGED
+                    and self._transition_route_metadata_requires_verification(target)
+                ):
                     self._stage_connection_strategy_transition(target)
                     return await self.async_step_strategy_transition()
                 if profile.stable:
@@ -139,60 +156,7 @@ class StrategyTransitionOptionsMixin:
                 self._stage_connection_strategy_transition(target)
                 return await self.async_step_strategy_transition()
 
-        return self.async_show_form(
-            step_id="connection",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(
-                        CONF_CONNECTION_STRATEGY,
-                        default=current_strategy,
-                    ): _connection_strategy_selector(
-                        self._tr(
-                            "common.dynamic.operating_profile_ha_only",
-                            "Home Assistant only",
-                        ),
-                        self._tr(
-                            "common.dynamic.operating_profile_cloud_and_ha",
-                            "Cloud + Home Assistant",
-                        ),
-                    )
-                }
-            ),
-            errors=errors,
-            description_placeholders={
-                "current_profile": self._operating_profile_label(profile.profile),
-                "profile_summary": self._tr(
-                    {
-                        OPERATING_PROFILE_CLOUD_AND_HA: (
-                            "common.dynamic.operating_profile_summary_cloud_and_ha"
-                        ),
-                        OPERATING_PROFILE_HA_ONLY: (
-                            "common.dynamic.operating_profile_summary_home_assistant_only"
-                        ),
-                        OPERATING_PROFILE_CUSTOM: (
-                            "common.dynamic.operating_profile_summary_custom"
-                        ),
-                    }[profile.profile],
-                    {
-                        OPERATING_PROFILE_CLOUD_AND_HA: (
-                            "The collector normally remains connected to its cloud service. "
-                            "Home Assistant asks it to connect when data is needed. "
-                            "Temporary traffic capture and control discovery are "
-                            "available from this profile."
-                        ),
-                        OPERATING_PROFILE_HA_ONLY: (
-                            "The collector connects directly to Home Assistant. "
-                            "Its cloud service does not receive its data."
-                        ),
-                        OPERATING_PROFILE_CUSTOM: (
-                            "The saved connection settings do not match either "
-                            "normal profile. Choose the intended profile to run "
-                            "a verified transition."
-                        ),
-                    }[profile.profile],
-                ),
-            },
-        )
+        return show_connection_form(self, profile, can_verify_external, errors)
 
     def _transition_current_strategy(self) -> str:
         return resolve_connection_strategy(
@@ -456,10 +420,20 @@ class StrategyTransitionOptionsMixin:
             # read-model snapshot.  Form validation retries keep their existing
             # snapshot, but returning here from the failure menu must not reuse
             # a candidate from the completed attempt.
+            self._transition_confirmed_input = {}
             self._transition_rollback_selection = None
             self._transition_rollback_candidate_snapshot = None
             self._transition_rollback_candidate_pinned = False
         to_inbound = target == CONNECTION_STRATEGY_INBOUND
+        if self._transition_verify_external:
+            # A separate confirmation avoids collecting a fictitious public
+            # HA address or accidentally falling back to a writable transition.
+            if not to_inbound:
+                return await self.async_step_connection()
+            if user_input is not None and user_input.get(CONF_CONFIRM_CONNECTION_STRATEGY_RISK) is True:
+                self._transition_confirmed_input = {_VERIFY_EXTERNAL_INBOUND: True}
+                return await self.async_step_strategy_transition_progress()
+            return show_external_inbound_confirmation(self, submitted=user_input is not None)
         local_bridge_endpoint = bool(
             to_inbound and self._collector_capabilities().virtual_bridge
         )
@@ -784,7 +758,14 @@ class StrategyTransitionOptionsMixin:
         host = str(confirmed.get("host") or "")
         port = int(confirmed.get("port") or 0)
         try:
-            if target == CONNECTION_STRATEGY_INBOUND:
+            if self._transition_verify_external:
+                if confirmed.get(_VERIFY_EXTERNAL_INBOUND) is not True:
+                    self._transition_error = "connection_strategy_risk_unconfirmed"
+                    return
+                result = await coordinator.async_run_connection_strategy_transition(
+                    target_strategy=target, verify_external_inbound=True,
+                )
+            elif target == CONNECTION_STRATEGY_INBOUND:
                 endpoint = coordinator.format_home_assistant_callback_endpoint(
                     host, port
                 )
@@ -838,9 +819,8 @@ class StrategyTransitionOptionsMixin:
             # trigger a second semantic reload).
             payload = dict(self._config_entry.options)
             self._transition_target_strategy = ""
+            self._transition_verify_external = False
             self._transition_rollback_selection = None
-            self._transition_rollback_candidate_snapshot = None
-            self._transition_rollback_candidate_pinned = False
             self._transition_rollback_candidate_snapshot = None
             self._transition_rollback_candidate_pinned = False
             self._transition_options_payload = {}
