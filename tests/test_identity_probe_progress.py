@@ -218,6 +218,154 @@ class IdentityProbeProgressTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.progress(listener)["outcome"], "response_received")
         self.assertEqual(self.progress(listener)["response_bytes"], 7)
 
+    async def test_route_finishes_split_heartbeat_before_fc2_and_replays_it_once(self):
+        heartbeat = build_collector_request(
+            0x8001, PN[:14].encode(), devcode=0, collector_addr=1, fcode=1,
+        )
+        response = build_collector_request(
+            1, b"\x00\x02" + PN.encode(), devcode=0, collector_addr=1, fcode=2,
+        )
+        for split in range(1, len(heartbeat) + 1):
+            with self.subTest(split=split):
+                listener, pending, writer = self.setup_probe(response=response)
+                reader = pending.reader
+                reader.feed_data(heartbeat)
+                read = reader.read
+
+                async def segmented(size):
+                    return await read(min(size, split))
+
+                with patch.object(reader, "read", segmented):
+                    claimed = await listener.pop_pending_socket_for_route(
+                        collector_pn=PN, session_protocol="eybond_framed",
+                    )
+                self.assertIs(claimed, pending)
+                self.assertEqual(pending.initial_bytes, heartbeat)
+                self.assertEqual(writer.writes, [build_identity_probe_request("eybond_framed").payload])
+                self.assertEqual(self.progress(listener)["response_bytes"], len(response))
+                self.assertEqual(self.progress(listener)["outcome"], "identity_received")
+                reader.feed_eof()
+                self.assertTrue(reader.at_eof())
+
+    async def test_route_completes_parked_prefix_without_probing_or_claiming_foreign_pn(self):
+        listener, pending, writer = self.setup_probe()
+        heartbeat = build_collector_request(
+            0x8001, PN[:14].encode(), devcode=0, collector_addr=1, fcode=1,
+        )
+        foreign = PN[:-1] + "8"
+        reply = build_collector_request(
+            1, b"\x00\x02" + foreign.encode(), devcode=0, collector_addr=1, fcode=2,
+        )
+        pending.initial_bytes = heartbeat + reply[:12]
+        pending.reader.feed_data(reply[12:])
+        self.assertIsNone(await listener.pop_pending_socket_for_route(
+            collector_pn=PN, session_protocol="eybond_framed",
+        ))
+        self.assertEqual(writer.writes, [])
+        self.assertEqual(pending.initial_bytes, heartbeat + reply)
+        self.assertIsNone(pending.identity_liveness_monotonic)
+        self.assertIs(await listener.pop_pending_socket_for_route(
+            collector_pn=foreign, session_protocol="eybond_framed",
+        ), pending)
+
+    async def test_route_stalled_or_invalid_frame_never_starts_an_identity_probe(self):
+        heartbeat = build_collector_request(
+            0x8001, PN[:14].encode(), devcode=0, collector_addr=1, fcode=1,
+        )
+        for prefix in (heartbeat[:3], heartbeat[:14], bytes.fromhex("80010000ffff0101")):
+            with self.subTest(size=len(prefix)):
+                listener, pending, writer = self.setup_probe()
+                pending.reader.feed_data(prefix)
+                result = await asyncio.wait_for(listener._identify_pending_socket_for_route(
+                    pending, session_protocol="eybond_framed",
+                ), timeout=1)
+                self.assertEqual(result, "")
+                self.assertEqual(writer.writes, [])
+                self.assertEqual(pending.initial_bytes, prefix)
+                self.assertEqual(listener.discovered_collector_sessions(), ())
+
+    async def test_parked_heartbeat_cannot_hide_a_foreign_reply_from_either_claim(self):
+        heartbeat = build_collector_request(
+            0x8001, PN[:14].encode(), devcode=0, collector_addr=1, fcode=1,
+        )
+        foreign = PN[:-1] + "8"
+        reply = build_collector_request(
+            1, b"\x00\x02" + foreign.encode(), devcode=0, collector_addr=1, fcode=2,
+        )
+        for exact in (False, True):
+            with self.subTest(exact=exact):
+                listener, pending, writer = self.setup_probe()
+                pending.reader.feed_data(heartbeat + reply[:12])
+                watcher = asyncio.create_task(listener._sniff_pending_socket(pending))
+                pending.sniff_task = watcher
+                try:
+                    async with asyncio.timeout(1):
+                        while not pending.parked:
+                            await asyncio.sleep(0)
+                    # The listener has already indexed the short PN. Its fast
+                    # path must still check the reply that began in that read.
+                    self.assertEqual(listener._session_inventory[pending.session_id].collector_pn, PN[:14])
+                    pending.reader.feed_data(reply[12:])
+                    self.assertIsNone(await listener.pop_pending_socket_for_route(
+                        collector_pn=PN, session_protocol="eybond_framed",
+                        session_id=pending.session_id if exact else "",
+                    ))
+                    self.assertIsNotNone(pending.sniff_task)
+                    self.assertFalse(pending.sniff_task.done())
+                    self.assertIs(await listener.pop_pending_socket_for_route(
+                        collector_pn=foreign, session_protocol="eybond_framed",
+                    ), pending)
+                    self.assertEqual(writer.writes, [])
+                    self.assertEqual(pending.initial_bytes, heartbeat + reply)
+                finally:
+                    pending.reader.feed_eof()
+                    await asyncio.gather(watcher, return_exceptions=True)
+
+    async def test_route_cancelled_during_frame_completion_keeps_prefix_for_next_claim(self):
+        response = build_collector_request(
+            1, b"\x00\x02" + PN.encode(), devcode=0, collector_addr=1, fcode=2,
+        )
+        listener, pending, writer = self.setup_probe()
+        pending.reader.feed_data(response[:11])
+        waiting = asyncio.Event()
+        readexactly = pending.reader.readexactly
+
+        async def observe(size):
+            waiting.set()
+            return await readexactly(size)
+
+        with patch.object(pending.reader, "readexactly", observe):
+            task = asyncio.create_task(listener._identify_pending_socket_for_route(
+                pending, session_protocol="eybond_framed",
+            ))
+            await asyncio.wait_for(waiting.wait(), 1)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        self.assertEqual(pending.initial_bytes, response[:11])
+        pending.reader.feed_data(response[11:])
+        self.assertIs(await listener.pop_pending_socket_for_route(
+            collector_pn=PN, session_protocol="eybond_framed",
+        ), pending)
+        self.assertEqual(pending.initial_bytes, response)
+        self.assertIsNone(pending.identity_liveness_monotonic)
+        self.assertEqual(writer.writes, [])
+
+    async def test_conflicting_heartbeat_and_reply_in_same_read_cannot_select_a_route(self):
+        listener, pending, writer = self.setup_probe()
+        frames = build_collector_request(
+            0x8001, b"V001020SYN6234", devcode=0, collector_addr=1, fcode=1,
+        ) + build_collector_request(
+            1, b"\x00\x02" + PN.encode(), devcode=0, collector_addr=1, fcode=2,
+        )
+        pending.reader.feed_data(frames)
+        self.assertEqual(await listener._identify_pending_socket_for_route(
+            pending, session_protocol="eybond_framed",
+        ), "")
+        self.assertEqual(pending.initial_bytes, frames)
+        self.assertEqual(writer.writes, [])
+        self.assertEqual(listener.discovered_collector_sessions(), ())
+
     async def test_history_is_bounded_copied_and_separate_for_replacement_socket(self):
         listener, pending, _ = self.setup_probe(response=b"AT+DTUPN:" + PN.encode() + b"\r\n")
         for _ in range(6):

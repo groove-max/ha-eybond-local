@@ -156,6 +156,15 @@ class TransportModuleBoundaryTests(unittest.TestCase):
             for node in listener_class.body
         ), 1)
         definitions.remove(closure_view)
+        # Only the shared listener may finish buffered frames before a route probe.
+        for name in ("_framed_route_preface", "_claim_observed_route"):
+            extension = ("AsyncFunctionDef", name)
+            self.assertEqual(definitions.count(extension), 1)
+            self.assertEqual(sum(
+                isinstance(node, ast.AsyncFunctionDef) and node.name == name
+                for node in listener_class.body
+            ), 1)
+            definitions.remove(extension)
         identity_reader = next(
             node for node in listener_class.body
             if isinstance(node, ast.AsyncFunctionDef) and node.name == "_read_identity_probe_response"

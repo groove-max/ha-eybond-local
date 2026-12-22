@@ -1391,6 +1391,56 @@ class _SharedEybondListener:
             return None
         return self._claim_pending_socket(pending)
 
+    async def _claim_observed_route(
+        self, pending: _PendingCollectorSocket, expected_pn: str,
+    ) -> _PendingCollectorSocket | None:
+        """Check buffered evidence before handing off an already selected socket."""
+        if self._reserved_for_transparent_route(pending):
+            return None
+        await self._pause_pending_sniff(pending)
+        if not self._pending_socket_still_registered(pending):
+            return None
+        try:
+            entry = self._session_inventory.get(pending.session_id)
+            if expected_pn and entry is not None:
+                # The registry or PN index can select a socket by a short
+                # heartbeat before the rest of that same read was decoded.
+                # Finish those bytes without sending a challenge or consuming
+                # the next frame from an otherwise silent connection.
+                if (
+                    entry.collector_identity_source == "framed_heartbeat"
+                    and pending.initial_bytes
+                ):
+                    async with asyncio.timeout(0.25):
+                        identity = await self._framed_route_preface(pending)
+                    if identity is None:
+                        return None
+                    pn, source = identity
+                    if pn and not self._collector_pn_matches(entry.collector_pn, pn):
+                        return None
+                    if pn and identity_source_is_strong(source):
+                        if not self._mark_session_identity(pending.session_id, pn, source):
+                            return None
+                if entry.collector_pn and not self._collector_pn_matches(
+                    expected_pn, entry.collector_pn,
+                ):
+                    return None
+            if (
+                not self._pending_socket_still_registered(pending)
+                or self._reserved_for_transparent_route(pending)
+            ):
+                return None
+            return self._claim_pending_socket(pending)
+        except asyncio.IncompleteReadError as exc:
+            pending.initial_bytes += exc.partial
+            return None
+        except (TimeoutError, OSError):
+            return None
+        finally:
+            # Cancellation, a conflict or a new reservation must not orphan it.
+            if self._pending_socket_still_registered(pending):
+                self._resume_pending_watch(pending)
+
     async def pop_pending_socket_for_route(
         self,
         *,
@@ -1410,19 +1460,14 @@ class _SharedEybondListener:
         # protocol hint must not turn a silent peer into an application route.
         async with self._pending_route_lock:
             normalized_session_id = str(session_id or "").strip()
+            normalized_pn = str(collector_pn or "").strip()
             if normalized_session_id:
                 # The registry told us exactly which observed session is ours.
                 pending = self._select_pending_socket_by_session_id(normalized_session_id)
                 if pending is None:
                     return None
-                if self._reserved_for_transparent_route(pending):
-                    return None
-                await self._pause_pending_sniff(pending)
-                if not self._pending_socket_still_registered(pending):
-                    return None
-                return self._claim_pending_socket(pending)
+                return await self._claim_observed_route(pending, normalized_pn)
 
-            normalized_pn = str(collector_pn or "").strip()
             if not normalized_pn:
                 pending = self._select_pending_socket(collector_ip)
                 if pending is None:
@@ -1487,9 +1532,7 @@ class _SharedEybondListener:
 
             matched = self._select_pending_socket_by_collector_pn(normalized_pn)
             if matched is not None:
-                if self._reserved_for_transparent_route(matched):
-                    return None
-                return self._claim_pending_socket(matched)
+                return await self._claim_observed_route(matched, normalized_pn)
 
             candidates = self._route_identity_candidates(collector_ip)
             if not candidates:
@@ -2627,6 +2670,40 @@ class _SharedEybondListener:
                 self._port, pending.session_id, progress.diagnostics(),
             )
 
+    async def _framed_route_preface(
+        self, pending: _PendingCollectorSocket,
+    ) -> tuple[str, str] | None:
+        """Finish only records already started before a framed identity query.
+
+        A paused sniffer or the first TCP read can end inside an unsolicited
+        FC1. Its tail belongs to the replay buffer, not to the FC2 response
+        reader. Keep consumed bytes on the socket even across cancellation.
+        None means there is no safe boundary for a probe.
+        """
+        offset = _leading_at_lines_end(pending.initial_bytes)
+        if offset is None:
+            return None
+        identity = _collector_pn_from_initial_chunk(pending.initial_bytes[:offset])
+        while offset < len(pending.initial_bytes):
+            needed = offset + HEADER_SIZE - len(pending.initial_bytes)
+            if needed > 0:
+                pending.initial_bytes += await pending.reader.readexactly(needed)
+            header = decode_header(pending.initial_bytes[offset:offset + HEADER_SIZE])
+            if _runtime_eybond_header_error(header):
+                return None
+            end = offset + header.total_len
+            needed = end - len(pending.initial_bytes)
+            if needed > 0:
+                pending.initial_bytes += await pending.reader.readexactly(needed)
+            pn, source = _collector_pn_from_initial_chunk(pending.initial_bytes[offset:end])
+            if pn:
+                if identity[0] and not pn_is_same_identity(identity[0], pn):
+                    return None
+                if not identity[0] or identity_source_is_strong(source):
+                    identity = pn, source
+            offset = end
+        return identity
+
     async def _identify_pending_socket_for_route(
         self,
         pending: _PendingCollectorSocket,
@@ -2645,11 +2722,33 @@ class _SharedEybondListener:
         if known_pn and identity_source_is_strong(known_source):
             return known_pn
 
+        protocol = str(session_protocol or "").strip().lower()
+        if not protocol:
+            protocol = self._single_registered_session_protocol()
+        framed = protocol == "eybond_framed"
         try:
-            chunk = await asyncio.wait_for(pending.reader.read(64), timeout=0.25)
+            async with asyncio.timeout(0.25):
+                if framed and pending.initial_bytes:
+                    chunk = pending.initial_bytes
+                else:
+                    chunk = await pending.reader.read(64)
+                    pending.initial_bytes += chunk
+                if framed and chunk:
+                    identity = await self._framed_route_preface(pending)
+                    if identity is None:
+                        return ""
+                    chunk = pending.initial_bytes
+                else:
+                    identity = _collector_pn_from_initial_chunk(chunk)
         except asyncio.TimeoutError:
+            # Silence permits an identity challenge. A partial frame does not.
+            if framed and pending.initial_bytes:
+                return ""
             chunk = b""
-        except Exception:
+        except asyncio.IncompleteReadError as exc:
+            pending.initial_bytes += exc.partial
+            return ""
+        except OSError:
             self._mark_session_state(pending.session_id, "route_identity_read_failed")
             return ""
 
@@ -2659,9 +2758,8 @@ class _SharedEybondListener:
         # (fc2_parameter_2 / at_dtupn) is authoritative and returns immediately.
         weak_pn = ""
         if chunk:
-            pending.initial_bytes += chunk
             self._mark_session_first_bytes(pending.session_id, chunk)
-            collector_pn, source = _collector_pn_from_initial_chunk(chunk)
+            collector_pn, source = identity
             if collector_pn:
                 self._mark_session_identity(pending.session_id, collector_pn, source)
                 if self._socket_storm_reset(pending.session_id):
@@ -2670,9 +2768,6 @@ class _SharedEybondListener:
                     return collector_pn
                 weak_pn = collector_pn
 
-        protocol = str(session_protocol or "").strip().lower()
-        if not protocol:
-            protocol = self._single_registered_session_protocol()
         for kind in identity_probe_kinds(protocol, identity_probe_kind):
             request = build_identity_probe_request(protocol, probe_kind=kind)
             if request is None or not self._pending_socket_still_registered(pending):

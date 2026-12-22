@@ -52,6 +52,9 @@ the GitHub release body should be rendered from the matching version section her
   other collectors' callbacks for the entire recovery timeout.
 - A collector's shortened heartbeat ID can no longer select a different
   collector with a conflicting full serial number on the same listener.
+- Finish a split heartbeat before asking for the collector ID on reconnect.
+  Check a full ID arriving with the heartbeat before handing the connection
+  to a collector with the same short prefix.
 - Detect the SUN D SSD P-3-70 when PI30 reports an unknown parallel-unit
   limit (`-`) instead of a number (#117). Keep the raw QPIGS temperature
   for diagnostics, but leave readings of 200 or more unknown in °C until
