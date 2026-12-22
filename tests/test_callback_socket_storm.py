@@ -61,6 +61,7 @@ def _socket(
     last_framed_exchange_at: float | None = None,
     routed_payload: bool = False,
     accepted_at: float = 0.0,
+    pending_identity_reply_at: float | None = None,
 ) -> StormSocket:
     return StormSocket(
         session_id=session_id,
@@ -70,6 +71,7 @@ def _socket(
         writer=object(),
         routed_payload=routed_payload,
         accepted_at=accepted_at,
+        pending_identity_reply_at=pending_identity_reply_at,
     )
 
 
@@ -370,6 +372,20 @@ class CallbackSocketStormTests(unittest.TestCase):
         )
         self.assertEqual(replaced.reason, "replace_stale")
         self.assertEqual(replaced.session_ids, ("old",))
+
+    def test_only_a_fresh_pending_reply_breaks_the_no_exchange_tie_after_grace(self) -> None:
+        routed = _socket("old", strong_pn=_PN, routed_payload=True, accepted_at=1.0)
+        for reply, expected in ((None, "new"), (2.5, "new"), (59.0, "old")):
+            with self.subTest(reply=reply):
+                storm = CallbackSocketStorm()
+                new = _socket(
+                    "new", strong_pn=_PN, accepted_at=2.0, pending_identity_reply_at=reply,
+                )
+                held = storm.consider([routed, new], "new", 60.0)
+                self.assertEqual(held.reason, "hold_quiet")
+                self.assertFalse(held.session_ids)
+                result = storm.consider([routed, new], "new", 60.0 + GRACE_SECONDS)
+                self.assertEqual(result.session_ids, (expected,))
 
     def test_open_grace_keeps_incumbent_when_exchange_follows_newcomer_accept(self) -> None:
         """A warm cycle must not replace_stale a post-accept exchange inside 45s.

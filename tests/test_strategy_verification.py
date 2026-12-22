@@ -1186,6 +1186,64 @@ class ObservedSessionRestartChannelTests(unittest.TestCase):
         self.assertNotIn("private.example", warning)
         self.assertNotIn(FULL_PN, warning)
 
+    def test_lost_restart_ack_only_allows_one_exact_fresh_heartbeat_read(self) -> None:
+        from unittest.mock import AsyncMock, Mock
+
+        def weak(sid=NEW_SESSION, pn=SHORT_PN, **kwargs):
+            return dict(_session(sid, pn, strong=False, **kwargs), listener_port=8899)
+
+        for case, before, after, silent, probe_result, expected in (
+            ("ambiguous", (), (weak(), weak(PARALLEL_SESSION)), (), "", "ambiguous"),
+            ("baseline", (weak(),), (weak(),), (), "", "no_candidate"),
+            ("silent baseline", (), (weak(),), (NEW_SESSION,), "", "no_candidate"),
+            ("same NAT", (), (weak(pn=OTHER_FULL_PN[:14]),), (), "", "no_candidate"),
+            ("closed", (), (weak(state="closed"),), (), "", "no_candidate"),
+            ("other port", (), (dict(weak(), listener_port=18899),), (), "", "no_candidate"),
+            ("conflict", (), (weak(protocol_shape="at_text"),), (), "", "probe_unavailable"),
+            ("strong", (), (_session(NEW_SESSION, FULL_PN) | {"listener_port": 8899},),
+             (), "", "same_identity_observed"),
+            ("prefix collision", (), (weak(),), (), FULL_PN[:-1] + "3", "foreign_identity"),
+            ("no reply", (), (weak(),), (), None, "probe_failed"),
+        ):
+            with self.subTest(case=case):
+                sessions = [_strong_old(), *before]
+
+                async def timeout(**kwargs):
+                    sessions[:] = [_strong_old(), *after]
+                    raise TimeoutError()
+
+                channel = self._channel()
+                wire = types.SimpleNamespace(async_send_collector=AsyncMock(side_effect=timeout))
+                channel._async_ensure_framed_transport = AsyncMock(return_value=wire)
+                probe = types.SimpleNamespace(
+                    available=True, snapshot_silent_session_ids=lambda: silent,
+                    async_identify_exact_session=AsyncMock(return_value=probe_result),
+                )
+                retarget = Mock()
+                verifier = _verifier(
+                    channel, lambda: sessions, silent_session_probe=probe,
+                    expected_inbound_listener_port=8899, retarget_claim=retarget,
+                    policy=replace(FAST_POLICY, inbound_unconfirmed_restart_observation=0.04),
+                )
+                with self.assertLogs(
+                    "custom_components.eybond_local.connection.recovery.verification_engine",
+                    level="WARNING",
+                ) as logs:
+                    outcome = asyncio.run(verifier.async_verify())
+
+                self.assertIn(f"replacement_identity={expected}", logs.output[-1])
+                self.assertEqual(outcome.failure_reason, FAILURE_RESTART_NOT_CONFIRMED)
+                self.assertIsNone(outcome.proof)
+                self.assertNotIn(STATE_WAITING_FOR_DISCONNECT, outcome.transitions)
+                retarget.assert_not_called()
+                wire.async_send_collector.assert_awaited_once()
+                if expected in ("foreign_identity", "probe_failed"):
+                    probe.async_identify_exact_session.assert_awaited_once_with(
+                        NEW_SESSION, session_protocol="eybond_framed", identity_probe_kind="framed_fc2",
+                    )
+                else:
+                    probe.async_identify_exact_session.assert_not_awaited()
+
     def test_endpoint_write_receipt_names_the_exact_management_session(self) -> None:
         from custom_components.eybond_local.collector.protocol import (
             FC_QUERY_COLLECTOR,

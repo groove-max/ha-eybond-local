@@ -138,6 +138,7 @@ class FramedCollectorManagementAdapterTests(unittest.IsolatedAsyncioTestCase):
                     await self._adapter(transport).async_write_endpoint("new.host,18899,TCP")
                 self.assertEqual(caught.exception.request_diagnostics["phase"], phase)
                 self.assertEqual(caught.exception.diagnostic_code, "TimeoutError")
+                self.assertFalse(caught.exception.is_reboot_timeout)
                 self.assertNotIn("secret", str(caught.exception.request_diagnostics))
                 self.assertNotIn("new.host", str(caught.exception.request_diagnostics))
                 request = caught.exception.request_diagnostics

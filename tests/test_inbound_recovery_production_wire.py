@@ -18,6 +18,7 @@ from pathlib import Path
 import socket
 import sys
 import unittest
+from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -26,6 +27,9 @@ HELPERS_DIR = REPO_ROOT / "tests" / "helpers"
 if str(HELPERS_DIR) not in sys.path:
     sys.path.insert(0, str(HELPERS_DIR))
 
+from custom_components.eybond_local.collector.silent_session_probe import (
+    SilentSessionIdentityProbeChannel,
+)
 from custom_components.eybond_local.collector.transport import (
     _acquire_shared_listener,
     _release_shared_listener,
@@ -44,6 +48,7 @@ from custom_components.eybond_local.connection.session_registry import (
     CallbackSessionRegistry,
 )
 from custom_components.eybond_local.connection.recovery.verification import (
+    FAILURE_RESTART_NOT_CONFIRMED,
     InboundRecoveryVerifier,
     ObservedSessionRestartChannel,
 )
@@ -257,6 +262,76 @@ class InboundRecoveryProductionWireTests(unittest.IsolatedAsyncioTestCase):
         data: dict[str, object] = {}
         contract.write_to(data)
         self.assertIsNotNone(RecoveryContract.from_entry_data(data))
+
+    async def test_lost_ack_enriches_only_the_new_socket_without_proving_recovery(self) -> None:
+        """Overlapping TCP connections; the old one goes silent instead of closing."""
+
+        host, port = "127.0.0.1", self._tcp_port
+        owner = "strategy_verification:lost_ack"
+        observer = SilentSessionIdentityProbeChannel(host=host, port=port)
+        await observer.async_open()
+        self.addAsyncCleanup(observer.async_close)
+        old, new = (
+            FakeCollectorService(
+                listen_ip=host, udp_port=0, tcp_bind_ip=host, heartbeat_interval=30.0,
+                connect_timeout=2.0, udp_reply="",
+                scenario=resolve_scenario(
+                    preset="collector_only", profile=CollectorProfile(pn=FULL_PN),
+                ),
+            )
+            for _ in range(2)
+        )
+        self.addAsyncCleanup(old.stop)
+        self.addAsyncCleanup(new.stop)
+        await old._ensure_reverse_tcp(host, port)
+        sid = await self._wait_for_live_session()
+        self._registry.claim_session(owner, session_id=sid)
+        channel = ObservedSessionRestartChannel(
+            host=host, port=port, collector_pn=FULL_PN, session_id=sid,
+            session_id_provider=lambda: self._registry.claimed_session_id(owner),
+            handle_provider=lambda: self._registry.session_handle_for_claimed_session(owner),
+            request_timeout=0.5,
+        )
+        ledger = CallbackTriggerLedger()
+        retargeted = []
+        verifier = InboundRecoveryVerifier(
+            collector_pn=FULL_PN, session_id=sid, restart_channel=channel,
+            sessions_source=_verifier_sessions_source(self._registry),
+            clock=lambda: TS, policy=_FAST_POLICY, ledger=ledger, poll_interval=0.01,
+            promote_claim=lambda pn: self._registry.promote_claim_to_full_pn(owner, pn),
+            retarget_claim=lambda new_sid: retargeted.append(new_sid) or True,
+            silent_session_probe=observer, expected_inbound_listener_port=port,
+        )
+        send = old._send_framed_response
+        resets = []
+
+        async def lose_restart_ack(**frame):
+            if frame["fcode"] == 3:
+                resets.append(frame["payload"][1])
+                await new._ensure_reverse_tcp(host, port)
+                return
+            await send(**frame)
+
+        with (
+            patch.object(old, "_send_framed_response", side_effect=lose_restart_ack),
+            patch.object(new, "_send_framed_response", wraps=new._send_framed_response) as replies,
+        ):
+            outcome = await asyncio.wait_for(verifier.async_verify(), timeout=_HARNESS_TIMEOUT)
+
+        self.assertEqual(resets, [29])
+        self.assertEqual(outcome.failure_reason, FAILURE_RESTART_NOT_CONFIRMED)
+        self.assertIsNone(outcome.proof)
+        self.assertFalse(outcome.new_session_id)
+        self.assertEqual(ledger.snapshot_generation(), 0)
+        self.assertEqual(retargeted, [])
+        replies.assert_awaited_once()
+        self.assertEqual(replies.await_args.kwargs["fcode"], 2)
+        self.assertEqual(replies.await_args.kwargs["payload"], b"\x00\x02" + FULL_PN.encode())
+        successors = [s for s in observer.snapshot_session_observations() if s.session_id != sid]
+        self.assertEqual(
+            [(s.collector_pn, s.identity_source) for s in successors],
+            [(FULL_PN, "fc2_parameter_2")],
+        )
 
     async def test_refused_reboot_yields_no_proof_and_old_socket_survives(self) -> None:
         """The legacy refusal shape: FC=3/29 unacknowledged -> typed failure."""

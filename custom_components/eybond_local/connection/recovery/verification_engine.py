@@ -8,6 +8,7 @@ import logging
 from typing import Any, Callable, Iterable, Mapping
 import uuid
 
+from ...collector.identity_probe import PROBE_FRAMED_FC2
 from ...collector.management import (
     CollectorManagementTransportError,
     CollectorManagementUnsupportedError,
@@ -23,7 +24,7 @@ from ..recovery_contract import (
     InboundRecoveryProof,
     RecoveryContract,
 )
-from ..session_handle import negotiate_session_adapters
+from ..session_handle import WIRE_FRAMED, negotiate_session_adapters
 from .verification_models import (
     CallbackRecoveryRoute,
     CallbackRecoveryTriggerSender,
@@ -391,8 +392,8 @@ class _ControlledResetRecoveryEngine:
                 pass
         return False, ""
 
-    def _find_new_inbound_session(self) -> str:
-        """Return the session_id of a NEW live session of the same full PN, or ""."""
+    def _fresh_sessions(self) -> Iterable[tuple[str, Mapping[str, Any]]]:
+        """Live, non-baseline observations on the expected local listener."""
 
         for session in self._sessions():
             session_id = str(session.get("session_id") or "").strip()
@@ -406,6 +407,12 @@ class _ControlledResetRecoveryEngine:
                 continue
             if _session_state(session) in _UNTRUSTED_SESSION_STATES:
                 continue
+            yield session_id, session
+
+    def _find_new_inbound_session(self) -> str:
+        """Return the session_id of a NEW live session of the same full PN, or ""."""
+
+        for session_id, session in self._fresh_sessions():
             if not _session_has_strong_identity(session):
                 # Only a strong (registry-certified) identity can prove the
                 # dial-in; weak observations keep waiting.
@@ -423,14 +430,7 @@ class _ControlledResetRecoveryEngine:
     def _find_new_weak_identity_candidate(self) -> str:
         """Return one new trusted socket needing authoritative PN enrichment."""
 
-        for session in self._sessions():
-            session_id = str(session.get("session_id") or "").strip()
-            if not session_id or session_id in self._baseline_session_ids:
-                continue
-            if _session_is_closed(session) or _session_state(session) in _UNTRUSTED_SESSION_STATES:
-                continue
-            if not self._session_matches_expected_inbound_port(session_id):
-                continue
+        for session_id, session in self._fresh_sessions():
             if _session_has_strong_identity(session):
                 continue
             session_pn = str(session.get("collector_pn") or "").strip()
@@ -443,6 +443,68 @@ class _ControlledResetRecoveryEngine:
 
         expected = self._expected_inbound_listener_port
         return expected == 0 or self._session_listener_port(session_id) == expected
+
+    async def _async_observe_unconfirmed_restart(self) -> str:
+        """Enrich the listener inventory only; never retarget a claim or prove a reset.
+
+        A routed socket can outlive a lost reply. Its replacement may only
+        advertise a short heartbeat, leaving it invisible to same-PN socket
+        arbitration. Let the listener read the full PN on that exact socket.
+        """
+
+        probe = self._silent_session_probe
+        authority = self._wire_authority
+        if (
+            self._callback_route is not None
+            or authority is None
+            or authority.session_protocol != WIRE_FRAMED
+            or not getattr(probe, "available", False)
+        ):
+            return _SILENT_OBS_UNAVAILABLE
+        candidates: list[tuple[str, Mapping[str, Any]]] = []
+        try:
+            async with asyncio.timeout(self._policy.inbound_unconfirmed_restart_observation):
+                while not candidates:
+                    for sid, session in self._fresh_sessions():
+                        if sid in self._pending_baseline:
+                            continue
+                        pn = str(session.get("collector_pn") or "").strip()
+                        if _session_has_strong_identity(session):
+                            if pn == authority.collector_pn:
+                                return _SILENT_OBS_SAME
+                            continue
+                        if (
+                            session.get("collector_identity_source") == "framed_heartbeat"
+                            and pn_is_same_identity(authority.collector_pn, pn)
+                            and authority.collector_pn.startswith(pn)
+                        ):
+                            candidates.append((sid, session))
+                    if not candidates:
+                        await asyncio.sleep(self._poll_interval)
+                if len(candidates) != 1:
+                    return _SILENT_OBS_AMBIGUOUS
+                sid, candidate = candidates[0]
+                raw = candidate.get("raw") or {}
+                handle = negotiate_session_adapters(raw)
+                if (
+                    _session_state(raw) in _UNTRUSTED_SESSION_STATES
+                    or handle.conflict
+                    or handle.wire_framing != authority.session_protocol
+                ):
+                    return _SILENT_OBS_UNAVAILABLE
+                # No fallback handshake, retry or write on a failed transition.
+                observed = await probe.async_identify_exact_session(
+                    sid,
+                    session_protocol=authority.session_protocol,
+                    identity_probe_kind=PROBE_FRAMED_FC2,
+                )
+        except TimeoutError:
+            return _SILENT_OBS_PROBE_FAILED if candidates else _SILENT_OBS_NONE
+        except Exception:
+            return _SILENT_OBS_PROBE_FAILED
+        if not observed:
+            return _SILENT_OBS_PROBE_FAILED
+        return _SILENT_OBS_SAME if observed == authority.collector_pn else _SILENT_OBS_FOREIGN
 
     def _fresh_callback_socket_observed(self) -> bool:
         """Whether retransmitting the same callback route is no longer useful.
@@ -833,6 +895,9 @@ class _ControlledResetRecoveryEngine:
                 detail = exc.diagnostic_code
                 for key, value in exc.request_diagnostics.items():
                     detail += f" {key}={value}"
+                if exc.is_reboot_timeout:
+                    observation = await self._async_observe_unconfirmed_restart()
+                    detail += f" replacement_identity={observation}"
             else:
                 detail = str(exc) or type(exc).__name__
             logger.warning(

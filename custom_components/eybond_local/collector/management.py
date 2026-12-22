@@ -134,6 +134,16 @@ class CollectorManagementTransportError(CollectorManagementError):
         return type(self).__name__
 
     @property
+    def is_reboot_timeout(self) -> bool:
+        """A plain restart timed out, not an endpoint write, apply or readback."""
+
+        return (
+            self.operation_phase == "reboot"
+            and self.set_parameter == SET_REBOOT_OR_APPLY
+            and isinstance(self.__cause__, TimeoutError)
+        )
+
+    @property
     def request_diagnostics(self) -> dict[str, object]:
         """Project wire context here so runtime need not interpret parameters."""
 

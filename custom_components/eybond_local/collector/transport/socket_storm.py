@@ -32,6 +32,9 @@ class StormSocket:
     writer: object | None = None
     routed_payload: bool = False
     accepted_at: float = 0.0
+    # A correlated PN read on a parked socket is weaker than an exchange
+    # on a routed connection. It must not bypass quiet grace.
+    pending_identity_reply_at: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -252,10 +255,20 @@ def _pick_survivor(
         if admitted is None or item.session_id != admitted.session_id
     ]
     if admitted is not None and extras:
-        # Neither socket has an exchange time. Keep the live routed session
-        # (payload or AT) instead of the pending socket that happens to be
-        # first. An exchange that predates the newcomer still replaces below.
         if all(item.last_framed_exchange_at is None for item in group):
+            # A routed socket may have volunteered its identity but never
+            # answered a single request. Only break that tie after grace,
+            # with a recent, correlated reply on a unique newer socket.
+            if cycle.quiet_grace and admitted.routed_payload and len(extras) == 1:
+                successor = extras[0]
+                reply = successor.pending_identity_reply_at
+                if (
+                    reply is not None
+                    and admitted.accepted_at < successor.accepted_at <= reply
+                    and 0 <= now - reply <= STALE_SECONDS
+                ):
+                    return successor, "replace_stale"
+            # An unsolicited identity alone does not displace a routed session.
             routed = [item for item in group if item.routed_payload]
             if routed:
                 return routed[0], "keep_candidate"

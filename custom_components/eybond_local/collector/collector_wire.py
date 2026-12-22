@@ -12,9 +12,12 @@ The SmartESS-specific protocol-descriptor/catalog resolution stays in
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from .protocol import FC_QUERY_COLLECTOR, FC_SET_COLLECTOR
-from .transport import CollectorTransport
+
+if TYPE_CHECKING:
+    from .transport import CollectorTransport
 
 # FC=2 read parameters.
 QUERY_COLLECTOR_PN = 2
@@ -127,6 +130,20 @@ def parse_set_collector_response(payload: bytes) -> CollectorSetResponse:
     if len(payload) < 2:
         raise CollectorWireError("set_response_too_short")
     return CollectorSetResponse(status=payload[0], parameter=payload[1])
+
+
+def is_reboot_or_apply_ack(
+    fcode: int, expected_parameter: int | None, payload: bytes
+) -> bool:
+    """Only a successful, correlated restart can be the socket's final reply."""
+
+    return (
+        fcode == FC_SET_COLLECTOR
+        and expected_parameter == SET_REBOOT_OR_APPLY
+        and len(payload) >= 2
+        and payload[0] == 0
+        and payload[1] == SET_REBOOT_OR_APPLY
+    )
 
 
 class CollectorWireManagementSession:

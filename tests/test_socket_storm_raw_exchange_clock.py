@@ -29,6 +29,7 @@ from custom_components.eybond_local.collector.at import CollectorAtQueryStatus
 from custom_components.eybond_local.collector.protocol import (
     FC_FORWARD_TO_DEVICE,
     FC_HEARTBEAT,
+    FC_SET_COLLECTOR,
     HEADER_SIZE,
     build_collector_request,
     decode_header,
@@ -970,6 +971,36 @@ class FramedAtStormTests(_StormRig):
             "incumbent_state": inventory["s-a"].state,
             "newcomer_state": inventory["s-b"].state,
         }
+
+    async def _set_during_overlap(self, parameter: int, status: int):
+        incumbent, _, writer = await self._setup_framed_overlap()
+        self.clock.now = 30.0
+        reply = bytes((status, parameter))
+        writer.responder = lambda wire: build_collector_request(
+            decode_header(wire[:HEADER_SIZE]).tid, reply,
+            devcode=1, collector_addr=1, fcode=FC_SET_COLLECTOR,
+        )
+        _, payload = await incumbent.async_send_collector(
+            fcode=FC_SET_COLLECTOR, payload=bytes((parameter,)) + b"1", request_timeout=1.0,
+        )
+        self.assertEqual(payload, reply)
+        self.assertEqual(incumbent._last_liveness_monotonic, 30.0)
+        return incumbent
+
+    async def test_reboot_ack_must_not_evict_the_overlapping_successor(self) -> None:
+        incumbent = await self._set_during_overlap(29, 0)
+        self.assertEqual(incumbent.last_framed_exchange_monotonic, 10.0)
+        self.assertEqual(self._exchanges_since("s-a", 30.0), [])
+        self.assertEqual(self.storm_lines, [])
+        self.assertEqual(self._arbitrate_at_36()["storm_decisions"], [("replace_stale", "s-a")])
+
+    async def test_rejected_reboot_still_counts_as_an_exchange(self) -> None:
+        await self._set_during_overlap(29, 1)
+        self.assertEqual(self._storm_decisions(), [("keep_healthy", "s-b")])
+
+    async def test_ordinary_set_ack_keeps_the_healthy_incumbent(self) -> None:
+        await self._set_during_overlap(21, 0)
+        self.assertEqual(self._storm_decisions(), [("keep_healthy", "s-b")])
 
     async def test_framed_at_fwver_reply_keeps_incumbent_after_grace(self) -> None:
         """Maksym's reproduction. Fails on ec34608: s-a is replaced at t=36."""

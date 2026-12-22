@@ -59,6 +59,10 @@ class OnboardingTimeoutPolicy:
     # in production without making every failed discovery flow block for three
     # minutes. This is an upper bound; a session ends the wait immediately.
     inbound_reconnect_timeout: float = 60.0
+    # A missing restart acknowledgement already failed verification. Allow
+    # only a short overlap window, including one read-only identity query,
+    # to keep an arriving replacement usable by the existing runtime.
+    inbound_unconfirmed_restart_observation: float = 3.0
     # Callback-session establishment: how long one causally-owned callback
     # operation may wait for the collector to dial the advertised endpoint.
     # Shared by callback recovery after restart and the callback->inbound

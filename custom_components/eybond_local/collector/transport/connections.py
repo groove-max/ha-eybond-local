@@ -12,6 +12,7 @@ from ..at import (
     CollectorAtQueryStatus, CollectorAtResponse, build_at_query, build_at_write,
     normalize_at_command, parse_at_command, parse_at_response,
 )
+from ..collector_wire import is_reboot_or_apply_ack
 from ..identity_probe import build_identity_probe_request, parse_identity_probe_response
 from ..cloud_family import (
     apply_collector_cloud_family_observation,
@@ -624,8 +625,10 @@ class _CollectorConnection:
             return
         callback(session_id, collector_pn, source)
 
-    def _record_session_exchange(self) -> None:
-        self.last_framed_exchange_monotonic = monotonic()
+    def _record_session_exchange(self, observed_at: float | None = None) -> None:
+        self.last_framed_exchange_monotonic = (
+            monotonic() if observed_at is None else observed_at
+        )
         exchange_callback = self._session_exchange_callback
         if exchange_callback is not None and self._session_id:
             exchange_callback(self._session_id)
@@ -982,10 +985,11 @@ class _CollectorConnection:
                 # compare devcode/address: firmware legitimately rewrites those.
                 if correlated:
                     self._empty_forward_replies.forget(header.tid)
-                    self.last_framed_exchange_monotonic = observed_at
-                    exchange_callback = self._session_exchange_callback
-                    if exchange_callback is not None and self._session_id:
-                        exchange_callback(self._session_id)
+                    # A reboot ACK can race the collector's next dial-in. It
+                    # completes this request but says nothing about whether
+                    # this socket can still carry traffic after the restart.
+                    if not is_reboot_or_apply_ack(header.fcode, expected_parameter, payload):
+                        self._record_session_exchange(observed_at)
                     future.set_result((header, payload))
                     continue
 

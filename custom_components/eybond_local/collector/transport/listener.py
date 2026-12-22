@@ -1113,6 +1113,7 @@ class _SharedEybondListener:
             writer: object | None,
             connection: object | None = None,
             routed_payload: bool = False,
+            pending_identity_reply_at: float | None = None,
         ) -> None:
             if not session_id or session_id in seen or writer is None:
                 return
@@ -1139,6 +1140,7 @@ class _SharedEybondListener:
                     writer=writer,
                     routed_payload=routed_payload,
                     accepted_at=float(getattr(entry, "accepted_monotonic", 0.0) or 0.0),
+                    pending_identity_reply_at=pending_identity_reply_at,
                 )
             )
 
@@ -1154,7 +1156,10 @@ class _SharedEybondListener:
                 ),
             )
         for pending in self._pending_sockets.values():
-            add(pending.session_id, pending.remote_ip, pending.writer)
+            add(
+                pending.session_id, pending.remote_ip, pending.writer,
+                pending_identity_reply_at=getattr(pending, "identity_liveness_monotonic", None),
+            )
         for session_id, connection in self._session_at_connections.items():
             add(
                 session_id,
