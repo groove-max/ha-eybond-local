@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from typing import TYPE_CHECKING
 
 from .common import (
     ADAPTER_INVERTER_AT_MIXED,
@@ -12,6 +13,9 @@ from .common import (
     logger,
     pn_is_same_identity,
 )
+
+if TYPE_CHECKING:
+    from ...collector.silent_session_probe import SilentSessionIdentityProbeChannel
 
 
 class LinkConnectionMixin:
@@ -177,8 +181,8 @@ class LinkConnectionMixin:
                 require_heartbeat=require_heartbeat,
             )
 
-        # callback_on_demand: send exactly ONE UDP callback trigger for this
-        # attempt, then bounded-wait for the inbound session. inbound entries
+        # callback_on_demand: send at most ONE UDP callback trigger if the
+        # listener cannot identify an existing connection. Inbound entries
         # have _reverse_discovery_enabled=False and never reach this, so they
         # never send a UDP trigger -- they only claim/wait for an already-inbound
         # session.
@@ -372,6 +376,33 @@ class LinkConnectionMixin:
         self._callback_attempt_counter = getattr(self, "_callback_attempt_counter", 0) + 1
         return f"{id(self):x}:{self._callback_attempt_counter}"
 
+    async def _async_wait_for_incoming_identity(
+        self, channel: SilentSessionIdentityProbeChannel, *, deadline: float,
+    ) -> bool:
+        """Let the listener finish its current reads before requesting a redial.
+
+        A TCP watcher can wake the coordinator before the listener has even
+        read the greeting. Don't interrupt that reader with a competing probe.
+        Wait only for the original sockets, never for a new arrival. A quiet
+        parked socket has no reader doing identification and needs no delay.
+        """
+
+        loop = asyncio.get_running_loop()
+        pending = {
+            row.session_id for row in channel.snapshot_session_observations()
+            if row.initial_identity_pending
+        }
+        while pending and not self._claimed_session_id():
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                return False
+            await asyncio.sleep(min(0.05, remaining))
+            pending.intersection_update(
+                row.session_id for row in channel.snapshot_session_observations()
+                if row.initial_identity_pending
+            )
+        return True
+
     async def _async_callback_connect_within_causality(
         self, *, timeout: float, require_heartbeat: bool
     ) -> bool:
@@ -422,6 +453,40 @@ class LinkConnectionMixin:
                     )
                     await probe_channel.async_open()
                     if probe_channel.available:
+                        if self._domain_ownership_active() and self._effective_wire_binding() is not None:
+                            attempt["stage"] = "incoming_identity"
+                            before = loop.time()
+                            settled = await self._async_wait_for_incoming_identity(
+                                probe_channel, deadline=before + wait_budget,
+                            )
+                            elapsed = loop.time() - before
+                            attempt["incoming_wait_ms"] = round(elapsed * 1000)
+                            wait_budget = max(0.0, wait_budget - elapsed)
+                            if (
+                                self._route_lease is not None
+                                or not self._reverse_discovery_enabled
+                                or not self._callback_listener_ready()
+                            ):
+                                attempt["outcome"] = "deferred"
+                                return False
+                            if not settled:
+                                # The listener owns the read beyond this poll's
+                                # deadline. Neither cancel it nor send another UDP.
+                                attempt["outcome"] = "identity_pending"
+                                return False
+                            if self._claimed_session_id():
+                                # A strong registry claim is enough for use, not
+                                # evidence of a trigger reply or autonomous dial.
+                                attempt["identity_result"] = "identified"
+                                attempt["stage"] = "activation"
+                                connected = await self._async_wait_for_identified_session(
+                                    timeout=wait_budget, require_heartbeat=require_heartbeat,
+                                )
+                                attempt["outcome"] = "connected" if connected else "activation_failed"
+                                return connected
+
+                        # Re-snapshot immediately before UDP. A connection
+                        # arriving during the wait cannot be a trigger reply.
                         baseline = frozenset(
                             observation.session_id
                             for observation in (

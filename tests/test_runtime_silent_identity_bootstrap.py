@@ -294,6 +294,12 @@ class _SilentAtModbusCollector(_SilentAtCollector):
 class _Fc2OnlyCollector(_SilentFramedFc1Collector):
     """Identify over FC2, answer FC4, but never send an FC1 heartbeat."""
 
+    def __init__(self, pn: str) -> None:
+        super().__init__(pn)
+        self.fc2_seen = asyncio.Event()
+        self.allow_reply = asyncio.Event()
+        self.allow_reply.set()
+
     async def _serve(self) -> None:
         assert self._reader is not None
         assert self._writer is not None
@@ -306,6 +312,8 @@ class _Fc2OnlyCollector(_SilentFramedFc1Collector):
                     continue
                 self.other_queries += 1
                 if header.fcode == 2 and payload == b"\x02":
+                    self.fc2_seen.set()
+                    await self.allow_reply.wait()
                     response = b"\x00\x02" + self._pn.encode("ascii")
                 elif header.fcode == 4:
                     response = b"inverter-reply"
@@ -355,17 +363,14 @@ class RuntimeSilentIdentityBootstrapTests(unittest.IsolatedAsyncioTestCase):
                     await collector.stop()
                     await manager.async_stop()
 
-    async def test_fc2_identity_handoff_proves_liveness_without_heartbeat(self):
-        """#66: the listener's successful identity read must survive activation."""
+    async def _confirmed_listener(self, wire="eybond_framed"):
         port = _free_port()
         evidence = ConfirmedSessionProtocolEvidence.from_record({
-            "collector_confirmed_session_protocol": "eybond_framed",
+            "collector_confirmed_session_protocol": wire,
             "collector_confirmed_session_protocol_pn": FULL_PN,
             "collector_confirmed_session_protocol_source": "live_session",
         }, entry_pn=FULL_PN)
-        manager = self._manager(
-            port=port, challenge="eybond_framed", confirmed_evidence=evidence,
-        )
+        manager = self._manager(port=port, challenge=wire, confirmed_evidence=evidence)
         await manager.async_start()
         self.addAsyncCleanup(manager.async_stop)
         listener = await _acquire_shared_listener("0.0.0.0", port)
@@ -379,6 +384,14 @@ class RuntimeSilentIdentityBootstrapTests(unittest.IsolatedAsyncioTestCase):
         ))
         registry.claim("issue66-fc2-entry", collector_pn=FULL_PN)
         manager.set_callback_ownership(registry, "issue66-fc2-entry")
+        accepted = asyncio.Event()
+        manager.set_collector_connection_watcher(lambda ip: accepted.set())
+        self.addCleanup(manager.set_collector_connection_watcher, None)
+        return manager, port, listener, accepted
+
+    async def test_fc2_identity_handoff_proves_liveness_without_heartbeat(self):
+        """#66: the listener's successful identity read must survive activation."""
+        manager, port, listener, _ = await self._confirmed_listener()
         previous_session_id = ""
         for _ in range(2):
             collector = _Fc2OnlyCollector(FULL_PN)
@@ -405,6 +418,110 @@ class RuntimeSilentIdentityBootstrapTests(unittest.IsolatedAsyncioTestCase):
                       for row in listener.discovered_collector_sessions()):
                 self.assertLess(asyncio.get_running_loop().time(), deadline)
                 await asyncio.sleep(.01)
+
+    async def test_immediate_reconnect_uses_the_incoming_identity_without_udp(self):
+        """#70: the TCP watcher fires before the listener has read the PN."""
+        for wire, factory in (("eybond_framed", _Fc2OnlyCollector), ("at_text", _SilentAtCollector)):
+            with self.subTest(wire=wire):
+                manager, port, listener, accepted = await self._confirmed_listener(wire)
+                collector = factory(FULL_PN)
+                self.addAsyncCleanup(collector.stop)
+                await collector.connect(port)
+                await asyncio.wait_for(accepted.wait(), 1)
+                incoming = listener.silent_pending_collector_sessions()[0]["session_id"]
+                with patch.object(manager, "_send_callback_trigger", return_value="no_reply") as udp:
+                    connected = await manager.async_try_connect(timeout=2, require_heartbeat=True)
+                udp.assert_not_awaited()
+                self.assertTrue(connected)
+                self.assertEqual(manager._claimed_session_id(), incoming)
+                self.assertEqual(manager.session_handle.collector_pn, FULL_PN)
+                diag = manager.callback_trigger_diagnostics()
+                self.assertTrue(diag["collector_callback_on_demand"])
+                self.assertEqual(diag["collector_callback_trigger_count"], 0)
+                attempt = diag["collector_callback_last_attempt"]
+                self.assertNotIn("trigger_phase_started_at", attempt)
+                self.assertEqual(attempt["trigger_result"], "not_sent")
+                self.assertEqual(attempt["outcome"], "connected")
+                if wire == "eybond_framed":
+                    self.assertTrue(collector.fc2_seen.is_set())
+                    self.assertEqual(collector.other_queries, 1)
+                    self.assertEqual(await manager._transport.async_send_forward(
+                        b"read-only-test", devcode=1, collector_addr=255,
+                    ), b"inverter-reply")
+                    # One ordinary heartbeat starts on activation, not a second
+                    # speculative FC1 identity probe before the handoff.
+                    self.assertEqual(collector.fc1_queries, 1)
+                else:
+                    self.assertEqual(collector.dtupn_queries, 1)
+
+    async def test_slow_initial_read_survives_a_short_poll_and_cancellation(self):
+        manager, port, _, _ = await self._confirmed_listener()
+        collector = _Fc2OnlyCollector(FULL_PN)
+        collector.allow_reply.clear()
+        self.addAsyncCleanup(collector.stop)
+        await collector.connect(port)
+        await asyncio.wait_for(collector.fc2_seen.wait(), 1)
+        with patch.object(manager, "_send_callback_trigger", return_value="no_reply") as udp:
+            self.assertFalse(await asyncio.wait_for(manager.async_try_connect(timeout=.03), .5))
+            attempt = manager.callback_trigger_diagnostics()["collector_callback_last_attempt"]
+            self.assertEqual(attempt["outcome"], "identity_pending")
+            task = asyncio.create_task(manager.async_try_connect(timeout=2))
+            await asyncio.sleep(.02)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            collector.allow_reply.set()
+            self.assertTrue(await manager.async_try_connect(timeout=1, require_heartbeat=True))
+        udp.assert_not_awaited()
+        self.assertEqual(collector.other_queries, 1)
+        self.assertLessEqual(collector.fc1_queries, 1)  # Post-activation heartbeat only.
+
+    async def test_unresolved_same_ip_peer_does_not_block_a_confirmed_session(self):
+        manager, port, listener, accepted = await self._confirmed_listener()
+        foreign = _Fc2OnlyCollector(FOREIGN_PN)
+        foreign.allow_reply.clear()
+        ours = _Fc2OnlyCollector(FULL_PN)
+        self.addAsyncCleanup(foreign.stop)
+        self.addAsyncCleanup(ours.stop)
+        await foreign.connect(port)
+        await asyncio.wait_for(foreign.fc2_seen.wait(), 1)
+        foreign_id = listener.silent_pending_collector_sessions()[0]["session_id"]
+        accepted.clear()
+        await ours.connect(port)
+        await asyncio.wait_for(accepted.wait(), 1)
+        with patch.object(manager, "_send_callback_trigger", return_value="no_reply") as udp:
+            self.assertTrue(await manager.async_try_connect(timeout=1))
+        udp.assert_not_awaited()
+        self.assertEqual(manager.session_handle.collector_pn, FULL_PN)
+        self.assertNotEqual(manager._claimed_session_id(), foreign_id)
+        self.assertTrue(any(
+            row["session_id"] == foreign_id for row in listener.silent_pending_collector_sessions()
+        ))
+
+    async def test_same_ip_foreign_incoming_does_not_suppress_our_callback(self):
+        manager, port, listener, accepted = await self._confirmed_listener()
+        foreign = _Fc2OnlyCollector(FOREIGN_PN)
+        ours = _SilentFramedFc1Collector(FULL_PN)
+        self.addAsyncCleanup(foreign.stop)
+        self.addAsyncCleanup(ours.stop)
+        await foreign.connect(port)
+        await asyncio.wait_for(accepted.wait(), 1)
+        foreign_id = listener.silent_pending_collector_sessions()[0]["session_id"]
+
+        async def trigger():
+            self.assertTrue(foreign.fc2_seen.is_set())
+            self.assertFalse(manager._claimed_session_id())
+            await ours.connect(port)
+            return "no_reply"
+
+        with patch.object(manager, "_send_callback_trigger", side_effect=trigger) as udp:
+            self.assertTrue(await manager.async_try_connect(timeout=2))
+        udp.assert_awaited_once()
+        self.assertEqual(manager.session_handle.collector_pn, FULL_PN)
+        self.assertNotEqual(manager._claimed_session_id(), foreign_id)
+        self.assertEqual((foreign.fc1_queries, foreign.other_queries), (0, 1))
+        attempt = manager.callback_trigger_diagnostics()["collector_callback_last_attempt"]
+        self.assertIs(attempt["identified_session_in_baseline"], False)
 
     async def test_strong_passive_session_from_different_ip_is_adopted_without_udp(self):
         """Issue #66 shape: full PN, working FC2/FC4, stale configured peer IP."""

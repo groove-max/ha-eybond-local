@@ -53,6 +53,14 @@ class SessionObservation:
     protocol_shape: str = ""
     state: str = ""
 
+    @property
+    def initial_identity_pending(self) -> bool:
+        """The listener is still reading the greeting or its own identity reply."""
+
+        return not self.collector_pn and (
+            self.state == "pending" or self.state.startswith("probing_identity_")
+        )
+
 
 class SilentSessionIdentityProbeChannel:
     """Session-id-pinned identity probing of silent sockets on ONE listener."""

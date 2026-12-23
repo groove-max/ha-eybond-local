@@ -105,7 +105,9 @@ class LinkCompositionBoundaryTests(unittest.TestCase):
             {},
         )
         # Keep the original decomposition fingerprint intact while explicitly
-        # accounting for the monitor and the passive ownership wait.
+        # accounting for the monitor and the passive ownership/identity waits.
+        self.assertEqual(counts.pop("_async_wait_for_incoming_identity"), 1)
+        self.assertEqual(owners["_async_wait_for_incoming_identity"], {"connection.py"})
         self.assertEqual(counts.pop("_async_wait_for_identified_session"), 1)
         self.assertEqual(owners["_async_wait_for_identified_session"], {"connection.py"})
         self.assertEqual(counts.pop("_observe_owned_session_state"), 1)
