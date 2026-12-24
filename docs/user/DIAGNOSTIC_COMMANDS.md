@@ -78,8 +78,8 @@ attach that shareable copy when requested, not the raw `.json` or `.txt`.
 - `read`, `read_input`, and `sleep` do not write inverter settings.
 - `write`, `write_single`, `write_bit`, free-form `ascii`, and `payload_hex`
   commands can change the device.
-- Any scenario containing a potentially changing command is refused unless
-  **Confirm commands that may change settings** is enabled.
+- Commands that can change settings and `reconnect_tcp` (which interrupts
+  the connection) require **Confirm changes or connection interruption**.
 - The scenario can temporarily override the command codec, addresses and wire
   format for that run. It does not rewrite the config entry or select a new
   permanent inverter profile.
@@ -110,8 +110,8 @@ Only run the exact commands supplied for your device by a developer you trust.
 4. Paste the complete multiline scenario.
 5. Leave **Stop after the first error** enabled unless the developer says
    otherwise.
-6. Enable the write confirmation only when the supplied scenario contains a
-   deliberate write, ASCII or binary payload command.
+6. Enable confirmation only for a deliberate write, ASCII or binary payload
+   command, or a deliberate TCP disconnection (`reconnect_tcp`).
 7. Submit the form and wait for the result.
 
 The same runner is available as the
@@ -144,6 +144,7 @@ Supported commands are:
 | `ascii <command>` | Send one driver-supported ASCII command. |
 | `payload_hex <hex bytes>` | Send exact binary payload bytes with `driver raw` and explicit `wire fc4`. |
 | `sleep <milliseconds>` | Pause between commands. |
+| `reconnect_tcp` | Close only this collector's TCP session and wait up to 30 seconds for a new one (main after RC2). |
 
 A read-only example for an already configured Modbus diagnostic target is:
 
@@ -153,6 +154,51 @@ read 171 1
 
 Driver and address overrides are intentionally not shown in a generic example;
 they must match the exact collector and inverter protocol.
+
+## Testing a new TCP session
+
+On **main after RC2**, use this when the collector is online but the inverter
+has stopped answering. This test interrupts local polling. **The collector
+may stay offline.** Run it only if you can tolerate that interruption.
+
+To test just the connection, enter `reconnect_tcp` on its own, with no
+directives, and enable confirmation (`confirm_write: true` in Actions).
+HA closes only an idle socket owned by the selected entry and verified by
+the full collector PN. A shared IP address is never sufficient. If the
+socket is busy, has changed or cannot be identified unambiguously, HA does
+not disconnect it.
+
+HA waits up to 30 seconds for a new connection from the same collector.
+It does not send a callback trigger, change the server address or restart
+the collector. The normal connection policy resumes after the scenario.
+`operation_timeout` applies to subsequent reads, not to the 30-second wait.
+
+To check the inverter before regular polling resumes, put `reconnect_tcp`
+first after the directives, followed only by `wire fc4` reads: Modbus
+`read` / `read_input`, or `driver pi30` with `ascii QPI`, `ascii QMOD`,
+`ascii QPIGS` or `ascii QPIWS`. For example, **only for a confirmed PI30
+target using the current FC4 addresses**:
+
+```text
+driver pi30
+wire fc4
+operation_timeout 5
+stop_on_error false
+reconnect_tcp
+ascii QMOD
+ascii QPI
+ascii QPIGS
+```
+
+- `reconnected` / `new_session_verified: true` proves only that HA verified
+  a new TCP connection. A collector can retry a previous callback even if
+  its saved server is elsewhere. This is not proof of a permanent route.
+- Check each read separately. For example, `empty_payload` means the
+  collector replied to FC4 but returned no PI30 bytes. A successful TCP
+  reconnection does not by itself mean telemetry recovered.
+- Without a verified replacement (for example, `reconnect_timeout`), HA
+  skips every read even with `stop_on_error false`. It never retries these
+  reads on a different socket.
 
 ## Choosing the wire format
 

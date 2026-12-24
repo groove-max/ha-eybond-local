@@ -128,6 +128,15 @@ class PayloadCommand(Command):
 
 
 @dataclass(frozen=True, slots=True)
+class ReconnectTcpCommand(Command):
+    """An explicit session boundary, never an inverter payload."""
+
+    @property
+    def kind(self) -> str:
+        return "reconnect_tcp"
+
+
+@dataclass(frozen=True, slots=True)
 class SleepCommand(Command):
     milliseconds: int = 0
 
@@ -170,7 +179,10 @@ DIRECTIVE_KEYWORDS = frozenset(
         "wire",
     }
 )
-COMMAND_KEYWORDS = frozenset({"read", "read_input", "write", "write_single", "write_bit", "ascii", "payload_hex", "sleep"})
+COMMAND_KEYWORDS = frozenset({
+    "read", "read_input", "write", "write_single", "write_bit", "ascii",
+    "payload_hex", "sleep", "reconnect_tcp",
+})
 
 
 # --- Token helpers --------------------------------------------------------
@@ -253,6 +265,10 @@ def _parse_command(
     source: str,
     ascii_remainder: str,
 ) -> Command:
+    if keyword == "reconnect_tcp":
+        _require_args(args, 0, line=line, usage="reconnect_tcp")
+        return ReconnectTcpCommand(line=line, source=source)
+
     if keyword in {"read", "read_input"}:
         if len(args) not in (1, 2):
             raise ScenarioError("expected read <register> [count]", line=line)
@@ -376,6 +392,8 @@ def parse_scenario(text: str) -> ParsedScenario:
             continue
 
         if keyword in COMMAND_KEYWORDS:
+            if keyword == "reconnect_tcp" and commands:
+                raise ScenarioError("reconnect_tcp must be the first and only reconnect", line=index)
             seen_command = True
             commands.append(
                 _parse_command(

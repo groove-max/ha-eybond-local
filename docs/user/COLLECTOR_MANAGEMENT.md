@@ -188,7 +188,10 @@ This is a developer-directed tool for adding or debugging support for a specific
 
 It runs a small scenario of `read` / `write` / `write_bit` / `ascii` commands directly against the inverter over the existing collector connection, and returns the raw result plus a redacted file you can share with a developer. It does **not** change the integration's saved settings, and runs one scenario per device at a time. See [Diagnostic Commands](DIAGNOSTIC_COMMANDS.md) for the complete safety and result-download guide.
 
-> Diagnostic commands run directly on the device. `write` / `write_bit` commands can change its settings, so a scenario that writes is only run when you explicitly enable **Confirm device writes** (`confirm_write`). Only run scenarios a developer gave you.
+> Register writes, ASCII commands and raw payloads can change device settings.
+> On main after RC2, [`reconnect_tcp`](DIAGNOSTIC_COMMANDS.md#testing-a-new-tcp-session)
+> can interrupt this collector's connection without rebooting it. Both require
+> explicit confirmation (`confirm_write`). Only run a scenario supplied for your device.
 
 ## Virtual bridge collectors
 

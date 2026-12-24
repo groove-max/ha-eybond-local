@@ -350,10 +350,19 @@ class RuntimeLinkManager(Protocol):
     def collector_info(self) -> CollectorInfo:
         ...
 
+    @property
+    def owned_session_identity(self) -> tuple[str, int]:
+        ...
+
     async def async_start(self) -> None:
         ...
 
     async def async_stop(self) -> None:
+        ...
+
+    async def async_diagnostic_reconnect_tcp(
+        self, *, expected_session: tuple[str, int], timeout: float,
+    ) -> str:
         ...
 
     async def async_try_connect(

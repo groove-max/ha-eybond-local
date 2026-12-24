@@ -757,7 +757,8 @@ class CollectorTransport(PayloadLinkTransport, Protocol):
 
     async def async_disconnect_owned_session(
         self, *, session_id: str, listener_port: int, owns_session: Callable[[], bool],
-    ) -> None:
+        require_idle: bool = False,
+    ) -> bool:
         ...
 
     async def async_send_forward(

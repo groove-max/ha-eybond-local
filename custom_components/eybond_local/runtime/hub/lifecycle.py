@@ -90,6 +90,18 @@ class HubLifecycleMixin:
             return None
         return getattr(link_manager, "transport", None)
 
+    def diagnostic_tcp_session(self) -> tuple[str, int]:
+        """Pin the socket selected when the user requested the diagnostic."""
+        return self._link_manager.owned_session_identity
+
+    async def async_diagnostic_reconnect_tcp(
+        self, *, expected_session: tuple[str, int], timeout: float,
+    ) -> str:
+        """Never use the general disconnect/reset paths for this diagnostic."""
+        return await self._link_manager.async_diagnostic_reconnect_tcp(
+            expected_session=expected_session, timeout=timeout,
+        )
+
     async def async_start(self) -> None:
         """Start the underlying runtime link and discovery loop."""
 

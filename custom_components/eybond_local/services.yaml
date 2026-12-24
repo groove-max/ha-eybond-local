@@ -233,8 +233,8 @@ run_diagnostic_commands:
   description: >-
     Run a one-off diagnostic command scenario against the inverter. If the
     collector connection is idle, register reads can request the configured
-    callback. Commands that may change settings need an existing connection
-    and explicit confirmation. The active driver and
+    callback. Commands that may change settings or interrupt the connection
+    need an existing connection and explicit confirmation. The active driver and
     route are used as defaults but can be temporarily overridden by the
     scenario; permanent config entry settings are not modified.
   fields:
@@ -250,10 +250,15 @@ run_diagnostic_commands:
         Multi-line diagnostic scenario. Directives (driver, wire, devcode,
         collector_addr, device_addr, stop_on_error, operation_timeout) must come
         before the first command (read, read_input, write, write_single,
-        write_bit, ascii, payload_hex, sleep). wire accepts auto, fc4 or raw_modbus;
+        write_bit, ascii, payload_hex, sleep, reconnect_tcp). wire accepts
+        auto, fc4, raw_modbus or raw_pi30;
         driver modbus is model-independent. Explicit wire overrides do not
         change permanent settings and make no automatic retries. payload_hex
         requires driver raw, wire fc4 and all three explicit addresses.
+        Use reconnect_tcp alone or as the first command before FC4 register
+        reads or PI30 QPI, QMOD, QPIGS or QPIWS reads. HA waits up to 30 seconds
+        for the same collector without forcing a callback. The collector may
+        stay offline.
       required: true
       example: |
         driver modbus_smg
@@ -272,8 +277,8 @@ run_diagnostic_commands:
       selector:
         boolean:
     confirm_write:
-      name: Confirm potentially mutating commands
-      description: Must be enabled before register writes, free-form ASCII commands or payload_hex. Arbitrary ASCII and binary commands cannot be classified safely as read-only and may change device settings.
+      name: Confirm changes or connection interruption
+      description: Required for register writes, free-form ASCII commands or payload_hex (may change device settings) and reconnect_tcp (closes the current TCP session without a reboot).
       required: false
       default: false
       selector:

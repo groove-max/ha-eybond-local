@@ -64,6 +64,91 @@ class LinkConnectionMixin:
             return
         await self._disconnect_all_transports()
 
+    async def async_diagnostic_reconnect_tcp(
+        self, *, expected_session: tuple[str, int], timeout: float,
+    ) -> str:
+        """Drop one idle owned socket, then wait passively for a new full-PN session.
+
+        This proves neither the stored endpoint nor autonomous recovery. A
+        collector can retry a callback even when its primary server is elsewhere.
+        """
+        from ...collector_identity import validated_collector_pn
+        from ...connection.session_registry import SESSION_STATE_CLOSED
+
+        if not self._domain_ownership_active() or self._route_lease is not None:
+            return "session_unavailable"
+        registry = self._callback_ownership_registry
+        entry = self._callback_entry_id
+        pn = validated_collector_pn(self._collector_pn)
+        if not pn or not self.connected or not self.transport.connected:
+            return "session_unavailable"
+
+        def same_owner() -> bool:
+            return (
+                self._route_lease is None and self._callback_ownership_registry is registry
+                and self._callback_entry_id == entry and self._collector_pn == pn
+                and registry.claimed_identity(entry) == pn
+            )
+
+        def verified(socket: tuple[str, int]) -> bool:
+            if not same_owner():
+                return False
+            session, handle = registry.observe_owned_runtime_session(entry)
+            return bool(
+                session and session.owner_entry_id == entry and session.has_strong_identity
+                and session.state != SESSION_STATE_CLOSED and session.collector_pn == pn
+                and session.session_id and session.listener_port
+                and (session.session_id, session.listener_port) == socket
+                and handle and handle.observed and not handle.conflict
+                and handle.session_id == session.session_id and handle.collector_pn == pn
+            )
+
+        def ambiguous(sessions, selected_id: str) -> bool:
+            return any(
+                s.session_id != selected_id and s.state != SESSION_STATE_CLOSED
+                and s.has_strong_identity and s.collector_pn == pn for s in sessions
+            )
+
+        if not verified(expected_session):
+            return "session_unverified"
+        # Include parked sockets and other listeners: a pre-existing socket
+        # gaining identity later is not evidence of a new TCP connection.
+        baseline = registry.observed_sessions_per_socket()
+        old_ids = {s.session_id for s in baseline}
+        sid, port = expected_session
+        if ambiguous(baseline, sid):
+            return "session_ambiguous"
+        for transport in self._payload_transports():
+            if await transport.async_disconnect_owned_session(
+                session_id=sid, listener_port=port,
+                owns_session=lambda: verified(expected_session), require_idle=True,
+            ):
+                break
+        else:
+            return "session_busy_or_changed"
+
+        # The old reader's finalizer can lag writer teardown. Do not adopt
+        # that still-visible registry row, or trigger a new callback.
+        try:
+            async with asyncio.timeout(timeout):
+                while self.owned_session_identity == expected_session:
+                    await asyncio.sleep(0.05)
+                if not same_owner():
+                    return "replacement_unverified"
+                if not await self._async_wait_for_identified_session(
+                    timeout=timeout, require_heartbeat=False,
+                ):
+                    return "reconnect_timeout"
+        except TimeoutError:
+            return "reconnect_timeout"
+        new = self.owned_session_identity
+        if (
+            new[0] in old_ids or not verified(new) or not self.transport.connected
+            or ambiguous(registry.observed_sessions_per_socket(), new[0])
+        ):
+            return "replacement_unverified"
+        return "reconnected"
+
     async def _async_follow_owned_session_listener(self) -> None:
         """Attach a transport facade to the listener the owned session lives on.
 

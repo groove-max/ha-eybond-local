@@ -110,6 +110,8 @@ class LinkCompositionBoundaryTests(unittest.TestCase):
         self.assertEqual(owners["_async_wait_for_incoming_identity"], {"connection.py"})
         self.assertEqual(counts.pop("_async_wait_for_identified_session"), 1)
         self.assertEqual(owners["_async_wait_for_identified_session"], {"connection.py"})
+        self.assertEqual(counts.pop("async_diagnostic_reconnect_tcp"), 1)
+        self.assertEqual(owners["async_diagnostic_reconnect_tcp"], {"connection.py"})
         self.assertEqual(counts.pop("_observe_owned_session_state"), 1)
         self.assertEqual(
             owners["_observe_owned_session_state"], {"session_projection.py"}

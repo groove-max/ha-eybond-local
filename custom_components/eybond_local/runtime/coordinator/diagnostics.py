@@ -20,6 +20,7 @@ from ...support.download import sign_diagnostic_run_download_url
 
 logger = logging.getLogger(__name__)
 _READ_CALLBACK_TIMEOUT = 5.0
+_TCP_RECONNECT_TIMEOUT = 30.0
 
 
 class CoordinatorDiagnosticsMixin:
@@ -77,6 +78,14 @@ class CoordinatorDiagnosticsMixin:
         modified. Scenarios that write to the device require ``confirm_write``.
         """
 
+        # Capture before waiting for the poll lock. Never close a successor
+        # that happened to replace the user's session while the run was queued.
+        tcp_session = None
+        if confirm_write and "reconnect_tcp" in commands:
+            current = getattr(self._runtime, "diagnostic_tcp_session", None)
+            if callable(current):
+                tcp_session = current()
+
         async def _factory() -> dict:
             device_scope = self._diagnostic_evidence_scope()
             build_context = partial(
@@ -85,6 +94,7 @@ class CoordinatorDiagnosticsMixin:
                 operation_timeout=operation_timeout,
                 integration_version=integration_version,
                 confirm_write=confirm_write,
+                tcp_session=tcp_session,
             )
             return await self._async_execute_diagnostic(
                 commands,
@@ -133,6 +143,7 @@ class CoordinatorDiagnosticsMixin:
         operation_timeout: float | None,
         integration_version: str,
         confirm_write: bool = False,
+        tcp_session: tuple[str, int] | None = None,
     ) -> DiagnosticRuntimeContext:
         snapshot = self.data
         inverter = snapshot.inverter if snapshot is not None else None
@@ -160,7 +171,35 @@ class CoordinatorDiagnosticsMixin:
             default_operation_timeout=operation_timeout,
             confirm_write=confirm_write,
             acquire_read_transport=self._async_acquire_diagnostic_read_transport,
+            reconnect_tcp=partial(self._async_reconnect_diagnostic_tcp, tcp_session),
         )
+
+    async def _async_reconnect_diagnostic_tcp(
+        self, expected_session: tuple[str, int] | None,
+    ) -> tuple[str, object | None]:
+        """Exercise TCP recovery under the same exclusions as other route operations."""
+        from ...connection.collector_endpoint_operation import OPERATION_COLLECTOR_SYSTEM_ACTION
+
+        reconnect = getattr(self._runtime, "async_diagnostic_reconnect_tcp", None)
+        if not callable(reconnect) or not expected_session or not expected_session[0]:
+            return "session_unavailable", None
+        try:
+            async with self._collector_endpoint_operation(OPERATION_COLLECTOR_SYSTEM_ACTION):
+                if (
+                    self._shutdown_complete or self._cloud_tool_preparation_task is not None
+                    or self._shadow_learning_process_running() or self._proxy_capture_process_running()
+                    or self.shadow_learning_restore_pending
+                ):
+                    return "session_busy", None
+                status = await reconnect(
+                    expected_session=expected_session, timeout=_TCP_RECONNECT_TIMEOUT,
+                )
+                if status == "reconnected":
+                    return status, self._diagnostic_link_transport()
+                return status, None
+        except (OSError, RuntimeError) as exc:
+            logger.debug("TCP session diagnostic blocked or failed: %s", type(exc).__name__)
+            return "reconnect_blocked_or_failed", None
 
     def _diagnostic_link_transport(self):
         accessor = getattr(self._runtime, "diagnostic_link_transport", None)

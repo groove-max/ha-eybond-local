@@ -4,6 +4,7 @@ import asyncio
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import AsyncMock
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -107,6 +108,80 @@ def _ctx(transport, **kwargs) -> DiagnosticRuntimeContext:
     )
     base.update(kwargs)
     return DiagnosticRuntimeContext(**base)
+
+
+class DiagnosticReconnectTests(unittest.IsolatedAsyncioTestCase):
+    async def test_diagnostic_reconnect_validates_every_line_before_close(self) -> None:
+        reconnect, acquire = AsyncMock(), AsyncMock()
+        old = _pi({"QPI": "PI30"})
+        prefix = "driver pi30\nwire fc4\nreconnect_tcp\n"
+        for script, confirm, connected in (
+            ("reconnect_tcp", False, True),
+            ("reconnect_tcp", True, False),
+            ("reconnect_tcp 1", True, True),
+            ("read 1\nreconnect_tcp", True, True),
+            (prefix + "reconnect_tcp", True, True),
+            (prefix + "ascii QPI\nascii POP01", True, True),
+            (prefix + "ascii QPI\nsleep 1", True, True),
+            ("driver modbus\nwire fc4\nreconnect_tcp\nread 1\nwrite_single 1 2", True, True),
+            ("driver modbus\nwire fc4\nreconnect_tcp\nread 65535 2", True, True),
+            ("driver raw\nwire fc4\nreconnect_tcp\npayload_hex 00", True, True),
+            ("wire raw_pi30\nreconnect_tcp\nascii QPI", True, True),
+            ("reconnect_tcp\nread 1", True, True),
+        ):
+            with self.subTest(script=script):
+                result = await run_scenario(script, _ctx(
+                    old, confirm_write=confirm, reconnect_tcp=reconnect,
+                    acquire_read_transport=acquire, is_connected=lambda: connected,
+                ))
+                self.assertFalse(result.success)
+                self.assertEqual(result.results, [])
+        reconnect.assert_not_awaited()
+        acquire.assert_not_awaited()
+        self.assertEqual(old.calls, 0)
+
+    async def test_diagnostic_reconnect_standalone_needs_no_inverter_driver(self) -> None:
+        transport = _modbus({})
+        reconnect = AsyncMock(return_value=("reconnected", transport))
+        result = await run_scenario("reconnect_tcp", _ctx(
+            transport, active_driver_key=None, active_probe_target=None, reconnect_tcp=reconnect,
+        ))
+        reconnect.assert_awaited_once()
+        self.assertTrue(result.success)
+        self.assertTrue(result.results[0]["response"]["new_session_verified"])
+        self.assertEqual(transport.calls, 0)
+
+    async def test_diagnostic_reconnect_empty_fc4_is_not_a_recovered_pi30_read(self) -> None:
+        old, new = _pi({}), _pi({})
+        for transport in (old, new):
+            transport.create_diagnostic_transport = lambda *a, t=transport, **kw: t
+        new.async_send_payload = AsyncMock(side_effect=[b"", b"bad"])
+        result = await run_scenario(
+            "driver pi30\nwire fc4\nstop_on_error false\nreconnect_tcp\nascii QMOD\nascii QPI",
+            _ctx(old, reconnect_tcp=AsyncMock(return_value=("reconnected", new))),
+        )
+        self.assertFalse(result.success)
+        self.assertTrue(result.results[0]["response"]["new_session_verified"])
+        self.assertEqual([s["error"] for s in result.results[1:]], ["empty_payload", "invalid_pi30_reply"])
+        self.assertEqual(result.results[1]["response"]["raw_hex"], "")
+        self.assertEqual(result.results[2]["response"]["raw_hex"], b"bad".hex())
+        self.assertIn("error: empty_payload", result.output)
+        self.assertEqual(old.calls, 0)
+        self.assertEqual(new.async_send_payload.await_count, 2)
+
+    async def test_diagnostic_reconnect_timeout_stops_even_with_continue_on_error(self) -> None:
+        transport = _modbus({1: 42})
+        transport.create_diagnostic_transport = lambda *a, **kw: transport
+        reconnect = AsyncMock(return_value=("reconnect_timeout", None))
+        result = await run_scenario(
+            "wire fc4\nstop_on_error false\nreconnect_tcp\nread 1",
+            _ctx(transport, reconnect_tcp=reconnect),
+        )
+        reconnect.assert_awaited_once()
+        self.assertFalse(result.success)
+        self.assertEqual(result.error, "reconnect_timeout")
+        self.assertEqual(len(result.results), 1)
+        self.assertEqual(transport.calls, 0)
 
 
 class DriverResolutionTests(unittest.IsolatedAsyncioTestCase):

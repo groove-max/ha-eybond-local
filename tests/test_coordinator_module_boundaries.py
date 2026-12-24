@@ -119,6 +119,7 @@ class CoordinatorCompositionBoundaryTests(unittest.TestCase):
 
         duplicates = {name: paths for name, paths in owners.items() if len(paths) != 1}
         self.assertEqual(duplicates, {})
+        self.assertEqual(owners.pop("_async_reconnect_diagnostic_tcp"), ["diagnostics.py"])
         digest = hashlib.sha256("\n".join(sorted(owners)).encode()).hexdigest()
         self.assertEqual(len(owners), 318)
         self.assertEqual(owners["_managed_callback_target"], ["runtime_profile.py"])

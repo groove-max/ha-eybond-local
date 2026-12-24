@@ -104,6 +104,22 @@ class Pi30Device(Device):
         return pi30_request("(PI30" if payload == pi30_request("QPI") else "(B")
 
 
+class FramedPi30Device(Pi30Device):
+    def create_diagnostic_transport(self, wire, *, timeout):
+        assert wire == "fc4" and timeout == 5
+        return self
+
+    def select_payload_route(self, route, *, payload_family):
+        assert payload_family == "pi30_ascii"
+        return route
+
+    async def async_send_payload(self, payload, *, route, request_timeout=None):
+        assert route == EybondLinkRoute(devcode=0x0994, collector_addr=255)
+        assert self.coordinator._runtime_operation_lock.locked()
+        self.requests.append(payload)
+        return pi30_request("(PI30" if payload == pi30_request("QPI") else "(B")
+
+
 class MustDevice(Device):
     def create_diagnostic_transport(self, wire, *, timeout):
         assert wire == "fc4"
@@ -323,6 +339,104 @@ async def test_raw_pi30_uses_existing_ui_service_and_redacted_download(
     finally:
         if flow_id:
             hass.config_entries.options.async_abort(flow_id)
+        await hass.config_entries.async_unload(collector_entry.entry_id)
+
+
+async def test_diagnostic_reconnect_blocks_during_capture_and_releases_on_cancel(
+    hass, collector_entry, fake_runtime, monkeypatch,
+):
+    assert await hass.config_entries.async_setup(collector_entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = collector_entry.runtime_data
+    runtime = coordinator._runtime
+    device = FramedPi30Device(coordinator)
+    monkeypatch.setattr(coordinator, "_diagnostic_link_transport", lambda: device)
+    monkeypatch.setattr(runtime, "diagnostic_tcp_session", lambda: ("test-socket", 8899), raising=False)
+    started = asyncio.Event()
+
+    async def waiting(**kwargs):
+        started.set()
+        await asyncio.Event().wait()
+
+    reconnect = AsyncMock(side_effect=waiting)
+    monkeypatch.setattr(runtime, "async_diagnostic_reconnect_tcp", reconnect, raising=False)
+
+    async def run():
+        return await coordinator.async_run_diagnostic_commands(commands="reconnect_tcp", confirm_write=True)
+
+    try:
+        with monkeypatch.context() as capture:
+            capture.setattr(coordinator, "_proxy_capture_process_running", lambda: True)
+            blocked = await run()
+            assert blocked["results"][0]["error"] == "session_busy"
+            reconnect.assert_not_awaited()
+        task = asyncio.create_task(run())
+        await asyncio.wait_for(started.wait(), timeout=2)
+        await coordinator._async_cancel_diagnostic_run()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert not coordinator._diagnostic_active
+        assert not coordinator._runtime_operation_lock.locked()
+        # A leaked endpoint-operation lease would block this second attempt.
+        reconnect.side_effect = None
+        reconnect.return_value = "reconnect_timeout"
+        timed_out = await run()
+        assert timed_out["results"][0]["error"] == "reconnect_timeout"
+        assert not timed_out["success"] and device.requests == []
+    finally:
+        await hass.config_entries.async_unload(collector_entry.entry_id)
+
+
+async def test_diagnostic_reconnect_ui_exports_only_fresh_socket_reads(
+    hass, hass_client_no_auth, collector_entry, fake_runtime, monkeypatch,
+):
+    assert await hass.config_entries.async_setup(collector_entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = collector_entry.runtime_data
+    runtime = coordinator._runtime
+    before = dict(collector_entry.data), dict(collector_entry.options)
+    old, new = FramedPi30Device(coordinator), FramedPi30Device(coordinator)
+    current = old
+    monkeypatch.setattr(coordinator, "_diagnostic_link_transport", lambda: current)
+    token = ("private-session-id", 8899)
+    monkeypatch.setattr(runtime, "diagnostic_tcp_session", lambda: token, raising=False)
+
+    async def reconnect(*, expected_session, timeout):
+        nonlocal current
+        assert expected_session == token and timeout == 30
+        assert coordinator._diagnostic_active and coordinator._runtime_operation_lock.locked()
+        current = new
+        return "reconnected"
+
+    monkeypatch.setattr(runtime, "async_diagnostic_reconnect_tcp", reconnect, raising=False)
+    options = hass.config_entries.options
+    flow_id = (await options.async_init(collector_entry.entry_id))["flow_id"]
+    try:
+        flow = options._progress[flow_id]
+        await flow.async_step_diagnostic_commands({
+            "diagnostic_commands": (
+                "driver pi30\nwire fc4\ndevcode 0x0994\ncollector_addr 255\n"
+                "device_addr 0\noperation_timeout 5\nreconnect_tcp\nascii QMOD\nascii QPI"
+            ),
+            "diagnostic_confirm_write": True, "diagnostic_publish_download_copy": True,
+        })
+        client = await hass_client_no_auth()
+        response = await client.get(flow._diagnostic_commands_download_url)
+        assert response.status == 200
+        raw = await response.text()
+        assert token[0] not in raw
+        artifact = json.loads(raw)
+        assert artifact["success"], artifact["output"]
+        assert artifact["results"][0]["response"]["new_session_verified"]
+        assert [r["response"]["payload"] for r in artifact["results"][1:]] == ["B", "PI30"]
+        assert [e["line"] for e in artifact["context"]["wire_events"]] == [8, 9]
+        assert old.requests == []
+        assert new.requests == [pi30_request("QMOD"), pi30_request("QPI")]
+        assert not coordinator._diagnostic_active
+        assert not coordinator._runtime_operation_lock.locked()
+        assert (dict(collector_entry.data), dict(collector_entry.options)) == before
+    finally:
+        hass.config_entries.options.async_abort(flow_id)
         await hass.config_entries.async_unload(collector_entry.entry_id)
 
 

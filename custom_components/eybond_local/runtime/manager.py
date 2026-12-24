@@ -236,6 +236,14 @@ class RuntimeManager(Protocol):
         """Return a detached snapshot of reads observed by the learning route."""
         ...
 
+    def diagnostic_tcp_session(self) -> tuple[str, int]:
+        ...
+
+    async def async_diagnostic_reconnect_tcp(
+        self, *, expected_session: tuple[str, int], timeout: float,
+    ) -> str:
+        ...
+
     async def async_disconnect_collector_connections(self, *, reason: str = "") -> None:
         ...
 

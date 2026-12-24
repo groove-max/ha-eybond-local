@@ -96,6 +96,9 @@ class HubCompositionBoundaryTests(unittest.TestCase):
 
         duplicates = {name: paths for name, paths in owners.items() if len(paths) != 1}
         self.assertEqual(duplicates, {})
+        for method in ("diagnostic_tcp_session", "async_diagnostic_reconnect_tcp"):
+            self.assertEqual(owners[method], {"lifecycle.py"})
+            self.assertEqual(counts.pop(method), 1)
         payload = "\n".join(f"{name}:{count}" for name, count in sorted(counts.items()))
         # Includes the new read-only adapter diagnostic helper; ownership and
         # the exact method multiset remain pinned, not merely a size ceiling.

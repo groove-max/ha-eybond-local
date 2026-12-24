@@ -292,10 +292,11 @@ class _SilentAtModbusCollector(_SilentAtCollector):
 
 
 class _Fc2OnlyCollector(_SilentFramedFc1Collector):
-    """Identify over FC2, answer FC4, but never send an FC1 heartbeat."""
+    """Identify over FC2, answer FC4 and normally ignore FC1."""
 
-    def __init__(self, pn: str) -> None:
+    def __init__(self, pn: str, *, answer_heartbeat: bool = False) -> None:
         super().__init__(pn)
+        self.answer_heartbeat = answer_heartbeat
         self.fc2_seen = asyncio.Event()
         self.allow_reply = asyncio.Event()
         self.allow_reply.set()
@@ -307,11 +308,14 @@ class _Fc2OnlyCollector(_SilentFramedFc1Collector):
             while True:
                 header = decode_header(await self._reader.readexactly(HEADER_SIZE))
                 payload = await self._reader.readexactly(header.payload_len)
+                if header.fcode != FC_HEARTBEAT:
+                    self.other_queries += 1
                 if header.fcode == FC_HEARTBEAT:
                     self.fc1_queries += 1
-                    continue
-                self.other_queries += 1
-                if header.fcode == 2 and payload == b"\x02":
+                    if not self.answer_heartbeat:
+                        continue
+                    response = self._pn.encode("ascii")
+                elif header.fcode == 2 and payload == b"\x02":
                     self.fc2_seen.set()
                     await self.allow_reply.wait()
                     response = b"\x00\x02" + self._pn.encode("ascii")
@@ -388,6 +392,97 @@ class RuntimeSilentIdentityBootstrapTests(unittest.IsolatedAsyncioTestCase):
         manager.set_collector_connection_watcher(lambda ip: accepted.set())
         self.addCleanup(manager.set_collector_connection_watcher, None)
         return manager, port, listener, accepted
+
+    async def test_diagnostic_reconnect_replaces_only_selected_same_ip_socket(self):
+        manager, port, _, _ = await self._confirmed_listener()
+        registry = manager._callback_ownership_registry
+        sibling = self._manager(port=port, collector_pn=FOREIGN_PN, challenge="eybond_framed")
+        registry.claim("sibling", collector_pn=FOREIGN_PN)
+        sibling.set_callback_ownership(registry, "sibling")
+        await sibling.async_start()
+        self.addAsyncCleanup(sibling.async_stop)
+        old, foreign, new = (
+            _Fc2OnlyCollector(pn, answer_heartbeat=True) for pn in (FULL_PN, FOREIGN_PN, FULL_PN)
+        )
+        for peer in (old, foreign, new):
+            self.addAsyncCleanup(peer.stop)
+        for link, peer in ((manager, old), (sibling, foreign)):
+            await peer.connect(port)
+            self.assertTrue(await link.async_try_connect(timeout=3, passive=True))
+        before = manager.owned_session_identity
+        untouched = sibling.owned_session_identity
+        self.assertEqual(await manager.transport.async_send_forward(
+            b"read-only-test", devcode=1, collector_addr=255,
+        ), b"inverter-reply")
+        with patch.object(manager, "_send_callback_trigger", new=AsyncMock()) as trigger:
+            task = asyncio.create_task(manager.async_diagnostic_reconnect_tcp(
+                expected_session=before, timeout=3,
+            ))
+            self.addCleanup(task.cancel)
+            await asyncio.wait_for(asyncio.shield(old._task), 1)
+            self.assertFalse(task.done())
+            await new.connect(port)
+            self.assertEqual(await task, "reconnected")
+            self.assertNotEqual(manager.owned_session_identity, before)
+            self.assertEqual(manager.session_handle.collector_pn, FULL_PN)
+            # A request queued for the old socket must never drop its successor.
+            self.assertEqual(await manager.async_diagnostic_reconnect_tcp(
+                expected_session=before, timeout=.2,
+            ), "session_unverified")
+            trigger.assert_not_awaited()
+        self.assertEqual(sibling.owned_session_identity, untouched)
+        for link in (manager, sibling):
+            self.assertEqual(await link.transport.async_send_forward(
+                b"read-only-test", devcode=1, collector_addr=255,
+            ), b"inverter-reply")
+
+    async def test_diagnostic_reconnect_refuses_weak_or_ambiguous_identity(self):
+        manager, port, _, _ = await self._confirmed_listener()
+        peer = _Fc2OnlyCollector(FULL_PN, answer_heartbeat=True)
+        self.addAsyncCleanup(peer.stop)
+        await peer.connect(port)
+        self.assertTrue(await manager.async_try_connect(timeout=3, passive=True))
+        before = manager.owned_session_identity
+        registry = manager._callback_ownership_registry
+        session, handle = registry.observe_owned_runtime_session(manager._callback_entry_id)
+        weak = replace(session, identity_source="framed_heartbeat")
+        self.assertFalse(weak.has_strong_identity)
+        with patch.object(CallbackSessionRegistry, "observe_owned_runtime_session", return_value=(weak, handle)):
+            self.assertEqual(await manager.async_diagnostic_reconnect_tcp(
+                expected_session=before, timeout=.2,
+            ), "session_unverified")
+        duplicate = replace(session, session_id="another-open-socket")
+        with patch.object(CallbackSessionRegistry, "observed_sessions_per_socket", return_value=(session, duplicate)):
+            self.assertEqual(await manager.async_diagnostic_reconnect_tcp(
+                expected_session=before, timeout=.2,
+            ), "session_ambiguous")
+        self.assertTrue(manager.connected)
+        self.assertEqual(manager.owned_session_identity, before)
+        self.assertFalse(peer._task.done())
+
+    async def test_diagnostic_reconnect_requires_owned_idle_socket_and_never_triggers(self):
+        manager, port, listener, _ = await self._confirmed_listener()
+        peer = _Fc2OnlyCollector(FULL_PN, answer_heartbeat=True)
+        self.addAsyncCleanup(peer.stop)
+        await peer.connect(port)
+        self.assertTrue(await manager.async_try_connect(timeout=3, passive=True))
+        before = manager.owned_session_identity
+        connection = listener.payload_connection_for_session(before[0])
+        with patch.object(manager, "_send_callback_trigger", new=AsyncMock()) as trigger:
+            async with connection._request_lock:
+                self.assertEqual(await manager.async_diagnostic_reconnect_tcp(
+                    expected_session=before, timeout=.2,
+                ), "session_busy_or_changed")
+            with patch.object(manager, "_route_lease", object()):
+                self.assertEqual(await manager.async_diagnostic_reconnect_tcp(
+                    expected_session=before, timeout=.2,
+                ), "session_unavailable")
+            self.assertTrue(manager.connected)
+            self.assertEqual(await manager.async_diagnostic_reconnect_tcp(
+                expected_session=before, timeout=.15,
+            ), "reconnect_timeout")
+            self.assertFalse(manager.connected)
+            trigger.assert_not_awaited()
 
     async def test_fc2_identity_handoff_proves_liveness_without_heartbeat(self):
         """#66: the listener's successful identity read must survive activation."""

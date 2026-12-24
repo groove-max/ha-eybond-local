@@ -18,7 +18,7 @@ import asyncio
 import math
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 
 from ..models import ProbeTarget
@@ -30,6 +30,7 @@ from .diagnostic_commands import (
     Directives,
     PayloadCommand,
     ReadCommand,
+    ReconnectTcpCommand,
     ScenarioError,
     SleepCommand,
     WriteBitCommand,
@@ -82,6 +83,7 @@ class DiagnosticRuntimeContext:
     confirm_write: bool = False
     clock: Callable[[], datetime] = _default_clock
     acquire_read_transport: Callable[[], Awaitable[object | None]] | None = None
+    reconnect_tcp: Callable[[], Awaitable[tuple[str, object | None]]] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -295,8 +297,7 @@ def _check_write_confirmation(
             )
 
 
-async def _prepare(text: str, context: DiagnosticRuntimeContext) -> _PreparedRun:
-    scenario = parse_scenario(text)  # syntax validation (raises ScenarioError)
+async def _prepare(scenario: ParsedScenario, context: DiagnosticRuntimeContext) -> _PreparedRun:
     driver_key, driver_source = _resolve_driver(scenario.directives, context)
     probe_target = _resolve_probe_target(scenario, driver_key, context)
     _check_command_support(scenario.commands, driver_key)
@@ -468,7 +469,9 @@ async def _execute_command(
     raise DiagnosticRunError(f"unhandled_command:{type(command).__name__}")  # pragma: no cover
 
 
-async def _execute(prepared: _PreparedRun) -> tuple[list[dict], bool]:
+async def _execute(
+    prepared: _PreparedRun, *, check_pi30_reply: bool = False,
+) -> tuple[list[dict], bool]:
     results: list[dict] = []
     success = True
     for command in prepared.commands:
@@ -490,6 +493,15 @@ async def _execute(prepared: _PreparedRun) -> tuple[list[dict], bool]:
             )
             step["request"] = request
             step["response"] = response
+            if check_pi30_reply and isinstance(command, AsciiCommand):
+                # A complete FC4 frame can still carry zero inverter bytes.
+                # Keep the wire evidence, but don't report a recovered read.
+                if not response["raw_hex"]:
+                    raise DiagnosticRunError("empty_payload")
+                if response["decode_error"] or not response["payload"]:
+                    raise DiagnosticRunError("invalid_pi30_reply")
+                if response["payload"] in {"NAK", "NOA", "ERCRC"}:
+                    raise DiagnosticRunError("pi30_rejected")
         except asyncio.TimeoutError:
             step["status"] = "error"
             step["error"] = "operation_timeout"
@@ -533,7 +545,7 @@ def _render_text(prepared: _PreparedRun, results: list[dict]) -> str:
         lines.append(f"duration_ms: {step['duration_ms']}")
         if step["status"] == "error":
             lines.append(f"error: {step['error']}")
-        else:
+        if step["response"]:
             _render_step_body(step, lines)
         lines.append("")
     return "\n".join(lines).rstrip("\n") + "\n"
@@ -594,6 +606,76 @@ def _build_context(prepared: _PreparedRun, context: DiagnosticRuntimeContext) ->
     }
 
 
+async def _run_tcp_reconnect(
+    scenario: ParsedScenario, context: DiagnosticRuntimeContext, started_at: str,
+) -> DiagnosticRunResult:
+    """Validate before closing. Only a verified replacement can receive follow-up reads."""
+    command, *reads = scenario.commands
+    if not context.confirm_write:
+        raise ScenarioError("reconnect_tcp interrupts the connection; set confirm_write=true", line=command.line)
+    if context.reconnect_tcp is None or not context.is_connected():
+        raise DiagnosticRunError("collector_not_connected")
+    follow_up = replace(scenario, commands=tuple(reads))
+    if reads:
+        # An explicit FC4 override pins the reader to ONE physical socket.
+        # Auto, free-form writes and raw payloads must never cross this boundary.
+        if scenario.directives.wire != "fc4":
+            raise ScenarioError("reads after reconnect_tcp require wire fc4")
+        for read in reads:
+            if isinstance(read, ReadCommand):
+                continue
+            if (isinstance(read, AsciiCommand) and scenario.directives.driver == "pi30"
+                    and read.command in {"QPI", "QMOD", "QPIGS", "QPIWS"}):
+                continue
+            raise ScenarioError("only register reads or PI30 QPI/QMOD/QPIGS/QPIWS may follow reconnect_tcp",
+                                line=read.line)
+        # Validate the whole route and target before any side effect. This
+        # preflight must not wake an idle callback or issue a wire request.
+        await _prepare(follow_up, replace(context, acquire_read_transport=None))
+    elif scenario.directive_lines:
+        raise ScenarioError("standalone reconnect_tcp takes no directives")
+
+    start = time.monotonic()
+    status, link = await context.reconnect_tcp()
+    duration_ms = int((time.monotonic() - start) * 1000)
+    reconnected = status == "reconnected"
+    step = {
+        "line": command.line, "command": command.source, "kind": command.kind,
+        "duration_ms": duration_ms, "status": "ok" if reconnected else "error",
+        "request": {}, "response": {"outcome": status, "new_session_verified": reconnected},
+        "error": None if reconnected else status,
+    }
+    details = {
+        "entry_id": context.entry_id, "integration_version": context.integration_version,
+        "runtime_debug": context.runtime_debug or {}, "wire_events": [],
+    }
+    output = f"reconnect_tcp: {status} ({duration_ms} ms)\n"
+    results = [step]
+    error = None if reconnected else status
+    if reconnected and reads:
+        # Discard the old socket binding even if the transport facade was reused.
+        fresh_context = replace(
+            context, transport=link, is_connected=lambda: bool(getattr(link, "connected", False)),
+            acquire_read_transport=None, reconnect_tcp=None,
+        )
+        try:
+            prepared = await _prepare(follow_up, fresh_context)
+        except (ScenarioError, DiagnosticRunError):
+            error = "replacement_transport_unavailable"
+            output += f"error: {error}\n"
+        else:
+            steps, ok = await _execute(prepared, check_pi30_reply=True)
+            results.extend(steps)
+            details.update(_build_context(prepared, fresh_context))
+            output += _render_text(prepared, steps)
+            if not ok:
+                error = "one or more commands failed"
+    return DiagnosticRunResult(
+        success=error is None, output=output, results=results, context=details,
+        started_at=started_at, finished_at=context.clock().isoformat(), error=error,
+    )
+
+
 # --- Public entry point ---------------------------------------------------
 
 
@@ -609,7 +691,10 @@ async def run_scenario(
 
     started_at = context.clock().isoformat()
     try:
-        prepared = await _prepare(text, context)
+        scenario = parse_scenario(text)
+        if scenario.commands and isinstance(scenario.commands[0], ReconnectTcpCommand):
+            return await _run_tcp_reconnect(scenario, context, started_at)
+        prepared = await _prepare(scenario, context)
     except (ScenarioError, DiagnosticRunError) as exc:
         finished_at = context.clock().isoformat()
         return DiagnosticRunResult(

@@ -256,23 +256,37 @@ class SharedEybondTransport:
 
     async def async_disconnect_owned_session(
         self, *, session_id: str, listener_port: int, owns_session: Callable[[], bool],
-    ) -> None:
-        """Close an exact cloud-tool baseline socket, never an IP/PN substitute."""
+        require_idle: bool = False,
+    ) -> bool:
+        """Close only the exact baseline socket, never an IP/PN substitute."""
         listener = self._listener
         if listener is None or self._port != listener_port:
-            return
+            return False
         connections = (
             listener.payload_connection_for_session(session_id),
             listener.at_connection_for_session(session_id),
         )
         seen: set[int] = set()
+        closed = False
         for connection in connections:
             if connection is None or id(connection) in seen:
                 continue
             seen.add(id(connection))
             if not owns_session():
-                return
+                return closed
+            # A diagnostic must not interrupt a request or wait for a slot
+            # that a replacement socket could occupy. disconnect() detaches
+            # the writer synchronously before its first await.
+            if require_idle and (
+                not connection.connected or connection._session_id != session_id
+                or connection._request_lock.locked() or connection._write_lock.locked()
+            ):
+                return False
             await connection.disconnect()
+            closed = True
+            if require_idle:
+                break
+        return closed
 
     def set_collector_ip(self, collector_ip: str) -> None:
         self._collector_ip = collector_ip
