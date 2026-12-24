@@ -29,6 +29,7 @@ from ..models import (
     decimals_for_divisor,
 )
 from ..payload.pi30 import (
+    Pi30EmptyPayloadError,
     Pi30Error,
     Pi30Session,
     build_request as build_pi30_request,
@@ -949,13 +950,48 @@ def _pi30_removed_keys_for_unsupported(unsupported: frozenset[str]) -> frozenset
     return frozenset(removed)
 
 
+@dataclass(frozen=True, slots=True)
+class _PollCommandTiming:
+    cache_key: str
+    wire_command: str
+    duration_ms: int
+    outcome: str
+    error_reason: str
+
+
+# Only fixed protocol/parser codes may reach the support archive. Never copy
+# arbitrary exception text, which can contain data from the device.
+_POLL_ERROR_CODES = frozenset({
+    "request_timeout", "response_too_short", "missing_terminator", "crc_mismatch",
+    "unexpected_prefix", "invalid_ascii", "nak", "noa", "ercrc",
+    "qpigs_field_count", "mode_code_empty", "qpiws_format", "q1_field_count",
+    "invalid_numeric_field",
+    "energy_counter_empty", "energy_counter_not_int", "qt_clock_format",
+})
+
+
+def _poll_error_reason(exc: Pi30Error) -> str:
+    if isinstance(exc, Pi30EmptyPayloadError):
+        return "empty_payload"
+    code = str(exc)
+    # Pi30Session wraps both silence and a correlated empty forward reply
+    # as request_timeout. Keep the counter, but distinguish the two here.
+    if (
+        code == "request_timeout"
+        and isinstance(exc.__cause__, TimeoutError)
+        and exc.__cause__.args == ("collector_empty_forward_response",)
+    ):
+        return "collector_empty_forward_response"
+    return code if code in _POLL_ERROR_CODES else "other"
+
+
 def _record_pi30_command_stat(
     runtime_state: dict[str, Any] | None,
     cache_key: str,
     wire_command: str,
     duration_ms: int,
-    outcome: str,
-    command_timings: list[tuple[str, str, int, str]] | None,
+    result: str | Pi30Error,
+    command_timings: list[_PollCommandTiming] | None,
 ) -> None:
     """Record one command's real outcome for truthful runtime diagnostics.
 
@@ -966,8 +1002,10 @@ def _record_pi30_command_stat(
     is diagnostics only and never influences scheduling.
     """
 
+    outcome = _command_outcome(result) if isinstance(result, Pi30Error) else result
     if command_timings is not None:
-        command_timings.append((cache_key, wire_command, duration_ms, outcome))
+        reason = _poll_error_reason(result) if isinstance(result, Pi30Error) else ""
+        command_timings.append(_PollCommandTiming(cache_key, wire_command, duration_ms, outcome, reason))
     if runtime_state is None:
         return
     stats = runtime_state.setdefault("pi30_command_stats", {})
@@ -1011,7 +1049,7 @@ async def _async_collect_values(
     *,
     runtime_state: dict[str, Any] | None = None,
     now_monotonic: float | None = None,
-    command_timings: list[tuple[str, str, int, str]] | None = None,
+    command_timings: list[_PollCommandTiming] | None = None,
     allow_partial: bool = False,
 ) -> dict[str, Any]:
     values: dict[str, Any] = {}
@@ -1029,7 +1067,7 @@ async def _async_collect_values(
         except Pi30Error as exc:
             duration_ms = int(round((time.monotonic() - started) * 1000.0))
             _record_pi30_command_stat(
-                runtime_state, spec.command, spec.command, duration_ms, _command_outcome(exc), command_timings
+                runtime_state, spec.command, spec.command, duration_ms, exc, command_timings
             )
             if not spec.optional and not allow_partial:
                 raise
@@ -1052,14 +1090,14 @@ async def _async_collect_values(
 def _required_sample_freshness(
     *,
     runtime_state: dict[str, Any] | None,
-    command_timings: list[tuple[str, str, int, str]],
+    command_timings: list[_PollCommandTiming],
     now: float,
     poll_interval: float | None,
 ) -> tuple[frozenset[str], dict[str, Any]]:
     """Bound carried core values without disabling their required commands."""
 
     max_age = max(_REQUIRED_SAMPLE_MAX_AGE_SECONDS, 3.0 * (poll_interval or 0.0))
-    successful = {key for key, _wire, _ms, outcome in command_timings if outcome == "ok"}
+    successful = {t.cache_key for t in command_timings if t.outcome == "ok"}
     last_success = (runtime_state or {}).get(_REQUIRED_LAST_SUCCESS_KEY, {})
     output_keys = _pi30_command_output_keys()
     removed: set[str] = set()
@@ -1106,40 +1144,42 @@ def _pi30_unreachable_commands(unsupported: frozenset[str]) -> frozenset[str]:
 def _build_pi30_read_meta(
     *,
     runtime_state: dict[str, Any] | None,
-    command_timings: list[tuple[str, str, int, str]],
+    command_timings: list[_PollCommandTiming],
     cycle_wall_ms: int,
 ) -> dict[str, Any]:
     """Return truthful diagnostics for the recurring PI30 telemetry pass.
 
-    ``command_timings`` entries are ``(cache_key, wire_command, duration_ms,
-    outcome)`` in the ACTUAL telemetry order. ``cycle_wall_ms`` is the wall-clock
+    ``command_timings`` follows the actual telemetry order. ``cycle_wall_ms`` is the wall-clock
     of that sequential pass, excluding optional capability acquisition. The
     driver adds separate metadata and combined-read diagnostics. Mode is DELTA; the
     full-cycle estimate is reachability-aware (see :func:`_pi30_unreachable_commands`).
     """
 
-    attempted = [t for t in command_timings if t[3] != "skipped"]
-    skipped = [t for t in command_timings if t[3] == "skipped"]
+    attempted = [t for t in command_timings if t.outcome != "skipped"]
+    skipped = [t for t in command_timings if t.outcome == "skipped"]
+    failed = [t for t in attempted if t.outcome in {"timeout", "error"}]
 
     diagnostics: dict[str, Any] = {
         "pi30_poll_mode": DriverReadMode.DELTA.value,
         # Actual wire commands executed this cycle, in order (dynamic energy names
         # included).
-        "pi30_poll_commands": ", ".join(wire for _k, wire, _ms, _o in attempted),
+        "pi30_poll_commands": ", ".join(t.wire_command for t in attempted),
         # Known-unsupported commands skipped this cycle, kept separate.
-        "pi30_poll_skipped_commands": ", ".join(cache_key for cache_key, _w, _ms, _o in skipped),
+        "pi30_poll_skipped_commands": ", ".join(t.cache_key for t in skipped),
         "pi30_poll_command_durations_ms": ", ".join(
-            f"{wire}={ms}:{outcome}" for _k, wire, ms, outcome in attempted
+            f"{t.wire_command}={t.duration_ms}:{t.outcome}" for t in attempted
         ),
         # Wall-clock of the whole single cycle (not a sum of pieces).
         "pi30_poll_total_ms": cycle_wall_ms,
         "pi30_poll_attempted": len(attempted),  # only actually-sent commands
         "pi30_poll_skipped": len(skipped),
-        "pi30_poll_succeeded": sum(1 for _k, _w, _ms, o in attempted if o == "ok"),
-        "pi30_poll_timeout": sum(1 for _k, _w, _ms, o in attempted if o == "timeout"),
-        "pi30_poll_error": sum(1 for _k, _w, _ms, o in attempted if o == "error"),
-        "pi30_poll_failed_commands": ", ".join(
-            key for key, _wire, _ms, outcome in attempted if outcome in {"timeout", "error"}
+        "pi30_poll_succeeded": sum(t.outcome == "ok" for t in attempted),
+        "pi30_poll_timeout": sum(t.outcome == "timeout" for t in attempted),
+        "pi30_poll_error": sum(t.outcome == "error" for t in attempted),
+        "pi30_poll_failed_commands": ", ".join(t.cache_key for t in failed),
+        # Always emit this cycle's list, including an empty string on recovery.
+        "pi30_poll_error_reasons": ", ".join(
+            f"{t.cache_key}={t.error_reason}" for t in failed
         ),
     }
 
@@ -1210,7 +1250,7 @@ async def _async_collect_runtime_values(
     time bound freshness only; they do not gate command scheduling.
     """
 
-    command_timings: list[tuple[str, str, int, str]] = []
+    command_timings: list[_PollCommandTiming] = []
     cycle_started = time.monotonic()
 
     values = await _async_collect_values(
@@ -1259,7 +1299,7 @@ async def _async_collect_energy_values(
     *,
     runtime_state: dict[str, Any] | None = None,
     now_monotonic: float | None = None,
-    command_timings: list[tuple[str, str, int, str]] | None = None,
+    command_timings: list[_PollCommandTiming] | None = None,
 ) -> dict[str, Any]:
     values: dict[str, Any] = {}
 
@@ -1290,7 +1330,7 @@ async def _async_collect_energy_values(
         except Pi30Error as exc:
             duration_ms = int(round((time.monotonic() - started) * 1000.0))
             _record_pi30_command_stat(
-                runtime_state, cache_key, command, duration_ms, _command_outcome(exc), command_timings
+                runtime_state, cache_key, command, duration_ms, exc, command_timings
             )
             _record_command_failure(runtime_state, cache_key)
             return None

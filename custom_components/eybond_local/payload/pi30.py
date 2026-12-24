@@ -13,6 +13,10 @@ class Pi30Error(Exception):
     """Raised when a PI30 frame cannot be encoded or decoded."""
 
 
+class Pi30EmptyPayloadError(Pi30Error):
+    """A transport reply arrived, but it contained no PI30 bytes."""
+
+
 def crc16_xmodem(data: bytes) -> int:
     """Compute the PI30 CRC16/XMODEM checksum."""
 
@@ -40,6 +44,9 @@ def build_request(command: str) -> bytes:
 def parse_response(frame: bytes) -> str:
     """Decode one PI30 response frame into its ASCII payload without the leading '('."""
 
+    if frame == b"":
+        # Preserve the existing decode_error in diagnostic command exports.
+        raise Pi30EmptyPayloadError("response_too_short")
     if len(frame) < 4:
         raise Pi30Error("response_too_short")
     if frame[-1] != 0x0D:
@@ -132,7 +139,10 @@ def parse_qpigs(payload: str) -> dict[str, Any]:
         raise Pi30Error("qpigs_field_count")
 
     layout = _QPIGS_LAYOUT_24 if len(fields) >= 24 else _QPIGS_LAYOUT_21 if len(fields) >= 21 else _QPIGS_LAYOUT_17
-    values = _decode_fields(fields, layout)
+    try:
+        values = _decode_fields(fields, layout)
+    except (ValueError, OverflowError):
+        raise Pi30Error("invalid_numeric_field") from None
     values["qpigs_field_count"] = len(fields)
 
     # SUN D (#117) reports 0368 here, with no confirmed unit or divisor.
@@ -283,9 +293,10 @@ def parse_q1(payload: str) -> dict[str, Any]:
         raise Pi30Error("q1_field_count")
 
     layout = _Q1_LAYOUT_27 if len(fields) >= 27 else _Q1_LAYOUT_22 if len(fields) >= 22 else _Q1_LAYOUT_17 if len(fields) >= 17 else _Q1_LAYOUT_13
-    values = _decode_optional_fields(fields, layout)
-
-    return values
+    try:
+        return _decode_optional_fields(fields, layout)
+    except (ValueError, OverflowError):
+        raise Pi30Error("invalid_numeric_field") from None
 
 
 def parse_energy_counter(payload: str, *, key: str) -> dict[str, int]:

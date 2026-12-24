@@ -794,6 +794,7 @@ class Pi30DiagnosticTruthfulnessTests(unittest.TestCase):
         result, _cmds = self._run(self._run_single_cycle(responses=responses))
         self.assertIs(result.mode, DriverReadMode.DELTA)
         self.assertGreaterEqual(result.diagnostics["pi30_poll_timeout"], 1)
+        self.assertEqual(result.diagnostics["pi30_poll_error_reasons"], "Q1=request_timeout")
         self.assertIn("Q1", result.diagnostics["pi30_command_cumulative"])
         # A timed-out command IS measured (its duration feeds the estimate), so it
         # is not listed among the not-yet-measured commands.
@@ -813,6 +814,7 @@ class Pi30DiagnosticTruthfulnessTests(unittest.TestCase):
         self.assertNotIn("QPIWS", cmds)  # never sent
         self.assertGreaterEqual(result.diagnostics["pi30_poll_skipped"], 1)
         self.assertIn("QPIWS", result.diagnostics["pi30_poll_skipped_commands"])
+        self.assertNotIn("QPIWS", result.diagnostics["pi30_poll_error_reasons"])
         self.assertIn("QPIWS", result.diagnostics["pi30_known_unsupported_commands"])
         # skipped is not in attempted
         self.assertNotIn("QPIWS", result.diagnostics["pi30_poll_commands"])
@@ -971,6 +973,7 @@ class Pi30DiagnosticTruthfulnessTests(unittest.TestCase):
         self.assertEqual(result.values["ac_in_generation_year"], 54)  # QLY
         self.assertEqual(cmds[-2:], ["QLD20260407", "QPIRI"])  # energy then metadata
         self.assertIn("QEY:att1/ok0/to0/err1", result.diagnostics["pi30_command_cumulative"])
+        self.assertEqual(result.diagnostics["pi30_poll_error_reasons"], "QEY=energy_counter_not_int")
 
     def test_cycle_wall_ms_is_deterministic_from_the_clock(self) -> None:
         # pi30_read_total_ms is the whole-read wall-clock (end monotonic minus
@@ -1118,6 +1121,93 @@ class Pi30UnsupportedRemovalTests(unittest.TestCase):
         hub._resolve_runtime_measurements(result)
         hub._last_snapshot = hub._build_snapshot()
         return result, hub._last_snapshot.runtime_values()
+
+    def test_poll_reasons_survive_support_export_and_clear_on_recovery(self) -> None:
+        import json
+        import tempfile
+        from zipfile import ZipFile
+
+        from custom_components.eybond_local.support.bundle import build_support_bundle_payload
+        from custom_components.eybond_local.support.package import export_support_package
+
+        async def run():
+            driver, inverter, hub, transport = await self._make(self._responses())
+            await self._cycle(driver, inverter, hub, transport, 100)
+            transport._responses.update({
+                (0x0994, 0x01, "QPIGS"): b"",
+                (0x0994, 0x01, "QMOD"): "NAK",
+                (0x0994, 0x01, "QPIWS"): b"(SYNTHETIC-RAWxx\r",
+                (0x0994, 0x01, "Q1"): TimeoutError("collector_empty_forward_response"),
+                (0x0994, 0x01, "QET"): pi30_module.Pi30Error("SYNTHETIC-PRIVATE"),
+            })
+            result, snap = await self._cycle(driver, inverter, hub, transport, 110)
+            self.assertEqual(result.diagnostics["pi30_poll_timeout"], 1)
+            self.assertEqual(result.diagnostics["pi30_poll_error"], 4)
+            bundle = build_support_bundle_payload(
+                entry_id="synthetic", entry_title="PI30", connected=True, collector=None,
+                inverter={"driver_key": "pi30"}, values=snap, telemetry=hub._last_snapshot.telemetry,
+                data={}, options={}, profile_name=inverter.profile_name,
+                register_schema_name=inverter.register_schema_name,
+            )
+            transport._responses.update(self._responses())
+            _, recovered = await self._cycle(driver, inverter, hub, transport, 120)
+            self.assertEqual(recovered["pi30_poll_error_reasons"], "")
+            return bundle
+
+        bundle = asyncio.run(run())
+        with tempfile.TemporaryDirectory() as directory:
+            package = export_support_package(
+                config_dir=Path(directory), entry_id="synthetic", entry_title="PI30",
+                support_bundle=bundle, raw_capture=None, fixture=None,
+                anonymized_fixture=None, profile_source=None, register_schema_source=None,
+            )
+            with ZipFile(package.path) as archive:
+                raw = archive.read("support_bundle.json")
+        self.assertNotIn(b"SYNTHETIC-RAW", raw)
+        self.assertNotIn(b"SYNTHETIC-PRIVATE", raw)
+        runtime = json.loads(raw)["runtime"]
+        for view in ("metadata", "values"):
+            self.assertEqual(
+                runtime[view]["pi30_poll_error_reasons"],
+                "QPIGS=empty_payload, QMOD=nak, QPIWS=crc_mismatch, "
+                "Q1=collector_empty_forward_response, QET=other",
+            )
+
+    def test_empty_payload_is_not_a_truncated_frame_or_timeout(self) -> None:
+        async def run():
+            responses = self._responses()
+            responses.update({
+                (0x0994, 0x01, "QPIGS"): b"",
+                (0x0994, 0x01, "QMOD"): b"(L\r",
+                (0x0994, 0x01, "QPIWS"): TimeoutError(),
+                (0x0994, 0x01, "Q1"): TimeoutError("collector_empty_forward_response"),
+            })
+            driver, inverter, hub, transport = await self._make(responses)
+            _, snap = await self._cycle(driver, inverter, hub, transport, 100)
+            self.assertEqual(snap["pi30_poll_error"], 2)
+            self.assertEqual(snap["pi30_poll_timeout"], 2)
+            self.assertEqual(
+                snap["pi30_poll_error_reasons"],
+                "QPIGS=empty_payload, QMOD=response_too_short, "
+                "QPIWS=request_timeout, Q1=collector_empty_forward_response",
+            )
+
+        asyncio.run(run())
+
+    def test_bad_numeric_fields_do_not_abort_other_telemetry(self) -> None:
+        async def run():
+            responses = self._responses()
+            responses[(0x0994, 0x01, "QPIGS")] = "bad " + "0 " * 16
+            responses[(0x0994, 0x01, "Q1")] = "1e999 " + "0 " * 12
+            driver, inverter, _, transport = await self._make(responses)
+            result = await driver.async_read_values(transport, inverter)
+            self.assertEqual(result.diagnostics["pi30_poll_error_reasons"],
+                             "QPIGS=invalid_numeric_field, Q1=invalid_numeric_field")
+            self.assertNotIn("input_voltage", result.values)
+            self.assertEqual(result.values["operating_mode_code"], "L")
+            self.assertEqual(result.values["pv_generation_sum"], 12345)
+
+        asyncio.run(run())
 
     def test_required_reply_failure_preserves_other_fresh_commands(self) -> None:
         async def run_case(command, failure):
