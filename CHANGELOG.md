@@ -9,6 +9,10 @@ the GitHub release body should be rendered from the matching version section her
 
 ### Added
 
+- Experimental PV1 and PV2 voltage, power and a separate same-cycle sum for
+  the AGH-10.2KW-PLUS reporting VMII-NXPW5KW / 79.04 (#120). The PI30 MAX
+  driver uses two supplementary read-only Modbus requests on the observed
+  EyeBond route. Existing PV Power, energy statistics and controls are unchanged.
 - Keep the latest backward seconds jump within one minute on SMG clocks
   (#116). The passive support archive includes the three clock samples and
   whether each was read together or separately. No extra polling or clock

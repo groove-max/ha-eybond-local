@@ -77,6 +77,15 @@ class AffectedValidationSelectionTests(unittest.TestCase):
                     f"custom_components/eybond_local/{path}",
                 ))
 
+    def test_pi30_mppt_checks_cover_both_payloads_and_the_scoped_schema(self):
+        for path in (
+            "drivers/pi30.py", "drivers/pi30_mppt.py", "payload/modbus.py",
+            "protocol_catalogs/inverter_catalog.json",
+            "protocol_catalogs/register_schemas/pi30_ascii/models/vmii_10200_79_04.json",
+        ):
+            with self.subTest(path=path):
+                self.assertIn("test_pi30_mppt.py", self._selected(f"custom_components/eybond_local/{path}"))
+
     def test_09c1_changes_select_wire_and_family_regressions(self) -> None:
         for path in (
             "payload/urtu09c1.py", "drivers/eybond_09c1.py", "drivers/eybond_09c1_pv.py",

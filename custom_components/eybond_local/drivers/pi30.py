@@ -57,6 +57,7 @@ from ..serial_identity import (
     SerialIdentityTrust,
     serial_report_is_known_untrusted,
 )
+from . import pi30_mppt
 from .base import InverterDriver
 from .catalog_probe import (
     async_probe_ascii_catalog,
@@ -547,6 +548,8 @@ class Pi30Driver(InverterDriver):
         session = self._session(transport, inverter.probe_target)
         values, removed_keys, diagnostics = await _async_collect_runtime_values(
             session,
+            transport=transport,
+            inverter=inverter,
             runtime_state=runtime_state,
             poll_interval=poll_interval,
             now_monotonic=now_monotonic,
@@ -965,7 +968,7 @@ _POLL_ERROR_CODES = frozenset({
     "request_timeout", "response_too_short", "missing_terminator", "crc_mismatch",
     "unexpected_prefix", "invalid_ascii", "nak", "noa", "ercrc",
     "qpigs_field_count", "mode_code_empty", "qpiws_format", "q1_field_count",
-    "invalid_numeric_field",
+    "invalid_numeric_field", "invalid_mppt_response",
     "energy_counter_empty", "energy_counter_not_int", "qt_clock_format",
 })
 
@@ -1146,6 +1149,7 @@ def _build_pi30_read_meta(
     runtime_state: dict[str, Any] | None,
     command_timings: list[_PollCommandTiming],
     cycle_wall_ms: int,
+    extra_commands: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Return truthful diagnostics for the recurring PI30 telemetry pass.
 
@@ -1212,7 +1216,7 @@ def _build_pi30_read_meta(
 
     reachable = [
         key
-        for key in _PI30_FULL_CYCLE_COMMAND_KEYS
+        for key in (*_PI30_FULL_CYCLE_COMMAND_KEYS, *extra_commands)
         if key not in unsupported and key not in unreachable
     ]
     measured_reachable = [key for key in reachable if _measured(key)]
@@ -1234,6 +1238,8 @@ def _build_pi30_read_meta(
 async def _async_collect_runtime_values(
     session: Pi30Session,
     *,
+    transport,
+    inverter: DetectedInverter,
     runtime_state: dict[str, Any] | None,
     poll_interval: float | None,
     now_monotonic: float | None,
@@ -1264,6 +1270,13 @@ async def _async_collect_runtime_values(
         )
     )
 
+    extra_commands = ()
+    dual_mppt = inverter.register_schema_name == pi30_mppt.SCHEMA
+    if dual_mppt and "qpigs_field_count" in values:
+        extra_commands = await _async_collect_mppt(
+            transport, inverter, values, runtime_state, command_timings,
+            now=time.monotonic() if now_monotonic is None else now_monotonic,
+        )
     cycle_wall_ms = int(round((time.monotonic() - cycle_started) * 1000.0))
 
     removed_keys, freshness = _required_sample_freshness(
@@ -1284,14 +1297,63 @@ async def _async_collect_runtime_values(
             - set(values)
         )
 
+    if dual_mppt:
+        # Never carry an old MPPT across a missed, partial or skipped pair.
+        removed_keys |= pi30_mppt.OUTPUT_KEYS - values.keys()
     diagnostics = _build_pi30_read_meta(
         runtime_state=runtime_state,
         command_timings=command_timings,
         cycle_wall_ms=cycle_wall_ms,
+        extra_commands=extra_commands,
     )
     diagnostics.update(_unsupported_command_diagnostics(runtime_state))
     diagnostics.update(freshness)
     return values, removed_keys, diagnostics
+
+
+async def _async_collect_mppt(
+    transport,
+    inverter: DetectedInverter,
+    values: dict[str, Any],
+    runtime_state: dict[str, Any] | None,
+    command_timings: list[_PollCommandTiming],
+    *,
+    now: float,
+) -> tuple[str, ...]:
+    """Append bounded Modbus reads to a successful PI30 cycle, never to a probe."""
+    retry_key = "pi30_mppt_retry_after"
+    if runtime_state is not None and now < runtime_state.get(retry_key, 0):
+        return ()
+    try:
+        session = pi30_mppt.mppt_session(transport, inverter)
+    except (TypeError, ValueError, RuntimeError, OSError):
+        # The current adapter may not support this payload family.
+        return ()
+    if session is None:
+        return ()
+    for key, address, count in pi30_mppt.BLOCKS:
+        started = time.monotonic()
+        result: str | Pi30Error = "ok"
+        try:
+            values.update(await pi30_mppt.read_mppt_block(session, address, count))
+        except (pi30_mppt.ModbusError, TypeError, ValueError, RuntimeError, OSError) as exc:
+            # Keep the PI30 sample. A failed auxiliary read is not evidence
+            # against the ASCII driver, nor a permanent unsupported verdict.
+            timeout = isinstance(exc, TimeoutError) or _command_outcome(exc) == "timeout"
+            result = Pi30Error("request_timeout" if timeout else "invalid_mppt_response")
+        _record_pi30_command_stat(
+            runtime_state, key, f"FC03:{address}+{count}",
+            round((time.monotonic() - started) * 1000), result, command_timings,
+        )
+        if result != "ok":
+            if runtime_state is not None:
+                runtime_state[retry_key] = now + 60.0
+            break
+    else:
+        # A comparison sensor only. Do not replace QPIGS or feed a provisional
+        # sum into long-term statistics for the existing PV Power entity.
+        values["pv_mppt_combined_power"] = values["pv1_input_power"] + values["pv2_input_power"]
+    return tuple(key for key, _, _ in pi30_mppt.BLOCKS)
 
 
 async def _async_collect_energy_values(

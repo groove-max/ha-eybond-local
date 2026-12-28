@@ -90,6 +90,7 @@ Runtime descriptors with no specific commercial model record. These are generic 
 | `pi30_pip_gk` | pi30 | pi30_pip_gk_full | full | no |
 | `pi30_smartess_0925_compatible` | pi30 | pi30_default_full | full | no |
 | `pi30_smartess_query_0925_compatible` | pi30 | pi30_default_full | full | no |
+| `pi30_vmii_10200_79_04` | pi30 | pi30_vmii_10200_79_04_full | full | no |
 | `pi30_vmii_6200_31_07` | pi30 | pi30_vmii_6200_31_07_full | full | no |
 | `pi41_family` | pi30 | pi41_full | full | no |
 | `solis_esinv_family` | modbus_catalog | solis_esinv_read_only | partial | yes |

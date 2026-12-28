@@ -36,6 +36,10 @@ _FAMILY_TESTS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ("test_eybond_099e.py", "test_effective_metadata_snapshot.py"),
     ),
     (
+        "custom_components/eybond_local/protocol_catalogs/register_schemas/pi30_ascii/",
+        ("test_pi30_driver.py", "test_pi30_mppt.py", "test_register_schema_loader.py"),
+    ),
+    (
         "custom_components/eybond_local/protocol_catalogs/register_schemas/eybond_09c1/",
         ("test_eybond_09c1.py", "test_effective_metadata_snapshot.py"),
     ),
@@ -210,6 +214,9 @@ _EXACT_TESTS: dict[str, tuple[str, ...]] = {
     "custom_components/eybond_local/drivers/eybond_099e.py": ("test_eybond_099e.py",),
     "custom_components/eybond_local/drivers/eybond_09c1.py": ("test_eybond_09c1.py",),
     "custom_components/eybond_local/drivers/eybond_09c1_pv.py": ("test_eybond_09c1.py",),
+    "custom_components/eybond_local/drivers/pi30.py": (
+        "test_pi30_driver.py", "test_pi30_mppt.py", "test_driver_read_contract.py",
+    ),
     "custom_components/eybond_local/support/masking.py": (
         "test_support_masking.py", "test_support_package.py", "test_support_bundle.py",
         "test_proxy_trace.py", "test_diagnostic_export.py",
@@ -255,6 +262,7 @@ _EXACT_TESTS: dict[str, tuple[str, ...]] = {
         "test_effective_metadata.py", "test_coordinator_device_hierarchy.py",
     ),
     "custom_components/eybond_local/protocol_catalogs/inverter_catalog.json": (
+        "test_pi30_mppt.py",
         "test_eybond_09c1.py",
         "test_gootu_b5c3.py",
         "test_must_driver.py",
@@ -284,6 +292,7 @@ _EXACT_TESTS: dict[str, tuple[str, ...]] = {
         "test_init_module.py",
     ),
     "custom_components/eybond_local/payload/modbus.py": (
+        "test_pi30_mppt.py",
         "test_modbus_payload.py",
         "test_smg_driver.py",
         "test_runtime_silent_identity_bootstrap.py",

@@ -1,0 +1,14 @@
+{
+  "extends": "./pi30_max.json",
+  "schema_key": "pi30_ascii_vmii_10200_79_04",
+  "title": "PI30 MAX / VMII 10.2 kW (79.04) — experimental dual MPPT",
+  "driver_key": "pi30",
+  "protocol_family": "pi30",
+  "measurement_descriptions": [
+    {"key": "pv1_input_voltage", "name": "PV1 Input Voltage", "unit": "V", "device_class": "voltage", "state_class": "measurement"},
+    {"key": "pv1_input_power", "name": "PV1 Input Power", "unit": "W", "device_class": "power", "state_class": "measurement"},
+    {"key": "pv2_input_voltage", "name": "PV2 Input Voltage", "unit": "V", "device_class": "voltage", "state_class": "measurement"},
+    {"key": "pv2_input_power", "name": "PV2 Input Power", "unit": "W", "device_class": "power", "state_class": "measurement"},
+    {"key": "pv_mppt_combined_power", "name": "PV1 + PV2 Power (Experimental)", "unit": "W", "device_class": "power", "state_class": "measurement"}
+  ]
+}
