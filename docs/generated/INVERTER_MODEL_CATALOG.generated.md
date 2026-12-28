@@ -768,7 +768,7 @@ Runtime descriptors with no specific commercial model record. These are generic 
       - Tier: full | Read-only: no | Profile: pi30_ascii/models/smartess_0925_compat.json | Schema: pi30_ascii/models/smartess_0925_compat.json
       - Capabilities: 18 (tested 18); support tiers: standard 18 | Telemetry: 77 measurements, 16 binary sensors
 - Known limitations:
-  - Version 0.3.0-rc.2 rejects the dash in the parallel-unit limit field of the ratings reply (QPIRI). The fix on main (e62b469f) leaves that field unknown and accepts the other ratings.
+  - Use 0.3.0-rc.3 or newer. RC2 rejects a dash in the parallel-unit limit field of the ratings reply (QPIRI). RC3 leaves that field unknown and accepts the other ratings.
   - The temperature scale is unconfirmed. The reported raw value 0368 is retained for diagnostics but not displayed as degrees Celsius.
   - The shared PI30 profile includes controls, but no setting changes have been verified on this model.
 - Evidence: 1 source(s)

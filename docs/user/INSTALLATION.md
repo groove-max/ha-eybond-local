@@ -18,6 +18,13 @@ EyeBond Local is a **custom integration** for Home Assistant (HA), not an app or
 3. **Restart Home Assistant**, not just the integration. Open **Configure** again and verify the version. If available, keep the commit and short `sha256:` source ID. They identify the integration, not the collector firmware.
 4. Confirm fresh values on the existing entities and check that the intended controls, polling interval and mode are still selected. If you use the vendor cloud, check the time of a **new** reading there separately.
 
+### Moving from RC2 to RC3
+
+Keep the existing entry, polling mode and driver. RC3 does not change the
+connection or add controls. For a MANYI with an 86-byte VPHB reply, select
+**EyeBond 099E / VPHB** manually only if you want to use that read-only map.
+The factory collector UART options on `main` are not part of RC3.
+
 ### Moving from RC1 to RC2
 
 - Keep the existing collector, driver and settings. An update does not require re-pairing, learning or a test write. If the collector arrives late, let detection finish before checking for new sensors.

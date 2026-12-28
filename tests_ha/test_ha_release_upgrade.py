@@ -1,7 +1,7 @@
 """Representative released-entry upgrades through actual HA lifecycle.
 
-v0.1.53 created schema 1 entries. v0.3.0-beta.5 and RC1 used schema 5.
-All three used entry-id-based sensor unique IDs. These synthetic shapes
+v0.1.53 created schema 1 entries. v0.3.0-beta.5, RC1 and RC2 used schema 5.
+All used entry-id-based sensor unique IDs. These synthetic shapes
 test preservation during current setup/reload, not old HA binaries, physical
 devices or every possible historic entry. Learning recovery has separate tests.
 """
@@ -22,15 +22,16 @@ from synthetic import SYNTHETIC_COLLECTOR_IP, SYNTHETIC_COLLECTOR_PN, SYNTHETIC_
 
 
 @pytest.mark.parametrize(
-    "schema,rc1",
+    "schema,release",
     [
-        pytest.param(1, False, id="v0.1.53"),
-        pytest.param(5, False, id="v0.3.0-beta.5"),
-        pytest.param(5, True, id="v0.3.0-rc.1"),
+        pytest.param(1, "legacy", id="v0.1.53"),
+        pytest.param(5, "beta5", id="v0.3.0-beta.5"),
+        pytest.param(5, "rc1", id="v0.3.0-rc.1"),
+        pytest.param(5, "rc2", id="v0.3.0-rc.2"),
     ],
 )
 async def test_release_upgrade_preserves_entity_ids_options_and_user_customization(
-    hass, fake_runtime, monkeypatch, schema, rc1,
+    hass, fake_runtime, monkeypatch, schema, release,
 ):
     """A normal update/reload must not require replacing automation targets."""
 
@@ -57,7 +58,15 @@ async def test_release_upgrade_preserves_entity_ids_options_and_user_customizati
             "endpoint_control_policy": "external",
             "proxy_enabled": False,
         })
-    if rc1:
+    if release == "rc2":
+        # The manual 099E map existed before 86-byte status support.
+        data.update({
+            "driver_hint": "eybond_099e",
+            "detected_driver": "eybond_099e",
+            "detected_model": "EyeBond VPHB (experimental read-only)",
+            "detected_serial": "",
+        })
+    if release == "rc1":
         # Same schema, different route and driver. These are persisted RC1
         # choices, not values selected by the options flow under test.
         data.update({
@@ -116,7 +125,11 @@ async def test_release_upgrade_preserves_entity_ids_options_and_user_customizati
         if schema == 5:
             for field in ("connection_strategy", "endpoint_control_policy", "collector_operation_mode"):
                 assert entry.data[field] == data[field]
-        if rc1:
+        if release == "rc2":
+            assert entry.data["driver_hint"] == "eybond_099e"
+            assert entry.data["detected_driver"] == "eybond_099e"
+            assert entry.data["detected_serial"] == ""
+        if release == "rc1":
             assert entry.options["pi30_flag_command_case"] == "lower"
             assert entry.data["collector_original_server_endpoint"] == "cloud.invalid,18899,TCP"
             assert entry.data["advertised_server_ip"] == "192.0.2.42"

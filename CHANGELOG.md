@@ -9,9 +9,6 @@ the GitHub release body should be rendered from the matching version section her
 
 ### Added
 
-- Recognize the 86-byte VPHB reply from the MANYI 8 kW / 48 V (#121)
-  in manual EyeBond 099E polling and passive diagnostics. The driver stays
-  read-only and preserves the 14-byte extension without interpreting it.
 - Offer **Change inverter UART speed** for bound factory collectors with
   framed management (#121), even before inverter identification. The change
   requires confirmation and a matching readback. Optionally restore the
@@ -67,10 +64,6 @@ the GitHub release body should be rendered from the matching version section her
 - Finish a split heartbeat before asking for the collector ID on reconnect.
   Check a full ID arriving with the heartbeat before handing the connection
   to a collector with the same short prefix.
-- Detect the SUN D SSD P-3-70 when PI30 reports an unknown parallel-unit
-  limit (`-`) instead of a number (#117). Keep the raw QPIGS temperature
-  for diagnostics, but leave readings of 200 or more unknown in °C until
-  the scale is confirmed. No new write commands are enabled.
 - Diagnostic commands now check the collector channel after any running poll.
   A register read can request the normal on-demand callback without changing
   the endpoint. The form shows connection status and the redacted file path,
@@ -81,14 +74,6 @@ the GitHub release body should be rendered from the matching version section her
   for an already failed Shadow Learning return with no possible cloud command
   and no active session or hold. The pending return is kept for startup or
   manual retry. Stopping a live study still restores and checks the address.
-- Decode signed G-ASCII BMS current and use fresh discharge readings when
-  the inverter reports zero battery current in Battery mode. This also
-  restores negative battery power and battery-to-home flow (#70).
-- Correct the truncated 1,000 W / VA ratings on the 11 kW PI30 signature
-  reported for the SAKO APEX ESS. Preserve the VMII-1000 firmware identifier
-  and live load readings (#109).
-- Use measured PV charging power even when the source flag reports Utility.
-  Count PV only once when estimating the grid contribution to the load (#68).
 - Keep a failed Short-ASCII MP read from blocking charger settings after a
   reconnect. Two consecutive link losses pause only the affected settings
   request for an hour. Cached settings do not carry over (#103).
@@ -98,6 +83,56 @@ the GitHub release body should be rendered from the matching version section her
   replies or assume a particular inverter model.
 - A collector reconnecting during an unload can still update its saved
   connection details without starting the unloaded integration again.
+
+## [0.3.0-rc.3] - 2026-12-28
+
+**RC3 is a release candidate based on RC2.** It corrects several readings
+and adds support for two inverter reply formats. There are no new write
+commands or changes to connection modes, polling intervals or recovery.
+
+### Updating
+
+Install over your existing copy, keep the integration entry and restart
+Home Assistant. Check the version in **Configure** and compare live values
+with the inverter display. You do not need to repeat setup or learning.
+If you are upgrading from RC1 or earlier, also review the
+[RC2 upgrade notes](https://github.com/groove-max/ha-eybond-local/releases/tag/v0.3.0-rc.2).
+
+### What changed
+
+- **Solar charging:** Measured PV charging takes precedence over a conflicting
+  Utility flag. The grid contribution estimate counts PV only once (#68).
+- **G-ASCII:** A fresh, signed BMS discharge reading can now supply the
+  missing battery current when the inverter reports zero in Battery mode.
+  This also corrects battery power and the direction of energy flow (#70).
+- **SAKO APEX ESS:** The verified 11 kW PI30 variant no longer shows a
+  truncated 1,000 W rating. Its VMII-1000 firmware ID is unchanged (#109).
+- **SUN D SSD P-3-70:** Auto detection now accepts a dash instead of a
+  parallel-unit limit. Unscaled PI30 temperature readings of 200 or higher
+  stay in diagnostics rather than being shown as °C (#117).
+- **MANYI 8 kW / 48 V:** The manual, read-only **EyeBond 099E / VPHB**
+  driver accepts the 86-byte status reply. The extra 14 bytes are retained
+  for analysis. This release does not change collector UART settings (#121).
+- **Installation:** Updated Marketplace and HACS guidance. Removed six
+  duplicate brand images. Home Assistant now uses the two original icons
+  for both themes. CI now rejects Hassfest brand image warnings.
+
+Corrections affect new readings, not past Home Assistant statistics.
+[Upgrade guide](https://groove-max.github.io/ha-eybond-local/en/installation/#upgrade) · [Оновлення українською](https://groove-max.github.io/ha-eybond-local/uk/installation/#upgrade)
+
+<!-- release-notes:end -->
+
+### Verification scope
+
+- Upgrade scenarios cover representative saved entries from 0.1.53, beta.5,
+  RC1 and RC2. The Home Assistant suites use simulated devices.
+- The SUN D owner confirmed monitoring on the [PI30 fix](https://github.com/groove-max/ha-eybond-local/issues/117).
+  The [MANYI comparison](https://github.com/groove-max/ha-eybond-local/issues/121#issuecomment-8156469352)
+  confirms load and inverter temperature, not the charger temperature label.
+- The [RC2 observation](https://github.com/groove-max/ha-eybond-local/blob/v0.3.0-rc.2/CHANGELOG.md)
+  remains evidence for that build only. RC3 changes decoding and display, not
+  network session ownership, timers or the write protocol. No new 24-hour
+  hardware run is claimed.
 
 ## [0.3.0-rc.2] - 2026-12-16
 
