@@ -74,11 +74,12 @@ produces plausible readings, not yet owner-confirmed field semantics.
 | 39 | U16 little-endian | PV voltage |
 | 41–43 | U8 | Controller charging current (A, not PV input or net battery current), temperature (0xFF = unavailable), raw controller status |
 
-Accept only the observed 78/84-byte envelopes, prefix `VPHB`, byte 4 equal to
+Accept only the observed 78/84/86-byte envelopes, prefix `VPHB`, byte 4 equal to
 the remaining byte count, and checksum over bytes 5 through the penultimate
 byte. Reject truncation, extra bytes and unknown lengths; do not clip the Manyi
-packet to the SDK window. Retain the full reply and its 6/12-byte extension in
-support evidence, including rejected replies. Do not name warning bit 8:3
+packet to the SDK window. Retain the full reply and its 6/12/14-byte extension in
+support evidence, including rejected replies. The [MANYI 8 kW sample](https://github.com/groove-max/ha-eybond-local/issues/121)
+extends the envelope, not the field map. Do not name warning bit 8:3
 (English and Chinese disagree), the duplicated/unnamed 12:1 bit, reserved
 bits, or unknown operating modes. Replaying a fault-free frame is not evidence
 that a particular physical fault has been triggered. Never infer a serial or

@@ -5,6 +5,7 @@
   "title": "EyeBond/JsdSolar G-command ASCII command schema",
   "notes": [
     "This schema describes read-only/query commands used for runtime decoding and support-package evidence capture.",
+    "GBMS field 3 is signed 16-bit current in 0.01 A. For charge-only GPDAT0/GBAT readings, a fresh BMS discharge can replace a zero current in Battery mode.",
     "Write/control commands are intentionally excluded until hardware write behavior is validated.",
     "Indexed sweeps are bounded in the schema so support-package captures remain predictable."
   ],

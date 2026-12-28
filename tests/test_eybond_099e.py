@@ -19,6 +19,7 @@ from custom_components.eybond_local.derived_energy import derived_energy_descrip
 
 FIXTURES = Path(__file__).parent / "fixtures/protocol_candidates"
 OWNER = bytes.fromhex(json.loads((FIXTURES / "issue82_099e_status.json").read_text())["response_hex"])
+MANYI_8KW = bytes.fromhex(json.loads((FIXTURES / "issue121_099e_status.json").read_text())["response_hex"])
 REFERENCE = bytes.fromhex(json.loads((FIXTURES / "fivestar_vphb_status.json").read_text())["response_hex"])
 
 
@@ -79,8 +80,23 @@ class PayloadTests(unittest.TestCase):
             "controller_version_secondary": 1, "controller_status_code": 20,
         }, {"solar_controller_connected"})
 
+    def test_manyi_8kw_extended_sample(self):
+        self.assertEqual(len(MANYI_8KW), 86)
+        self.check_sample(MANYI_8KW, {
+            "protocol_id": PROTOCOL_ID,
+            "grid_voltage": 0, "grid_frequency": 0,
+            "output_voltage": 230.4, "output_frequency": 50,
+            "battery_voltage": 53.4, "battery_soc": 56,
+            "load_percent": 1, "temperature": 26,
+            "pv_voltage": 0, "solar_charger_temperature": 23,
+            "operating_mode": "Inverter", "controller_charging_current": 0,
+            "inverter_version_main": 1, "inverter_version_secondary": 12, "machine_type_code": 100,
+            "inverter_status_code": 20, "reported_battery_count": 4, "controller_version_main": 1,
+            "controller_version_secondary": 1, "controller_status_code": 20,
+        }, {"solar_controller_connected"})
+
     def test_independent_fields_sentinels_and_ambiguous_bits(self):
-        for original in (REFERENCE, OWNER):
+        for original in (REFERENCE, OWNER, MANYI_8KW):
             raw = bytearray(original)
             raw[5:14] = bytes(9)
             raw[8], raw[11], raw[13] = 0x28, 0x04, 0x40
@@ -100,8 +116,8 @@ class PayloadTests(unittest.TestCase):
                 raw[-1] = sum(raw[5:-1]) & 0xff
                 self.assertEqual(VphbStatus(bytes(raw)).values()["operating_mode"], mode)
 
-    def test_complete_raw_evidence_includes_both_extension_variants(self):
-        for raw, extra_size in ((REFERENCE, 6), (OWNER, 12)):
+    def test_complete_raw_evidence_includes_all_extension_variants(self):
+        for raw, extra_size in ((REFERENCE, 6), (OWNER, 12), (MANYI_8KW, 14)):
             evidence = VphbStatus(raw).evidence()
             self.assertEqual(bytes.fromhex(evidence["response_hex"]), raw)
             self.assertEqual(bytes.fromhex(evidence["vendor_window"]["payload_hex"]), raw[5:71])
@@ -115,8 +131,15 @@ class PayloadTests(unittest.TestCase):
             with self.subTest(raw=raw), self.assertRaises(VphbError):
                 VphbStatus(raw)
 
+    def test_other_lengths_rejected_even_with_valid_header_and_checksum(self):
+        for size in (85, 87):
+            body = MANYI_8KW[5:size - 1]
+            raw = b"VPHB" + bytes([size - 5]) + body + bytes([sum(body) & 255])
+            with self.assertRaises(VphbError):
+                VphbStatus(raw)
+
     def test_every_single_byte_corruption_rejected_including_unknown_tail(self):
-        for original in (REFERENCE, OWNER):
+        for original in (REFERENCE, OWNER, MANYI_8KW):
             for offset in range(len(original)):
                 raw = bytearray(original)
                 raw[offset] ^= 1

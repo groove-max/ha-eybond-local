@@ -17,6 +17,7 @@ from custom_components.eybond_local.models import RuntimeSnapshot
 from custom_components.eybond_local.payload.pi30 import Pi30Error
 from custom_components.eybond_local.runtime.hub.management import HubManagementMixin
 from test_pi30_capability_acquisition import _saved_binding, _session, QPIRI
+from test_pi30_driver import VMII_11K_QPIRI
 
 
 class _Hub(HubManagementMixin):
@@ -98,6 +99,14 @@ class Pi30SettingReadbackTests(unittest.IsolatedAsyncioTestCase):
         await self.hub.async_refresh()
         await self.hub.async_refresh()
         self.assertEqual(self.session.request.await_count, 3)
+
+    async def test_vmii_rating_survives_normal_setting_confirmation(self):
+        self.inverter.model_name = "VMII-1000"
+        reply = VMII_11K_QPIRI.replace("2 40 060", "2 20 060")
+        self.session.request.side_effect = lambda cmd: "ACK" if cmd == "MUCHGC020" else reply
+        self.assertEqual(await self.hub.async_write_capability("max_ac_charging_current", "20 A"), "20 A")
+        self.assertEqual(self.hub.values["output_rating_active_power"], 11000)
+        self.assertEqual(self.hub.values["output_rating_apparent_power"], 11000)
 
     async def test_ack_old_value_is_not_success_and_write_is_not_repeated(self):
         with self.assertRaisesRegex(RuntimeError, "write_not_confirmed"):

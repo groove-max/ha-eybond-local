@@ -39,6 +39,7 @@ from ..payload.ascii_line import (
     parse_ascii_line_response,
     parse_space_fields,
 )
+from ..payload.modbus import to_signed_16
 from .base import InverterDriver
 from .support_probe import SupportProbeRequest
 from .command_support import (
@@ -1052,9 +1053,7 @@ async def _async_collect_eybond_g_ascii_bms_values(
         _set_scaled_float_unless_unavailable(
             values, "bms_voltage", fields, 2, divisor=10.0
         )
-        _set_scaled_float_unless_unavailable(
-            values, "bms_current", fields, 3, divisor=100.0
-        )
+        _apply_gbms_current(values, fields[3])
         _set_scaled_float_unless_unavailable(
             values, "bms_temperature", fields, 4, divisor=10.0
         )
@@ -1073,6 +1072,33 @@ async def _async_collect_eybond_g_ascii_bms_values(
         _set_scaled_float_unless_unavailable(
             values, "bms_constant_voltage_point", fields, 11, divisor=10.0
         )
+
+
+def _apply_gbms_current(values: dict[str, Any], field: str) -> None:
+    """Decode the signed centiamp word before the runtime merges older samples."""
+
+    try:
+        raw = int(_clean_numeric_field(field))
+    except ValueError:
+        return
+    # Ignore unavailable/reserved words rather than turning e.g. 65535 into
+    # a small discharge. Some firmware already prints a negative decimal.
+    if not -32768 < raw < 0xFFFF or raw in (0x7FFF, 0x8000):
+        return
+    current = to_signed_16(raw) / 100.0
+    values["bms_current"] = current
+
+    # On charge-only GPDAT0/GBAT variants both fields read zero on discharge
+    # (#70). Use only a fresh, corroborated discharge, never infer the sign
+    # from Battery mode alone: PV can charge the pack in this mode too.
+    if (
+        current < 0
+        and values.get("battery_current") == 0
+        and values.get("operating_mode") == "Battery"
+        and values.get("gdat0_operating_mode_code") in (None, "5")
+        and values.get("bms_voltage", 0) > 0
+    ):
+        values["battery_current"] = current
 
 
 async def _async_collect_g_ascii_capability_readbacks(

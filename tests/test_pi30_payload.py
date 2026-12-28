@@ -98,6 +98,21 @@ class Pi30PayloadTests(unittest.TestCase):
         self.assertEqual(values["operation_logic_code"], 10)
         self.assertEqual(values["max_discharging_current"], 22)
 
+    def test_qpiri_dash_is_only_a_placeholder_for_the_parallel_limit(self) -> None:
+        fields = (
+            "230.0 13.0 230.0 50.0 13.0 3000 3000 24.0 24.5 24.0 "
+            "28.2 27.2 2 15 30 1 1 2 0 01 1 0 27.5 0 0"
+        ).split()
+        for token, expected in (("0", 0), ("1", 1), ("2.0", 2), ("-", None)):
+            fields[18] = token
+            with self.subTest(token=token):
+                self.assertEqual(parse_qpiri(" ".join(fields))["parallel_max_num"], expected)
+        for index, token in ((18, "--"), (6, "-"), (7, "-"), (19, "-")):
+            bad = fields.copy()
+            bad[index] = token
+            with self.subTest(index=index, token=token), self.assertRaises(ValueError):
+                parse_qpiri(" ".join(bad))
+
     def test_parse_qpigs_decodes_live_layout_and_derives_pv_power(self) -> None:
         values = parse_qpigs(
             "239.5 49.9 239.5 49.9 0927 0924 015 396 26.60 000 100 0028 002.2 315.9 00.00 00000 00010000 00 00 00665 000"
@@ -107,6 +122,20 @@ class Pi30PayloadTests(unittest.TestCase):
         self.assertEqual(values["battery_voltage"], 26.6)
         self.assertEqual(values["pv_input_current"], 2.2)
         self.assertEqual(values["pv_input_power"], 695.0)
+        self.assertEqual(values["inverter_bus_temperature"], 28)
+
+    def test_qpigs_preserves_unscaled_temperature_without_guessing_a_divisor(self) -> None:
+        fields = (
+            "236.0 50.0 236.0 50.0 0531 0438 017 450 27.22 000 100 "
+            "0368 0000 000.0 26.54 00000 10011101"
+        ).split()
+        for raw, celsius in (("0000", 0), ("0028", 28), ("0199", 199), ("0200", None), ("0368", None)):
+            fields[11] = raw
+            with self.subTest(raw=raw):
+                values = parse_qpigs(" ".join(fields))
+                self.assertEqual(values["inverter_bus_temperature_raw"], int(raw))
+                self.assertEqual(values["inverter_bus_temperature"], celsius)
+                self.assertEqual(values["status_bits_raw"], "10011101")
 
     def test_parse_protocol_and_identity_fields(self) -> None:
         self.assertEqual(parse_protocol_id("PI30"), {"protocol_id": "PI30"})

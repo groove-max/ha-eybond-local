@@ -1,7 +1,7 @@
 """Experimental read-only VPHB/099E status payload inside EyeBond FC4.
 
 The vendor's devcode 2462 XML describes the common 66-byte payload window.
-Offsets below include the five-byte VPHB header. Neither packet's extension
+Offsets below include the five-byte VPHB header. No observed extension
 is needed for the mapped fields. See ADDING_DRIVERS.md for provenance.
 """
 
@@ -15,7 +15,7 @@ from ..link_transport import PayloadLinkTransport, async_send_payload
 
 PROTOCOL_ID = "EYBOND_099E_VPHB"
 STATUS_REQUEST = bytes.fromhex("434d534706494e562d48420d")
-OBSERVED_FRAME_LENGTHS = (78, 84)
+OBSERVED_FRAME_LENGTHS = (78, 84, 86)
 _FIELDS = (
     ("grid_voltage", 17, 2, 10),
     ("grid_frequency", 19, 2, 10),
@@ -88,7 +88,7 @@ class VphbStatus:
             raise VphbError("vphb_response_length")
         if self.raw[:4] != b"VPHB":
             raise VphbError("vphb_response_prefix")
-        # True for both independent samples; not a claim about other variants.
+        # Observed in each supported envelope; not a claim about other variants.
         if self.raw[4] != len(self.raw) - 5:
             raise VphbError("vphb_length_byte")
         if sum(self.raw[5:-1]) & 0xFF != self.raw[-1]:

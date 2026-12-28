@@ -306,8 +306,10 @@ original bytes, **before redaction**. The `099E` 72-byte length is a nominal
 layout, not a vendor-enforced length check. A second, explicit 84-byte layout
 matches the reply captured in [issue #82](https://github.com/groove-max/ha-eybond-local/issues/82#issuecomment-6686294107),
 including its observed `VPHB` + `4F` prefix and checksum over the entire 78-byte
-body. The report distinguishes the vendor parser's 66-byte body from the
-12-byte extension; it does not truncate the reply or accept arbitrary lengths.
+body. The 86-byte reply from [issue #121](https://github.com/groove-max/ha-eybond-local/issues/121)
+must start with `VPHB` + `51` (hex) and pass the checksum over all 80 body
+bytes. The report distinguishes the vendor parser's 66-byte body from the
+12- or 14-byte extension; it does not truncate the reply or accept arbitrary lengths.
 These are structural leads only: field meanings and general physical-device
 compatibility remain unverified, and the extension has no decoded meaning yet.
 No match does not rule out another firmware variant, and multiple matches

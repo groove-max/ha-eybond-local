@@ -4,12 +4,13 @@
 
 [English](README.md) · [Документація](https://groove-max.github.io/ha-eybond-local/uk/) · [Сумісність](docs/user/COMPATIBILITY.uk.md) · [Допомога](docs/user/HELP.uk.md)
 
-[![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=groove-max&repository=ha-eybond-local&category=integration)
 [![Останній реліз](https://img.shields.io/github/v/release/groove-max/ha-eybond-local?label=latest)](https://github.com/groove-max/ha-eybond-local/releases/latest)
 [![Validate](https://github.com/groove-max/ha-eybond-local/actions/workflows/validate.yml/badge.svg)](https://github.com/groove-max/ha-eybond-local/actions/workflows/validate.yml)
 [![Ліцензія MPL 2.0](https://img.shields.io/badge/License-MPL_2.0-brightgreen.svg)](LICENSE)
 
-[![Відкрити в HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=groove-max&repository=ha-eybond-local&category=integration)
+<!-- ha-marketplace:exclude-start -->
+[![Відкрити EyeBond Local у Marketplace або HACS](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=groove-max&repository=ha-eybond-local&category=integration)
+<!-- ha-marketplace:exclude-end -->
 
 <a id="чи-підходить-інтеграція-для-мого-інвертора"></a>
 <a id="що-вміє-інтеграція"></a>
@@ -31,9 +32,13 @@
 
 **Інтеграція вже є?** [Оновіть її та перевірте автоматизації з RC1](docs/user/INSTALLATION.uk.md#upgrade). Залиште наявний запис і пропустіть кроки першого підключення нижче.
 
-1. У **HACS → Користувацькі репозиторії** додайте `https://github.com/groove-max/ha-eybond-local` як **Integration**. Завантажте EyeBond Local. Можна також [встановити вручну](docs/user/INSTALLATION.uk.md).
-2. Перезапустіть Home Assistant. Відкрийте **Налаштування → Пристрої та служби → Додати інтеграцію → EyeBond Local**.
-3. Оберіть мережу, з якої доступний колектор, і запустіть пошук. Додайте знайдений колектор та зачекайте, поки HA визначить інвертор. Перш ніж вмикати керування, порівняйте показання панелей, батареї, навантаження й мережі з дисплеєм.
+<!-- ha-marketplace:exclude-start -->
+У HA 2026.11 і новіших версіях скористайтеся **Налаштування → Marketplace**, у старіших — **HACS**. [Відкрийте EyeBond Local](https://my.home-assistant.io/redirect/hacs_repository/?owner=groove-max&repository=ha-eybond-local&category=integration), за потреби підтвердьте додавання користувацького репозиторію та встановіть інтеграцію. [Інші способи встановлення](docs/user/INSTALLATION.uk.md).
+<!-- ha-marketplace:exclude-end -->
+
+Після встановлення перезапустіть HA, якщо система про це попросить. Якщо налаштування не відкриється автоматично, перейдіть до **Налаштування → Пристрої та служби → Додати інтеграцію → EyeBond Local**.
+
+Оберіть мережу, з якої доступний колектор, і запустіть пошук. Додайте знайдений колектор та зачекайте, поки HA визначить інвертор. Перш ніж вмикати керування, порівняйте показання панелей, батареї, навантаження й мережі з дисплеєм.
 
 [Остання опублікована версія](https://github.com/groove-max/ha-eybond-local/releases/latest) · [Опис релізів](https://github.com/groove-max/ha-eybond-local/releases). Навіть у звичайному каналі релізів RC — це кандидат, а не фінальна версія 0.3.0.
 

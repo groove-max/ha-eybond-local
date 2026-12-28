@@ -26,13 +26,13 @@
       "en": {
         "source": "docs/user/INSTALLATION.md",
         "label": "Install & update",
-        "title": "Install EyeBond Local with HACS or manually",
+        "title": "Install EyeBond Local via Marketplace, HACS or manually",
         "description": "Install EyeBond Local, upgrade from RC1, check the installed build and existing automations, or return to a previous release."
       },
       "uk": {
         "source": "docs/user/INSTALLATION.uk.md",
         "label": "Встановлення",
-        "title": "Встановлення EyeBond Local через HACS або вручну",
+        "title": "Встановлення EyeBond Local через Marketplace, HACS або вручну",
         "description": "Встановіть EyeBond Local або оновіть RC1. Перевірте збірку й наявні автоматизації та дізнайтеся, як повернутися до попередньої версії."
       }
     },

@@ -4,10 +4,16 @@
   "after_dependencies": [
     "bluetooth"
   ],
+  "categories": [
+    "energy.solar_batteries"
+  ],
   "codeowners": [
     "@groove-max"
   ],
   "config_flow": true,
+  "connectivity": [
+    "network"
+  ],
   "dependencies": [
     "http"
   ],
@@ -18,5 +24,5 @@
   "requirements": [
     "bleak>=0.22.3"
   ],
-  "version": "0.3.0-rc.2"
+  "version": "0.3.0-rc.3"
 }

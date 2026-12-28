@@ -171,6 +171,25 @@ _PI30_SUPPORT_PROBE_COMMANDS: tuple[str, ...] = (
 _PI30_SERIAL_QUERY_TIMEOUT = 4.0
 
 
+def _correct_truncated_vmii_ratings(values: dict[str, Any], model_number: object) -> None:
+    """Correct only the corroborated 11 kW QMN + QPIRI signature (#109)."""
+
+    # The 25-field firmware reports 1000 in BOTH rating fields. The installation
+    # rating is 11 kW, consistent with the 230 V / 47.8 A nameplate pair. Never
+    # derive watts from VA, live load, or the model string alone.
+    if (
+        model_number == "VMII-1000"
+        and values.get("qpiri_field_count") == 25
+        and values.get("input_rating_voltage") == values.get("output_rating_voltage") == 230
+        and values.get("input_rating_current") == values.get("output_rating_current") == 47.8
+        and values.get("battery_rating_voltage") == 48
+        and values.get("output_rating_apparent_power") == values.get("output_rating_active_power") == 1000
+    ):
+        for key in ("output_rating_apparent_power", "output_rating_active_power"):
+            values[f"pi30_reported_{key}"] = values[key]
+            values[key] = 11000
+
+
 @dataclass(slots=True)
 class _PendingSettingReadback:
     """Two fresh reads for the hub's two confirmation passes, never a write retry."""
@@ -425,7 +444,9 @@ class Pi30Driver(InverterDriver):
         """
 
         reported_model = candidate.details.get("model_number")
-        power = candidate.details.get("output_rating_active_power")
+        power = candidate.details.get(
+            "pi30_reported_output_rating_active_power", candidate.details.get("output_rating_active_power")
+        )
         if (
             not isinstance(reported_model, str)
             or not reported_model.strip()
@@ -435,7 +456,10 @@ class Pi30Driver(InverterDriver):
             or power <= 0
         ):
             return False
-        fallback = catalog_power_model_name(protocol_key=self.key, values=candidate.details)
+        # A probe without QMN could only have used the original wire rating.
+        fallback = catalog_power_model_name(
+            protocol_key=self.key, values={"output_rating_active_power": power},
+        )
         return current.model_name == fallback and candidate.model_name != fallback
 
     async def async_probe(self, transport, target: ProbeTarget) -> DetectedInverter | None:
@@ -469,6 +493,7 @@ class Pi30Driver(InverterDriver):
             resolution=probe.resolution,
             values=config_values,
         )
+        _correct_truncated_vmii_ratings(config_values, config_values.get("model_number"))
         profile_name = surface.profile_name
         schema_name = surface.register_schema_name
         profile = load_driver_profile(profile_name)
@@ -564,6 +589,12 @@ class Pi30Driver(InverterDriver):
         removed_keys |= periodic_removed
         for key in periodic_removed:
             values.pop(key, None)
+        # Both periodic refresh and post-write verification can deliver a
+        # fresh QPIRI. A restored binding may only retain the QMN name.
+        if "qpiri_field_count" in values:
+            _correct_truncated_vmii_ratings(
+                values, inverter.details.get("model_number") or inverter.model_name,
+            )
         diagnostics.update(periodic_diagnostics)
         diagnostics.update(charge_current_acquisition_diagnostics(runtime_state))
         # The recurring telemetry estimate must not learn the cost of optional

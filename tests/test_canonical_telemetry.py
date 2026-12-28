@@ -450,6 +450,29 @@ class CanonicalTelemetryTests(unittest.TestCase):
         self.assertEqual(values["grid_to_battery_power"], 94.0)
         self.assertEqual(values["grid_to_home_power"], 109.0)
 
+    def test_direct_pv_charge_wins_over_utility_flag_without_crediting_pv_twice(self):
+        # PR #68: missing grid power is not an independent measurement of zero.
+        for load, pv, charge, direct, pv_bat, grid_bat, grid_home in (
+            (409, 850, 560, 560, 560, 0, 119),
+            (1200, 1000, 300, 300, 300, 0, 500),
+            (1200, 1000, 500, 300, 300, 200, 500),
+            (1200, 1000, 300, None, 0, 300, 200),
+            (1200, 1000, 300, 0, 0, 300, 200),
+            (1200, 1000, 300, 450, 300, 0, 500),
+            (1200, 200, 300, 450, 200, 100, 1200),
+        ):
+            with self.subTest(load=load, pv=pv, charge=charge, direct=direct):
+                values = dict(grid_voltage=230, output_power=load, pv_power=pv,
+                              battery_power=charge, power_flow_charge_source_state="Utility")
+                if direct is not None:
+                    values["pv_charging_power"] = direct
+                apply_canonical_measurements("modbus_smg", values)
+                self.assertEqual(values["pv_to_battery_power"], pv_bat)
+                self.assertEqual(values["grid_to_battery_power"], grid_bat)
+                self.assertEqual(values["grid_to_home_power"], grid_home)
+                self.assertEqual(values["pv_to_home_power"] + grid_home, load)
+                self.assertNotIn("grid_power", values)
+
     def test_reported_baikal_tesla_pv_charge_is_not_reallocated_to_grid(self) -> None:
         # pavelrzn fork docs, 2026-10-19: synthetic replay of the reported
         # measurements, not a support capture or proof of the OEM fingerprint.
