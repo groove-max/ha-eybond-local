@@ -28,6 +28,18 @@ jobs:
         uses: actions/checkout@v6
       - name: Hassfest validation
         uses: home-assistant/actions/hassfest@master
+      # The official action does not expose its log or fail on warnings.
+      # Reuse its local image and enforce the same brand policy as hacs/default.
+      - name: Reject Hassfest brand warnings
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$GITHUB_WORKSPACE:/github/workspace:ro" \
+            ghcr.io/home-assistant/hassfest:latest 2>&1 | tee "$RUNNER_TEMP/hassfest.log"
+          if grep -Fq '[WARNING] [BRAND_IMAGES]' "$RUNNER_TEMP/hassfest.log"; then
+            echo "::error::Resolve brand image warnings before publishing to HACS."
+            exit 1
+          fi
 
   # Failure boundary 1: the STUB-BASED unit suite. It never installs Home
   # Assistant -- the suite runs against the fake `homeassistant.*` modules that
