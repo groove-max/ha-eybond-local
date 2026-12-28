@@ -10,7 +10,7 @@ import pytest
 from homeassistant.config_entries import ConfigEntryDisabler
 from homeassistant.core import State
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry, mock_restore_cache
+from ha_test_helpers import MockConfigEntry, mock_restore_cache
 
 from custom_components.eybond_local.canonical_telemetry import project_canonical_telemetry
 from custom_components.eybond_local.const import DOMAIN

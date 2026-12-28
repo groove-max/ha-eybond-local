@@ -8,7 +8,7 @@ from homeassistant.components.number import DATA_COMPONENT
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from ha_test_helpers import MockConfigEntry
 
 from custom_components.eybond_local.drivers.capability_codec import encode_capability_words
 from custom_components.eybond_local.metadata.profile_loader import load_driver_profile

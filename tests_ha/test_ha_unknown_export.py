@@ -7,9 +7,13 @@ from types import SimpleNamespace
 import pytest
 from homeassistant.core import State
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers import restore_state as rs
 from homeassistant.helpers.json import json_bytes
-from pytest_homeassistant_custom_component.common import MockConfigEntry, mock_restore_cache
+from ha_test_helpers import (
+    MockConfigEntry,
+    async_mock_restore_state_shutdown_restart,
+    mock_restore_cache,
+    mock_restore_cache_with_extra_data,
+)
 
 from custom_components.eybond_local.canonical_telemetry import project_canonical_telemetry
 from custom_components.eybond_local.const import DOMAIN
@@ -59,14 +63,15 @@ async def test_export_gap_reload_recovery_and_day_rollover(hass, fake_runtime, m
         "sensor", DOMAIN, f"{entry.entry_id}_estimated_grid_export_energy_daily",
         config_entry=entry, suggested_object_id="retained_export", disabled_by=None,
     )
-    mock_restore_cache(hass, [State(daily.entity_id, restored_state, {
+    initial = State(daily.entity_id, restored_state, {
         "period_key": now.date().isoformat(),
         "unit_of_measurement": "kWh",
-    })])
+    })
     if restored_state == "unavailable":
-        rs.async_get(hass).last_states[daily.entity_id].extra_data = rs.RestoredExtraData({
-            "accumulated_kwh": 12.5, "period_key": now.date().isoformat(),
-        })
+        extra = {"accumulated_kwh": 12.5, "period_key": now.date().isoformat()}
+        mock_restore_cache_with_extra_data(hass, [(initial, extra)])
+    else:
+        mock_restore_cache(hass, [initial])
 
     async def update():
         await entry.runtime_data.async_refresh()
@@ -95,12 +100,14 @@ async def test_export_gap_reload_recovery_and_day_rollover(hass, fake_runtime, m
     # state, whose unavailable form deliberately omits custom attributes.
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
-    cache = rs.async_get(hass)
-    stored = cache.last_states[daily.entity_id]
+    cache = await async_mock_restore_state_shutdown_restart(hass)
+    (stored,) = [
+        item for item in cache.async_get_stored_states()
+        if item.state.entity_id == daily.entity_id
+    ]
     assert stored.state.state == "unavailable"
     payload = json.loads(json_bytes(stored.as_dict()))
     assert payload["extra_data"]["accumulated_kwh"] == 13
-    cache.last_states[daily.entity_id] = rs.StoredState.from_dict(payload)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     export = 1000

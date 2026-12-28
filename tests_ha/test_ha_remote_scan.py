@@ -88,7 +88,7 @@ async def test_manual_flow_keeps_local_listener_separate_from_advertised_callbac
 
 async def test_disabled_entry_releases_nat_scan_route_but_not_durable_identity(hass):
     from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from ha_test_helpers import MockConfigEntry
     from custom_components.eybond_local.models import CollectorCandidate, CollectorInfo, OnboardingResult
 
     entry = MockConfigEntry(

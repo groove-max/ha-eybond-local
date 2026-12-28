@@ -4,8 +4,8 @@
 # tests`). It deliberately does NOT install Home Assistant: ~12 modules under
 # tests/ inject fake `homeassistant.*` packages into sys.modules, so the suite
 # must run against those fakes, not a real install. The real Home Assistant
-# lifecycle is covered by a separate failure boundary, the `ha-runtime-tests`
-# matrix (requirements-test-ha-2026.2.txt / requirements-test-ha-2026.9.txt).
+# lifecycle is covered by separate HA jobs using requirements-test-ha-2026.2.txt
+# and requirements-test-ha-2026.12.txt.
 #
 # Why exactly these two are enough: the fakes cover `homeassistant.*`, but they
 # do NOT cover the two genuine third-party libraries the production modules

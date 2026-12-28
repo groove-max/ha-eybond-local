@@ -17,7 +17,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from ha_test_helpers import MockConfigEntry
 
 from custom_components.eybond_local.const import (
     CONF_ENTRY_ROLE,
@@ -292,8 +292,11 @@ async def test_device_registry_updates_are_scoped_and_deprecation_free(
     before = {e.entity_id: e.unique_id for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)}
     coordinator.async_sync_device_registry()
     assert coordinator.device_registry_diagnostics()["topology_status"] == "ok"
-    assert "via_device" not in coordinator.inverter_device_info()
-    assert coordinator.inverter_device_info()["via_device_id"] == collector.id
+    info = coordinator.inverter_device_info()
+    # New HA returns a dataclass. Its mapping compatibility methods are deprecated.
+    fields = info if isinstance(info, dict) else info.as_dict()
+    assert "via_device" not in fields
+    assert fields["via_device_id"] == collector.id
     assert registry.async_get(foreign.id).model == "Must remain unchanged"
     after = {e.entity_id: e.unique_id for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)}
     assert before == after

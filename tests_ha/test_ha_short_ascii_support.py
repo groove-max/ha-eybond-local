@@ -8,7 +8,7 @@ from pathlib import Path
 import zipfile
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from ha_test_helpers import MockConfigEntry
 
 from custom_components.eybond_local.const import DOMAIN
 from custom_components.eybond_local.drivers.eybond_short_ascii import EybondShortAsciiDriver

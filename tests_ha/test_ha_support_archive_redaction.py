@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from zipfile import ZipFile
 
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from ha_test_helpers import MockConfigEntry
 
 from custom_components.eybond_local.const import DOMAIN
 from custom_components.eybond_local.drivers.probe_evidence import DriverProbeEvidence, ProbeActionFailure

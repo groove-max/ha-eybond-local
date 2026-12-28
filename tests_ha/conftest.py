@@ -1,8 +1,7 @@
 """Fixtures for the REAL Home Assistant integration tests.
 
-Everything here talks to the genuine `homeassistant` package via
-pytest-homeassistant-custom-component. Nothing in `tests/` is importable from
-this suite by design: those modules install fake `homeassistant.*` packages into
+Both plugin versions exercise the genuine `homeassistant` package. Nothing in
+`tests/` is importable from this suite: those modules install fake `homeassistant.*` packages into
 `sys.modules`, which is precisely what this job must not do.
 
 Only EXTERNAL boundaries are faked -- the device/transport runtime and host
@@ -13,6 +12,7 @@ manager, platform forwarding, unload) always runs for real.
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 from pathlib import Path
 import sys
 from typing import Any
@@ -25,7 +25,48 @@ for _path in (str(REPO_ROOT), str(HERE)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-pytest_plugins = ("pytest_homeassistant_custom_component",)
+from ha_test_helpers import OFFICIAL_PLUGIN  # noqa: E402
+
+
+@pytest.fixture
+def hass_config_dir(tmp_path) -> str:
+    """Each test gets actual isolated disk storage, including durable journals.
+
+    HA's ordinary mocked storage does not intercept our fsync-backed files.
+    Sharing the plugin's default config directory leaks holds between tests.
+    """
+    return str(tmp_path)
+
+
+@pytest.fixture
+def isolated_hass_factory(monkeypatch, hass_config_dir):
+    """Only the legacy plugin needs help to use the per-test directory."""
+    if OFFICIAL_PLUGIN:
+        # The official hass fixture consumes hass_config_dir directly.
+        return
+
+    from pytest_homeassistant_custom_component import plugins
+
+    original = plugins.async_test_home_assistant
+
+    @asynccontextmanager
+    async def isolated(*args, **kwargs):
+        kwargs.setdefault("config_dir", hass_config_dir)
+        async with original(*args, **kwargs) as instance:
+            yield instance
+
+    monkeypatch.setattr(plugins, "async_test_home_assistant", isolated)
+
+
+@pytest.fixture
+async def hass(isolated_hass_factory, hass, hass_config_dir):
+    """Install disk isolation BEFORE the parent HA fixture constructs HA.
+
+    Older enable_custom_integrations depends on hass, so an unrelated autouse
+    isolation fixture would run too late. Preserve the plugin's real lifecycle.
+    """
+    assert hass.config.config_dir == hass_config_dir
+    yield hass
 
 from synthetic import (  # noqa: E402  (needs the sys.path bootstrap above)
     SYNTHETIC_BROADCAST,
@@ -54,20 +95,10 @@ def isolated_listener_loop(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations):
-    """Let Home Assistant load `custom_components/eybond_local` for real."""
-
-    yield
-
-
-@pytest.fixture(autouse=True)
-def isolated_persistent_config(hass, tmp_path, monkeypatch):
-    """Each synthetic HA owns its disk, including holds that must survive unload.
-
-    Never clear safety files as teardown: a new test models another installation,
-    while reload/restart tests keep the same directory within their own case.
-    """
-    monkeypatch.setattr(hass.config, "config_dir", str(tmp_path))
+def auto_enable_custom_integrations(request):
+    """The official plugin enables custom integrations by default."""
+    if not OFFICIAL_PLUGIN:
+        request.getfixturevalue("enable_custom_integrations")
 
 
 @pytest.fixture(autouse=True)

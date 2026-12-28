@@ -3,7 +3,7 @@ from dataclasses import replace
 
 import pytest
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from ha_test_helpers import MockConfigEntry
 
 from custom_components.eybond_local.const import DOMAIN
 from custom_components.eybond_local.drivers.pi30 import Pi30Driver

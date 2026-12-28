@@ -7,7 +7,7 @@ import zipfile
 
 import pytest
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from ha_test_helpers import MockConfigEntry
 
 from custom_components.eybond_local.const import DOMAIN
 from custom_components.eybond_local.drivers.eybond_099e import Eybond099EDriver
@@ -18,11 +18,12 @@ from synthetic import SYNTHETIC_COLLECTOR_IP, SYNTHETIC_COLLECTOR_PN, SYNTHETIC_
 
 
 @pytest.mark.parametrize("mode", ["read_only", "full"])
-async def test_manual_099e_entities_archive_failure_and_reload(hass, fake_runtime, monkeypatch, mode):
+@pytest.mark.parametrize("issue", [82, 121])
+async def test_manual_099e_entities_archive_failure_and_reload(hass, fake_runtime, monkeypatch, mode, issue):
     from conftest import FakeRuntimeManager
 
     fixture = json.loads((Path(__file__).parents[1] /
-                          "tests/fixtures/protocol_candidates/issue82_099e_status.json").read_text())
+                          f"tests/fixtures/protocol_candidates/issue{issue}_099e_status.json").read_text())
     response = bytes.fromhex(fixture["response_hex"])
 
     class Transport:
@@ -83,6 +84,9 @@ async def test_manual_099e_entities_archive_failure_and_reload(hass, fake_runtim
         "load_percent": 4, "temperature": 22,
         "pv_voltage": 0, "solar_charger_temperature": 16, "controller_charging_current": 0,
     }
+    if issue == 121:
+        expected.update(output_voltage=230.4, battery_soc=56, load_percent=1,
+                        temperature=26, solar_charger_temperature=23)
     ids = {key: entity_id(key) for key in expected}
     for key, value in expected.items():
         assert ids[key] is not None
