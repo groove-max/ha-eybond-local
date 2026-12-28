@@ -229,6 +229,11 @@ class ParseReportedBaudTests(unittest.TestCase):
     def test_parses_bare_and_framed_values(self) -> None:
         self.assertEqual(parse_reported_baud("9600"), 9600)
         self.assertEqual(parse_reported_baud("115200,8,1,NONE"), 115200)
+        self.assertEqual(parse_reported_baud("9600\r\n"), 9600)
+        self.assertEqual(parse_reported_baud("2400-8-1-0"), 2400)
+        self.assertEqual(parse_reported_baud("9600-8-1-0\x00\r\n"), 9600)
+        for bad in ("2400-", "2400-8-1-0-extra", "2400,8-1-0", "2400,garbage", "9" * 5000):
+            self.assertIsNone(parse_reported_baud(bad))
         self.assertIsNone(parse_reported_baud(""))
         self.assertIsNone(parse_reported_baud("NONE,8"))
         self.assertIsNone(parse_reported_baud("0"))

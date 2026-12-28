@@ -48,6 +48,7 @@ from .collector_wire import (
     SET_SERIAL_BAUDRATE,
     SET_SERVER_ENDPOINT,
     decode_reboot_required,
+    parse_reported_baud,
 )
 
 _AT_ENDPOINT_COMMAND = "CLDSRVHOST1"
@@ -190,6 +191,7 @@ class CollectorManagementCapabilities:
     write_endpoint: bool = False
     apply_changes: bool = False
     reboot: bool = False
+    write_uart: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -401,6 +403,7 @@ class FramedCollectorManagementAdapter(CollectorManagementAdapter):
             write_endpoint=True,
             apply_changes=True,
             reboot=True,
+            write_uart=True,
         )
 
     def _resolve_transport(self) -> object:
@@ -456,6 +459,10 @@ class FramedCollectorManagementAdapter(CollectorManagementAdapter):
             raise CollectorManagementCommandError(
                 f"collector_query_wrong_parameter:expected={parameter}:got={got_parameter}"
             )
+        if parameter == QUERY_SERIAL_BAUDRATE and not response.data.isascii():
+            # The generic display text drops non-ASCII bytes. A corrupt
+            # readback must not turn into a valid speed by losing a byte.
+            raise CollectorManagementConfirmationError("collector_uart_readback_invalid")
         return str(getattr(response, "text", "") or "").strip().strip("\x00")
 
     async def async_read_verification_endpoint(self) -> str:
@@ -653,6 +660,7 @@ class FramedCollectorManagementAdapter(CollectorManagementAdapter):
             type(baudrate) is not str
             or not baudrate
             or baudrate != baudrate.strip()
+            or not baudrate.isascii()
             or not baudrate.isdecimal()
         ):
             raise TypeError("collector_uart_baudrate_invalid")
@@ -669,7 +677,7 @@ class FramedCollectorManagementAdapter(CollectorManagementAdapter):
                 f"status={response.status}"
             )
         readback = await self._query_confirmed(session, QUERY_SERIAL_BAUDRATE)
-        if readback.split(",", 1)[0].strip() != baudrate:
+        if str(parse_reported_baud(readback)) != baudrate:
             raise CollectorManagementConfirmationError(
                 "collector_uart_readback_mismatch"
             )

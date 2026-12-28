@@ -259,16 +259,49 @@ class FramedCollectorManagementAdapterTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn((FC_SET_COLLECTOR, bytes((34,)) + b"9600"), transport.calls)
         self.assertIn((FC_QUERY_COLLECTOR, bytes((34,))), transport.calls)
 
+    async def test_uart_numeric_tuple_requires_matching_readback(self) -> None:
+        class NumericTuple(_FakeFramedTransport):
+            async def async_send_collector(self, **kwargs):
+                frame, payload = await super().async_send_collector(**kwargs)
+                if kwargs["fcode"] == FC_QUERY_COLLECTOR:
+                    return frame, bytes((0, 34)) + b"9600-8-1-0"
+                return frame, payload
+
+        adapter = self._adapter(NumericTuple())
+        self.assertEqual(await adapter.async_set_uart_baudrate("9600"), "9600-8-1-0")
+        with self.assertRaisesRegex(CollectorManagementConfirmationError, "readback_mismatch"):
+            await adapter.async_set_uart_baudrate("2400")
+
     async def test_uart_baudrate_rejects_malformed_value_before_wire(self) -> None:
         transport = _FakeFramedTransport()
-        for malformed in ("", " 9600", "9600 ", "9k6", 9600, True, None):
+        for malformed in ("", " 9600", "9600 ", "9k6", "９６００", 9600, True, None):
             with self.subTest(malformed=malformed):
                 with self.assertRaises(TypeError):
                     await self._adapter(transport).async_set_uart_baudrate(malformed)
         self.assertEqual(transport.calls, [])
 
+    async def test_uart_write_rejects_nak_and_corrupt_readback_without_retry(self) -> None:
+        transport = _FakeFramedTransport()
+        transport.set_status = 1
+        with self.assertRaises(CollectorManagementConfirmationError):
+            await self._adapter(transport).async_set_uart_baudrate("9600")
+        self.assertEqual(transport.calls, [(FC_SET_COLLECTOR, b"\x229600")])
+
+        class CorruptReadback(_FakeFramedTransport):
+            async def async_send_collector(self, **kwargs):
+                frame, payload = await super().async_send_collector(**kwargs)
+                if kwargs["fcode"] == FC_QUERY_COLLECTOR:
+                    return frame, b"\x00\x2296\xff00"
+                return frame, payload
+
+        transport = CorruptReadback()
+        with self.assertRaisesRegex(CollectorManagementConfirmationError, "readback_invalid"):
+            await self._adapter(transport).async_set_uart_baudrate("9600")
+        self.assertEqual(transport.calls, [(FC_SET_COLLECTOR, b"\x229600"), (FC_QUERY_COLLECTOR, b"\x22")])
+
     async def test_capabilities(self) -> None:
         caps = FramedCollectorManagementAdapter(lambda: None).capabilities
+        self.assertTrue(caps.write_uart)
         self.assertTrue(caps.read_endpoint_state)
         self.assertTrue(caps.write_endpoint)
         self.assertTrue(caps.apply_changes)
@@ -377,6 +410,7 @@ class AtTextCollectorManagementAdapterTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_capabilities(self) -> None:
         caps = AtTextCollectorManagementAdapter(lambda: None).capabilities
+        self.assertFalse(caps.write_uart)
         self.assertTrue(caps.read_endpoint_state)
         self.assertTrue(caps.write_endpoint)
         self.assertTrue(caps.apply_changes)

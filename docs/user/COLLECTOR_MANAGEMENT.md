@@ -163,6 +163,26 @@ listener or Wi-Fi settings.
 - A wrong speed can leave the collector online while all inverter entities
   become unavailable. Return to this screen and restore the previous speed.
 
+For a **factory collector**, open **Configure → Change inverter UART speed**.
+The collector must already be bound to this entry and use framed EyeBond
+management. The inverter does not need to be identified yet. AT-only sessions
+do not offer this action.
+
+1. Note the current speed. If it cannot be read, use **Refresh UART status**.
+   The integration does not use a cached value to authorize a change.
+2. In Auto or Full control mode, choose the required speed, select **Save UART
+   speed** and confirm. Read-only mode allows a status check only.
+3. Check the inverter readings. The integration sends one speed change
+   (FC3 parameter 34) and checks the collector's reply by reading the speed
+   back (FC2 parameter 34). It does not restart the collector. If the change
+   cannot be confirmed, refresh the status before doing anything else.
+
+Some factory firmware reverts to a different speed after a restart. Check
+the speed again if readings stop. Home Assistant does not rewrite it on
+reconnect or scan other speeds on a factory collector. For the
+[MANYI 8 kW / 48 V in #121](https://github.com/groove-max/ha-eybond-local/issues/121),
+the owner reported replies at `9600` and silence at `2400`.
+
 ESP EyeBond Collector exposes this action when its platform supports runtime
 UART changes. BK72xx/LibreTiny builds require changing `baud_rate:` in the
 ESPHome YAML and reflashing instead; the options screen reports that limitation.

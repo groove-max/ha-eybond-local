@@ -25,6 +25,7 @@ from ...collector.collector_wire import (
     QUERY_WIFI_SCAN_LIST,
     SET_TARGET_PASSWORD,
     SET_TARGET_SSID,
+    parse_reported_baud,
 )
 from ...connection.branch_registry import get_connection_branch
 from ...connection.connection_policy import (
@@ -529,7 +530,7 @@ class RuntimeOptionsMixin:
         self,
         user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
-        if not self._collector_capabilities().uart_management:
+        if not self._collector_uart_menu_available():
             return await self.async_step_init()
 
         errors: dict[str, str] = {}
@@ -555,6 +556,10 @@ class RuntimeOptionsMixin:
         )
 
         if user_input is None or refresh_requested:
+            self._collector_uart_current_baudrate = ""
+            self._collector_uart_current_settings = ""
+            self._collector_uart_last_result = ""
+            submitted_baudrate = ""
             try:
                 await self._async_refresh_collector_uart_status()
             except Exception as exc:
@@ -574,7 +579,7 @@ class RuntimeOptionsMixin:
                 errors["base"] = "collector_uart_runtime_unavailable"
             elif submitted_baudrate not in COLLECTOR_UART_BAUDRATES:
                 errors[CONF_COLLECTOR_UART_BAUDRATE] = "collector_uart_baudrate_invalid"
-            if not bool(defaults.get(CONF_CONFIRM_COLLECTOR_UART_APPLY)):
+            if defaults.get(CONF_CONFIRM_COLLECTOR_UART_APPLY) is not True:
                 errors[CONF_CONFIRM_COLLECTOR_UART_APPLY] = (
                     "collector_uart_apply_not_confirmed"
                 )
@@ -583,6 +588,9 @@ class RuntimeOptionsMixin:
                 try:
                     await self._async_apply_collector_uart_baudrate(submitted_baudrate)
                 except Exception as exc:
+                    self._collector_uart_current_baudrate = ""
+                    self._collector_uart_current_settings = ""
+                    self._collector_uart_last_result = ""
                     self._collector_uart_last_error = _exception_detail(exc)
                     errors["base"] = "collector_uart_write_failed"
                 else:
@@ -1145,19 +1153,25 @@ class RuntimeOptionsMixin:
         query = getattr(coordinator, "async_query_collector_parameters", None)
         if not callable(query):
             raise RuntimeError("collector_local_management_not_supported")
-        values = await query((QUERY_HARDWARE_VERSION, QUERY_SERIAL_BAUDRATE))
+        bridge = self._collector_capabilities().virtual_bridge
+        # Parameter 6 is optional on factory firmware and not needed to
+        # confirm its UART. Never enable a factory write from cached data.
+        parameters = (QUERY_HARDWARE_VERSION, QUERY_SERIAL_BAUDRATE) if bridge else (QUERY_SERIAL_BAUDRATE,)
+        values = await query(parameters)
         hardware_version = str(values.get(QUERY_HARDWARE_VERSION) or "")
         current_settings = str(values.get(QUERY_SERIAL_BAUDRATE) or "")
 
         if not hardware_version:
             hardware_version = self._runtime_collector_hardware_version()
-        if not current_settings:
+        if bridge and not current_settings:
             current_settings = self._runtime_collector_uart_settings()
         self._collector_uart_hardware_version = hardware_version
         self._collector_uart_current_settings = current_settings
         self._collector_uart_current_baudrate = self._normalize_collector_uart_baudrate(
             current_settings
         )
+        if not bridge and not self._collector_uart_current_baudrate:
+            raise ValueError("collector_uart_readback_invalid")
 
     async def _async_apply_collector_uart_baudrate(self, baudrate: str) -> None:
         if self._collector_uart_runtime_change_unavailable():
@@ -1266,27 +1280,21 @@ class RuntimeOptionsMixin:
         capabilities = self._collector_capabilities()
         if capabilities.uart_management:
             return not capabilities.uart_runtime_speed_change
-        hardware = (
-            self._collector_uart_hardware_version
-            or self._runtime_collector_hardware_version()
-        ).lower()
-        return any(
-            marker in hardware for marker in ("bk72", "bk723", "rtl87", "libretiny")
+        return (
+            not self._collector_uart_menu_available()
+            or not self._collector_uart_current_baudrate
+            or getattr(self._coordinator(), "collector_actions_enabled", False) is not True
         )
 
     @staticmethod
     def _normalize_collector_uart_baudrate(value: object) -> str:
-        text = str(value or "").strip().strip("\x00")
-        if not text:
-            return ""
-        baudrate = text.split(",", 1)[0].strip()
+        baudrate = str(parse_reported_baud(value) or "")
         return baudrate if baudrate in COLLECTOR_UART_BAUDRATES else ""
 
     def _collector_uart_placeholders(self) -> dict[str, str]:
-        raw_settings = (
-            self._collector_uart_current_settings
-            or self._runtime_collector_uart_settings()
-        )
+        raw_settings = self._collector_uart_current_settings
+        if not raw_settings and self._collector_capabilities().virtual_bridge:
+            raw_settings = self._runtime_collector_uart_settings()
         current_uart = raw_settings or self._collector_uart_current_baudrate
         hardware_version = (
             self._collector_uart_hardware_version
@@ -1345,6 +1353,11 @@ class RuntimeOptionsMixin:
     def _collector_uart_runtime_unavailable_note(self) -> str:
         if not self._collector_uart_runtime_change_unavailable():
             return ""
+        if not self._collector_capabilities().virtual_bridge:
+            return self._tr(
+                "common.dynamic.collector_uart_factory_unavailable_note",
+                "\n\nChanging speed requires a valid live UART reading and Auto or Full control mode.",
+            )
         return self._tr(
             "common.dynamic.collector_uart_runtime_unavailable_note",
             "\n\nThis collector reports BK72xx/LibreTiny hardware. Runtime UART speed switching is not available on this platform. Change `baud_rate:` in the ESPHome YAML and reflash the collector.",

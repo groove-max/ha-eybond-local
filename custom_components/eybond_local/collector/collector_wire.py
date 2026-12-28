@@ -12,6 +12,7 @@ The SmartESS-specific protocol-descriptor/catalog resolution stays in
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import TYPE_CHECKING
 
 from .protocol import FC_QUERY_COLLECTOR, FC_SET_COLLECTOR
@@ -82,6 +83,17 @@ def build_query_collector_payload(*parameters: int) -> bytes:
     if not parameters:
         raise CollectorWireError("query_parameters_required")
     return bytes(_coerce_u8(parameter, label="query_parameter") for parameter in parameters)
+
+
+def parse_reported_baud(raw: object) -> int | None:
+    """Decode FC2.34 as a speed, AT tuple, or legacy numeric UART tuple."""
+    text = str(raw or "").strip("\x00 \t\r\n")
+    match = re.fullmatch(
+        r"([0-9]{1,7})(?:-[5-8]-[12]-[012]|,[5-8],[12],(?:NONE|EVEN|ODD|[NEO]))?",
+        text,
+        flags=re.IGNORECASE | re.ASCII,
+    )
+    return (int(match[1]) or None) if match else None
 
 
 def parse_query_collector_response(payload: bytes) -> CollectorQueryResponse:

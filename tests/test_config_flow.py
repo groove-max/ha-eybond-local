@@ -379,6 +379,7 @@ from custom_components.eybond_local.flows.options.diagnostics import (
 from custom_components.eybond_local.options_flow import EybondLocalOptionsFlow
 from custom_components.eybond_local.flows.options.runtime import (
     COLLECTOR_UART_ACTION_APPLY,
+    COLLECTOR_UART_ACTION_REFRESH,
     COLLECTOR_WIFI_ACTION_APPLY,
     COLLECTOR_WIFI_ACTION_REFRESH,
     CONF_COLLECTOR_UART_ACTION,
@@ -6629,6 +6630,7 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
             }
         )
         options._config_entry.runtime_data = types.SimpleNamespace(
+            data=types.SimpleNamespace(values={"collector_virtual_bridge": True}),
             async_query_collector_parameters=query
         )
 
@@ -6753,14 +6755,55 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["data"], {"poll_interval": 15})
         options._async_apply_collector_uart_baudrate.assert_awaited_once_with("9600")
 
-    async def test_options_collector_uart_step_returns_init_for_factory_collector(self) -> None:
+    async def test_factory_uart_needs_bound_identity_and_negotiated_management(self) -> None:
         options = self._make_options_flow()
-
-        result = await options.async_step_collector_uart()
-
-        self.assertEqual(result["type"], "menu")
-        self.assertEqual(result["step_id"], "init")
+        coordinator = types.SimpleNamespace(
+            collector_management_action_available=Mock(return_value=True),
+            async_query_collector_parameters=AsyncMock(return_value={34: "2400"}),
+            collector_actions_enabled=True,
+            async_set_collector_uart_baudrate=AsyncMock(),
+        )
+        options._config_entry.runtime_data = coordinator
+        self.assertNotIn("collector_uart", (await options.async_step_collector_uart())["menu_options"])
+        options._config_entry.data["collector_pn"] = "E50000200000000001"
+        self.assertIn("collector_uart", (await options.async_step_init())["menu_options"])
+        await options.async_step_collector_uart()
+        coordinator.async_query_collector_parameters.assert_awaited_once_with((34,))
+        coordinator.collector_management_action_available.return_value = False
+        result = await options.async_step_collector_uart({
+            CONF_COLLECTOR_UART_ACTION: COLLECTOR_UART_ACTION_APPLY,
+            CONF_CONFIRM_COLLECTOR_UART_APPLY: True, CONF_COLLECTOR_UART_BAUDRATE: "9600",
+        })
         self.assertNotIn("collector_uart", result["menu_options"])
+        coordinator.async_set_collector_uart_baudrate.assert_not_awaited()
+
+    async def test_factory_uart_never_applies_from_stale_or_invalid_settings(self) -> None:
+        options = self._make_options_flow()
+        options._config_entry.data["collector_pn"] = "E50000200000000001"
+        coordinator = types.SimpleNamespace(
+            collector_management_action_available=lambda action: action == "write_uart",
+            collector_actions_enabled=True,
+            data=types.SimpleNamespace(values={"collector_serial_baudrate": "2400"}),
+            async_query_collector_parameters=AsyncMock(
+                side_effect=[{34: "2400-8-1-0"}, TimeoutError(), {34: "9600,garbage"}, {34: ""}]
+            ),
+            async_set_collector_uart_baudrate=AsyncMock(),
+        )
+        options._config_entry.runtime_data = coordinator
+        initial = await options.async_step_collector_uart()
+        self.assertIn(CONF_COLLECTOR_UART_BAUDRATE, initial["data_schema"].schema)
+        for _ in range(3):
+            result = await options.async_step_collector_uart({
+                CONF_COLLECTOR_UART_ACTION: COLLECTOR_UART_ACTION_REFRESH,
+            })
+            self.assertEqual(result["errors"]["base"], "collector_uart_read_failed")
+            self.assertNotIn(CONF_COLLECTOR_UART_BAUDRATE, result["data_schema"].schema)
+            self.assertNotIn("BK72", result["description_placeholders"]["runtime_unavailable_note"])
+            await options.async_step_collector_uart({
+                CONF_COLLECTOR_UART_ACTION: COLLECTOR_UART_ACTION_APPLY,
+                CONF_CONFIRM_COLLECTOR_UART_APPLY: True, CONF_COLLECTOR_UART_BAUDRATE: "9600",
+            })
+        coordinator.async_set_collector_uart_baudrate.assert_not_awaited()
 
     async def test_options_runtime_step_preloads_translation_bundle_via_executor(self) -> None:
         options = self._make_options_flow()

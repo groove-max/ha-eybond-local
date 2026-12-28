@@ -55,6 +55,21 @@ class ProtocolCandidateTests(unittest.TestCase):
         self.assertEqual(event, original)
         self.assertNotIn(event["response_hex"], json.dumps(report))
 
+    def test_manyi_8kw_requires_correct_header_and_full_checksum(self):
+        source = json.loads((Path(__file__).parent / "fixtures/protocol_candidates/issue121_099e_status.json").read_text())
+        event = synthetic_exchange() | {"request_hex": source["request_hex"],
+                                        "response_hex": source["response_hex"], "response_size": 86}
+        report = analyze(event)
+        self.assertEqual(report["candidate_keys"], ["eybond_099e_06"])
+        observation = report["observations"][0]
+        self.assertEqual(observation["body_size"], 80)
+        self.assertEqual(observation["extension_size"], 14)
+        self.assertEqual(observation["layout_evidence_url"], source["source_url"])
+        for index in (4, 84, 85):
+            raw = bytearray.fromhex(source["response_hex"])
+            raw[index] ^= 1
+            self.assertEqual(analyze(event | {"response_hex": raw.hex()})["candidate_keys"], [])
+
     def test_extended_checksum_covers_extension_and_header_is_explicit(self):
         for index, reason in ((0, "unexpected_header"), (4, "unexpected_header"),
                               (5, "checksum_mismatch"), (71, "checksum_mismatch"),

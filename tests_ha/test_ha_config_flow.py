@@ -139,6 +139,55 @@ async def test_options_flow_reaches_first_step(
     assert result["step_id"]
 
 
+@pytest.mark.parametrize("mode", ["read_only", "auto"])
+async def test_factory_uart_options_without_inverter(hass, collector_entry, fake_runtime, mode):
+    """A bound collector with the wrong speed must not need a working inverter."""
+    from custom_components.eybond_local.collector.management import FramedCollectorManagementAdapter
+
+    class Wire:
+        speed = b"2400"
+        calls = []
+
+        async def async_send_collector(self, *, fcode, payload, **kwargs):
+            self.calls.append((fcode, payload))
+            if (fcode, payload) == (2, b"\x22"):
+                return object(), b"\x00\x22" + self.speed + b"\r\n"
+            assert (fcode, payload) == (3, b"\x229600")
+            self.speed = b"9600"
+            return object(), b"\x00\x22"
+
+    wire = Wire()
+    adapter = FramedCollectorManagementAdapter(lambda: wire)
+    hass.config_entries.async_update_entry(collector_entry, data={**collector_entry.data, "control_mode": mode})
+    assert await hass.config_entries.async_setup(collector_entry.entry_id)
+    await hass.async_block_till_done()
+    runtime = fake_runtime[0]
+    runtime.collector_management_capabilities = lambda: adapter.capabilities
+    runtime.async_query_collector_parameters = adapter.async_query_parameters
+    runtime.async_set_collector_uart_baudrate = adapter.async_set_uart_baudrate
+    options = hass.config_entries.options
+    result = await options.async_init(collector_entry.entry_id)
+    assert "collector_uart" in result["menu_options"]
+    step = await options.async_configure(result["flow_id"], {"next_step_id": "collector_uart"})
+    assert step["description_placeholders"]["current_uart"] == "2400"
+    assert wire.calls == [(2, b"\x22")]
+    if mode == "read_only":
+        assert "collector_uart_baudrate" not in step["data_schema"].schema
+    else:
+        submit = {"collector_uart_action": "apply", "collector_uart_baudrate": "9600"}
+        step = await options.async_configure(step["flow_id"], submit)
+        assert step["errors"]["confirm_collector_uart_apply"] == "collector_uart_apply_not_confirmed"
+        assert wire.calls == [(2, b"\x22")]
+        step = await options.async_configure(
+            step["flow_id"], {**submit, "confirm_collector_uart_apply": True}
+        )
+        assert step["type"] is FlowResultType.CREATE_ENTRY
+        await hass.async_block_till_done()
+        assert wire.calls == [(2, b"\x22"), (3, b"\x229600"), (2, b"\x22")]
+        assert "collector_uart_baudrate" not in collector_entry.options
+    assert await hass.config_entries.async_unload(collector_entry.entry_id)
+
+
 async def test_listener_entry_gets_its_own_options_flow(hass: HomeAssistant) -> None:
     """The listener role resolves to its dedicated options handler, for real."""
 

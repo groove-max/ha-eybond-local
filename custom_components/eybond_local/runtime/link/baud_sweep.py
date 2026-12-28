@@ -32,6 +32,7 @@ from typing import Any, Awaitable, Callable
 
 from ...collector.collector_wire import (
     QUERY_SERIAL_BAUDRATE,
+    parse_reported_baud,
 )
 from ...collector.management import CollectorManagementAdapter
 from ...metadata.device_catalog_loader import load_device_catalog
@@ -253,16 +254,3 @@ async def async_run_link_baud_sweep(
         attempted_bauds=tuple(attempted),
         restored=restored,
     )
-
-
-def parse_reported_baud(raw: object) -> int | None:
-    """Parse the collector's param-34 answer ("9600" or "9600,8,1,NONE")."""
-
-    text = str(raw or "").strip().strip("\x00")
-    if not text:
-        return None
-    leading = text.split(",", 1)[0].strip()
-    if not leading.isdigit():
-        return None
-    value = int(leading)
-    return value if value > 0 else None

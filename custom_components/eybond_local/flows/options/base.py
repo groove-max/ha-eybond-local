@@ -216,6 +216,18 @@ class OptionsFlowBase(_TranslationBundleMixin, OptionsFlow):
             hardware_version=self._collector_uart_hardware_version,
         )
 
+    def _collector_uart_menu_available(self) -> bool:
+        """Keep manual UART management separate from ESP-only baud sweeps."""
+        if self._collector_capabilities().uart_management:
+            return True
+        # A wrong baud can leave the inverter unidentified. Require a bound
+        # collector and a negotiated adapter, not an inverter or a driver hint.
+        pn = self._config_entry.data.get(CONF_COLLECTOR_PN) or self._config_entry.options.get(
+            CONF_COLLECTOR_PN
+        )
+        available = getattr(self._coordinator(), "collector_management_action_available", None)
+        return bool(str(pn or "").strip()) and callable(available) and available("write_uart") is True
+
     def _collector_operating_profile(self) -> CollectorOperatingProfile:
         """Return the read-only user-facing profile for this entry."""
 
@@ -411,8 +423,6 @@ class OptionsFlowBase(_TranslationBundleMixin, OptionsFlow):
                 "collector_wifi",
                 "diagnostics",
             ]
-            if capabilities.uart_management:
-                menu_options.insert(3, "collector_uart")
             bridge_note = self._tr(
                 "common.dynamic.collector_virtual_bridge_note",
                 "\n\nThis collector is a local ESP EyeBond Collector bridge with no "
@@ -428,6 +438,8 @@ class OptionsFlowBase(_TranslationBundleMixin, OptionsFlow):
                 "diagnostics",
             ]
 
+        if self._collector_uart_menu_available():
+            menu_options.insert(menu_options.index("collector_wifi") + 1, "collector_uart")
         menu_options.insert(menu_options.index("runtime") + 1, "inverter_display")
         menu_options.insert(menu_options.index("runtime") + 1, "short_ascii_mppt")
         if self._cloud_tools_menu_available():

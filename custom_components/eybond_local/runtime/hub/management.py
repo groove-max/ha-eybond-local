@@ -297,6 +297,7 @@ class HubManagementMixin:
                 "write_endpoint": caps.write_endpoint,
                 "apply_changes": caps.apply_changes,
                 "reboot": caps.reboot,
+                "write_uart": caps.write_uart,
             },
         }
         if self._last_management_operation is not None:

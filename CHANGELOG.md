@@ -9,6 +9,13 @@ the GitHub release body should be rendered from the matching version section her
 
 ### Added
 
+- Recognize the 86-byte VPHB reply from the MANYI 8 kW / 48 V (#121)
+  in manual EyeBond 099E polling and passive diagnostics. The driver stays
+  read-only and preserves the 14-byte extension without interpreting it.
+- Offer **Change inverter UART speed** for bound factory collectors with
+  framed management (#121), even before inverter identification. The change
+  requires confirmation and a matching readback. No automatic baud scan,
+  restart or reapplication on reconnect is added for factory collectors.
 - Experimental PV1 and PV2 voltage, power and a separate same-cycle sum for
   the AGH-10.2KW-PLUS reporting VMII-NXPW5KW / 79.04 (#120). The PI30 MAX
   driver uses two supplementary read-only Modbus requests on the observed

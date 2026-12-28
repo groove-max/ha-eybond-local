@@ -139,7 +139,7 @@ class CoordinatorManagementProjectionMixin:
     def collector_management_action_available(self, action: str) -> bool:
         """Return whether one management ACTION is supported by the live adapter.
 
-        ``action`` in {write_endpoint, apply_changes, reboot, read_endpoint_state}.
+        ``action`` in {write_endpoint, apply_changes, reboot, read_endpoint_state, write_uart}.
         Conflict/unknown/unavailable -> all False (fail closed).
         """
 

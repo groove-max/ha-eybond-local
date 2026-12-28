@@ -24,6 +24,13 @@
           "response_prefix_hex": "565048424f",
           "length_basis": "observed_extended_body_issue82",
           "evidence_url": "https://github.com/groove-max/ha-eybond-local/issues/82"
+        },
+        {
+          "response_size": 86,
+          "body_size": 80,
+          "response_prefix_hex": "5650484251",
+          "length_basis": "observed_extended_body_issue121",
+          "evidence_url": "https://github.com/groove-max/ha-eybond-local/issues/121"
         }
       ],
       "unverified": ["response_header", "field_map", "physical_device_compatibility"]
