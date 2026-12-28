@@ -83,6 +83,9 @@ class FakeCollectorService:
         self._unsolicited_tid = 0x8000
         self._last_discovery: tuple[str, int] | None = None
         self._cloud_endpoint = persistent_endpoint
+        self.uart_baudrate = ""
+        self.uart_reads = 0
+        self.uart_writes: list[str] = []
         self._externally_routed = bool(persistent_endpoint)
         self._background_tasks: set[asyncio.Task[Any]] = set()
         self._heartbeat_ready = asyncio.Event()
@@ -385,10 +388,10 @@ class FakeCollectorService:
 
                 if header.fcode == FC_QUERY_COLLECTOR:
                     parameter = payload[0] if payload else 0
-                    if (
-                        self._scenario.framed_endpoint_management
-                        and parameter == 21
-                    ):
+                    if parameter == 34 and self.uart_baudrate:
+                        self.uart_reads += 1
+                        response_payload = bytes((0, 34)) + self.uart_baudrate.encode("ascii")
+                    elif self._scenario.framed_endpoint_management and parameter == 21:
                         response_payload = (
                             bytes((0, parameter))
                             + self._cloud_endpoint.encode("ascii")
@@ -431,12 +434,16 @@ class FakeCollectorService:
                         self._cloud_endpoint = payload[1:].decode(
                             "ascii", errors="strict"
                         )
+                    writes_uart = parameter == 34 and bool(self.uart_baudrate)
+                    if writes_uart:
+                        self.uart_baudrate = payload[1:].decode("ascii")
+                        self.uart_writes.append(self.uart_baudrate)
                     reboots = (
                         parameter == 29
                         and self._scenario.set_29_mode in ("reboot", "reboot_silent")
                     )
                     response_payload = build_set_collector_response(
-                        parameter, success=reboots or writes_endpoint
+                        parameter, success=reboots or writes_endpoint or writes_uart
                     )
                     await self._send_framed_response(
                         tid=header.tid,

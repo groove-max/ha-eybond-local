@@ -533,7 +533,7 @@
       },
       "collector_uart": {
         "title": "Змінити швидкість UART інвертора",
-        "description": "**Поточний стан**\nКолектор: {collector_ip}\nПлатформа: {hardware_version}\nПоточний UART: {current_uart}\n\nОберіть швидкість для вашого інвертора. Після запису HA перевірить її. Деякі заводські колектори скидають швидкість після перезапуску. HA не встановлює її повторно автоматично.{runtime_unavailable_note}{status_updates}",
+        "description": "**Поточний стан**\nКолектор: {collector_ip}\nПлатформа: {hardware_version}\nПоточний UART: {current_uart}\n\nОберіть швидкість, потрібну інвертору. Спочатку збережіть її одноразово. Якщо після перезапуску швидкість скидається, на сумісних заводських колекторах можна ввімкнути відновлення при повторному підключенні.{runtime_unavailable_note}{status_updates}",
         "data": {
           "collector_uart_baudrate": "Швидкість UART",
           "collector_uart_action": "Що зробити",

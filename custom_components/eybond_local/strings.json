@@ -533,7 +533,7 @@
       },
       "collector_uart": {
         "title": "Change inverter UART speed",
-        "description": "**Current status**\nCollector: {collector_ip}\nHardware: {hardware_version}\nCurrent UART: {current_uart}\n\nChoose the speed required by your inverter. HA checks it after saving. Some factory collectors reset it on restart. HA does not reapply it automatically.{runtime_unavailable_note}{status_updates}",
+        "description": "**Current status**\nCollector: {collector_ip}\nHardware: {hardware_version}\nCurrent UART: {current_uart}\n\nChoose the speed required by your inverter. Use Save once first. On supported factory collectors, you can also restore the speed on reconnect if it resets after a restart.{runtime_unavailable_note}{status_updates}",
         "data": {
           "collector_uart_baudrate": "UART speed",
           "collector_uart_action": "What to do",

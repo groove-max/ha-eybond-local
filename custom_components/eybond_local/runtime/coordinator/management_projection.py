@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from ...const import CONF_PROXY_CAPTURE_DURATION_MINUTES
+from ...collector.uart import uart_restore_speed
+from ...const import CONF_COLLECTOR_PN, CONF_PROXY_CAPTURE_DURATION_MINUTES, CONF_STRATEGY_TRANSITION_STATE
 from .tooling_projection import coerce_proxy_capture_duration_minutes as _coerce_proxy_capture_duration_minutes
 
 _PENDING_MANAGED_ENDPOINT_SYNC_STATUSES: frozenset[str] = frozenset(
@@ -12,6 +13,19 @@ _PENDING_MANAGED_ENDPOINT_SYNC_STATUSES: frozenset[str] = frozenset(
 
 class CoordinatorManagementProjectionMixin:
     """Expose management availability without performing collector writes."""
+
+    def _uart_restore_target(self, collector_pn: str) -> str:
+        """Recheck user intent and live write policy even during an entry reload."""
+        entry = self.config_entry
+        if (
+            entry.data.get(CONF_COLLECTOR_PN) != collector_pn
+            or not self.collector_actions_enabled
+            or entry.data.get(CONF_STRATEGY_TRANSITION_STATE)
+            or self.collector_capabilities.virtual_bridge
+            or self.collector_configuration_lock_code()
+        ):
+            return ""
+        return uart_restore_speed(entry.options, collector_pn)
 
     @property
     def proxy_capture_configured_duration_minutes(self) -> int:

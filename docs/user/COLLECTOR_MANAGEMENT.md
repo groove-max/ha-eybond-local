@@ -157,7 +157,7 @@ the collector-to-inverter baud rate; it does not change the Home Assistant TCP
 listener or Wi-Fi settings.
 
 - Use **Refresh UART status** to read the current setting.
-- Use **Save UART speed** only when you know the inverter's required baud rate.
+- Use **Save once** only when you know the inverter's required baud rate.
 - PI30/Voltronic devices commonly use `2400`; SMG/Modbus devices commonly use
   `9600`, but the exact inverter documentation is authoritative.
 - A wrong speed can leave the collector online while all inverter entities
@@ -170,18 +170,33 @@ do not offer this action.
 
 1. Note the current speed. If it cannot be read, use **Refresh UART status**.
    The integration does not use a cached value to authorize a change.
-2. In Auto or Full control mode, choose the required speed, select **Save UART
-   speed** and confirm. Read-only mode allows a status check only.
+2. In Auto or Full control mode, choose the required speed, select **Save once**
+   and confirm. Read-only mode does not allow speed changes.
 3. Check the inverter readings. The integration sends one speed change
    (FC3 parameter 34) and checks the collector's reply by reading the speed
    back (FC2 parameter 34). It does not restart the collector. If the change
    cannot be confirmed, refresh the status before doing anything else.
 
-Some factory firmware reverts to a different speed after a restart. Check
-the speed again if readings stop. Home Assistant does not rewrite it on
-reconnect or scan other speeds on a factory collector. For the
+Readback confirms the **current** speed, not whether the collector will retain
+it after a restart. Leave restoration off and check the speed after the next
+normal **collector** restart (not a Home Assistant restart). If the setting
+sticks, no other action is needed. For the
 [MANYI 8 kW / 48 V in #121](https://github.com/groove-max/ha-eybond-local/issues/121),
 the owner reported replies at `9600` and silence at `2400`.
+
+If the speed reverts, select **Save and restore this speed on reconnect** and
+confirm the known working speed. This is **off by default**. Enabling it at
+the speed just read from the collector does not send a write.
+
+- On a new connection HA first verifies the same collector PN and reads the
+  live speed. It writes only if the speed is recognized and different, then
+  reads it back. There is no speed scan or forced restart.
+- HA skips writes in read-only mode, during protected operations or if the
+  read fails. It attempts at most one correction per connection, with at least
+  60 seconds between automatic writes while the integration is running.
+- To disable it, select **Stop restoring (leave current speed unchanged)**.
+  This only removes the preference and also works while the collector is
+  offline. Disable it before using **Save once** again.
 
 ESP EyeBond Collector exposes this action when its platform supports runtime
 UART changes. BK72xx/LibreTiny builds require changing `baud_rate:` in the

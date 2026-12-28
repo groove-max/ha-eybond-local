@@ -259,6 +259,11 @@ class HubRefreshMixin:
                 self._last_snapshot = snapshot
                 return snapshot
 
+        # A factory reset to the wrong baud can itself prevent inverter
+        # detection. Only the collector's own confirmed session is needed.
+        if self._uart_restore_target is not None:
+            await self._async_restore_collector_uart()
+
         ok = await self._async_try_connect_for_session_lifecycle(
             timeout=1.5,
             require_heartbeat=True,

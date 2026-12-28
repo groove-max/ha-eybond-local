@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from dataclasses import replace
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 import asyncio
 import sys
 import unittest
@@ -4758,6 +4758,158 @@ class CollectorDevcodeDiagnosticsTests(unittest.TestCase):
             values["collector_metadata_framed_unsupported_fields"],
             "collector_ssid",
         )
+
+
+class FactoryUartRestoreTests(unittest.IsolatedAsyncioTestCase):
+    PN = "E50000200000000001"
+    READ = (2, b"\x22")
+    SET = (3, b"\x229600")
+
+    def setUp(self):
+        from custom_components.eybond_local.connection.session_handle import (
+            ADAPTER_COLLECTOR_FRAMED_COMMANDS, SessionHandle, WIRE_FRAMED,
+        )
+
+        self.entry_id = "factory-uart-restore"
+        self.guard = AsyncMock()
+        self.speed = "9600"
+        self.hub = EybondHub(
+            connection=EybondConnectionSpec(
+                server_ip="192.0.2.1", collector_pn=self.PN, tcp_port=8899, udp_port=58899,
+                discovery_interval=30, heartbeat_interval=60, request_timeout=5.0,
+            ),
+            collector_mutation_guard=self.guard,
+            uart_restore_target=lambda pn: self.speed if pn == self.PN else "",
+        )
+        self.link = _FakeLinkManager()
+        self.hub._link_manager = self.link
+        self.hub.set_callback_ownership(object(), self.entry_id)
+        self.wire = _CollectorManagementTransport()
+        self.link.transport = self.link.active_transport = self.wire
+        self.link.owned_session_identity = ("socket-a", 8899)
+        self.link.session_handle = SessionHandle(
+            collector_pn=self.PN, session_id="socket-a", listener_port=8899,
+            identity_sources=frozenset({"fc2_parameter_2"}),
+            wire_framing=WIRE_FRAMED, collector_management_adapter=ADAPTER_COLLECTOR_FRAMED_COMMANDS,
+        )
+
+    def tearDown(self):
+        self.assertFalse(COLLECTOR_ENDPOINT_OPERATION_AUTHORITY.is_held(self.entry_id))
+
+    def reconnect(self):
+        # The registry changes immediately; the generation monitor can lag.
+        self.link.owned_session_identity = ("socket-b", 8899)
+        self.link.session_handle = replace(self.link.session_handle, session_id="socket-b")
+
+    async def test_refresh_restores_before_detection_and_never_repeats_per_socket(self):
+        self.wire.uart = "2400-8-1-0"
+        self.hub._async_read_collector_runtime_values = AsyncMock(return_value={})
+        self.hub._async_detect_driver = AsyncMock(return_value="no_supported_driver_matched")
+        await self.hub.async_refresh()
+        self.hub._async_detect_driver.assert_awaited()
+        self.assertEqual(self.wire.requests, [self.READ, self.SET, self.READ])
+        await self.hub.async_refresh()
+        self.assertEqual(self.wire.requests, [self.READ, self.SET, self.READ])
+        self.guard.assert_awaited_once()
+        self.assertEqual(self.link.reset_calls, 0)
+
+    async def test_equal_is_read_only_then_recheck_on_new_socket_and_rate_limit_flapping(self):
+        self.wire.uart = "9600\r\n"
+        await self.hub._async_restore_collector_uart()
+        await self.hub._async_restore_collector_uart()
+        self.assertEqual(self.wire.requests, [self.READ])
+        self.guard.assert_not_awaited()
+        self.reconnect()
+        self.wire.uart = "2400"
+        await self.hub._async_restore_collector_uart()
+        self.assertEqual(self.wire.requests, [self.READ, self.READ, self.SET, self.READ])
+        self.link.owned_session_identity = ("socket-c", 8899)
+        self.link.session_handle = replace(self.link.session_handle, session_id="socket-c")
+        self.wire.uart = "2400"
+        await self.hub._async_restore_collector_uart()
+        self.assertEqual(self.wire.requests.count(self.SET), 1)
+        self.hub._uart_write_not_before = 0
+        await self.hub._async_restore_collector_uart()
+        self.assertEqual(self.wire.requests.count(self.SET), 2)
+
+    async def test_untrusted_session_or_disabled_policy_sends_nothing(self):
+        original = self.link.session_handle
+        for changes in ({"collector_pn": ""}, {"collector_pn": "E50000200000009777"},
+                        {"identity_sources": frozenset({"heartbeat"})},
+                        {"session_id": "a-different-session"}, {"conflict": "mixed"},
+                        {"wire_framing": "at_text"}, {"collector_management_adapter": "none"}):
+            self.link.session_handle = replace(original, **changes)
+            await self.hub._async_restore_collector_uart()
+        self.link.session_handle = original
+        for self.speed in ("", "not-a-baud"):
+            await self.hub._async_restore_collector_uart()
+        self.hub._uart_restore_target = Mock(side_effect=RuntimeError("entry unloading"))
+        await self.hub._async_restore_collector_uart()
+        self.hub._uart_restore_target = None
+        await self.hub._async_restore_collector_uart()
+        self.assertEqual(self.wire.requests, [])
+
+    async def test_failed_or_malformed_read_never_triggers_write(self):
+        self.wire.uart = "2400,garbage"
+        await self.hub._async_restore_collector_uart()
+        await self.hub._async_restore_collector_uart()
+        self.assertEqual(self.wire.requests, [self.READ])
+        self.reconnect()
+        self.wire.async_send_collector = AsyncMock(side_effect=TimeoutError)
+        await self.hub._async_restore_collector_uart()
+        await self.hub._async_restore_collector_uart()
+        self.wire.async_send_collector.assert_awaited_once()
+        self.guard.assert_not_awaited()
+
+    async def test_defer_while_busy_and_recheck_session_after_read(self):
+        authority = COLLECTOR_ENDPOINT_OPERATION_AUTHORITY
+        token = authority.acquire(self.entry_id, OPERATION_COLLECTOR_SYSTEM_ACTION).token
+        try:
+            await self.hub._async_restore_collector_uart()
+            self.assertEqual(self.wire.requests, [])
+        finally:
+            authority.release(self.entry_id, token)
+        send = self.wire.async_send_collector
+
+        async def replace_socket(**kwargs):
+            self.assertTrue(authority.is_held(self.entry_id))
+            self.reconnect()
+            return await send(**kwargs)
+
+        self.wire.async_send_collector = replace_socket
+        await self.hub._async_restore_collector_uart()
+        self.assertEqual(self.wire.requests, [self.READ])
+
+    async def test_withdrawn_consent_or_cloud_fence_prevents_write(self):
+        from custom_components.eybond_local.connection.cloud_learning_protection import CloudLearningProtectionRequired
+
+        self.guard.side_effect = lambda: setattr(self, "speed", "")
+        await self.hub._async_restore_collector_uart()
+        self.reconnect()
+        self.speed = "9600"
+        self.guard.side_effect = CloudLearningProtectionRequired("held")
+        await self.hub._async_restore_collector_uart()
+        self.assertEqual(self.wire.requests, [self.READ, self.READ])
+
+    async def test_no_retry_after_mismatched_readback(self):
+        send = self.wire.async_send_collector
+
+        async def ignore_change(**kwargs):
+            reply = await send(**kwargs)
+            self.wire.uart = "2400"
+            return reply
+
+        self.wire.async_send_collector = ignore_change
+        await self.hub._async_restore_collector_uart()
+        await self.hub._async_restore_collector_uart()
+        self.assertEqual(self.wire.requests, [self.READ, self.SET, self.READ])
+        self.assertEqual(self.hub._last_management_operation["status"], "error")
+
+    async def test_cancel_propagates_and_releases_authority(self):
+        self.guard.side_effect = asyncio.CancelledError
+        with self.assertRaises(asyncio.CancelledError):
+            await self.hub._async_restore_collector_uart()
+        self.assertEqual(self.wire.requests, [self.READ])
 
 
 class HubCollectorManagementTests(unittest.TestCase):

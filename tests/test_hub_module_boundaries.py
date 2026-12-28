@@ -96,6 +96,8 @@ class HubCompositionBoundaryTests(unittest.TestCase):
 
         duplicates = {name: paths for name, paths in owners.items() if len(paths) != 1}
         self.assertEqual(duplicates, {})
+        self.assertEqual(owners["_async_restore_collector_uart"], {"management.py"})
+        self.assertEqual(counts.pop("_async_restore_collector_uart"), 1)
         for method in ("diagnostic_tcp_session", "async_diagnostic_reconnect_tcp"):
             self.assertEqual(owners[method], {"lifecycle.py"})
             self.assertEqual(counts.pop(method), 1)

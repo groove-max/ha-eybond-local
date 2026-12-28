@@ -139,13 +139,20 @@ async def test_options_flow_reaches_first_step(
     assert result["step_id"]
 
 
-@pytest.mark.parametrize("mode", ["read_only", "auto"])
-async def test_factory_uart_options_without_inverter(hass, collector_entry, fake_runtime, mode):
+@pytest.mark.parametrize(("mode", "action", "initial", "accept"), [
+    ("read_only", "apply", "2400", True),
+    ("auto", "apply", "2400", True), ("auto", "apply", "9600", True),
+    ("auto", "restore", "9600", True), ("auto", "restore", "2400", True),
+    ("auto", "restore", "2400", False),
+])
+async def test_factory_uart_options_without_inverter(
+    hass, collector_entry, fake_runtime, mode, action, initial, accept,
+):
     """A bound collector with the wrong speed must not need a working inverter."""
     from custom_components.eybond_local.collector.management import FramedCollectorManagementAdapter
 
     class Wire:
-        speed = b"2400"
+        speed = initial.encode()
         calls = []
 
         async def async_send_collector(self, *, fcode, payload, **kwargs):
@@ -153,7 +160,8 @@ async def test_factory_uart_options_without_inverter(hass, collector_entry, fake
             if (fcode, payload) == (2, b"\x22"):
                 return object(), b"\x00\x22" + self.speed + b"\r\n"
             assert (fcode, payload) == (3, b"\x229600")
-            self.speed = b"9600"
+            if accept:
+                self.speed = b"9600"
             return object(), b"\x00\x22"
 
     wire = Wire()
@@ -169,22 +177,50 @@ async def test_factory_uart_options_without_inverter(hass, collector_entry, fake
     result = await options.async_init(collector_entry.entry_id)
     assert "collector_uart" in result["menu_options"]
     step = await options.async_configure(result["flow_id"], {"next_step_id": "collector_uart"})
-    assert step["description_placeholders"]["current_uart"] == "2400"
+    assert step["description_placeholders"]["current_uart"] == initial
     assert wire.calls == [(2, b"\x22")]
     if mode == "read_only":
         assert "collector_uart_baudrate" not in step["data_schema"].schema
     else:
-        submit = {"collector_uart_action": "apply", "collector_uart_baudrate": "9600"}
+        submit = {"collector_uart_action": action, "collector_uart_baudrate": "9600"}
         step = await options.async_configure(step["flow_id"], submit)
         assert step["errors"]["confirm_collector_uart_apply"] == "collector_uart_apply_not_confirmed"
         assert wire.calls == [(2, b"\x22")]
         step = await options.async_configure(
             step["flow_id"], {**submit, "confirm_collector_uart_apply": True}
         )
+        expected = [(2, b"\x22")]
+        if action == "apply" or initial == "2400":
+            expected += [(3, b"\x229600"), (2, b"\x22")]
+        assert wire.calls == expected
+        if not accept:
+            assert step["errors"]["base"] == "collector_uart_write_failed"
+            assert "collector_uart_restore" not in collector_entry.options
+            assert await hass.config_entries.async_unload(collector_entry.entry_id)
+            return
         assert step["type"] is FlowResultType.CREATE_ENTRY
         await hass.async_block_till_done()
-        assert wire.calls == [(2, b"\x22"), (3, b"\x229600"), (2, b"\x22")]
         assert "collector_uart_baudrate" not in collector_entry.options
+        if action == "restore":
+            assert collector_entry.options["collector_uart_restore"] == {
+                "collector_pn": SYNTHETIC_COLLECTOR_PN, "baudrate": "9600",
+            }
+            coordinator = collector_entry.runtime_data
+            assert coordinator._uart_restore_target(SYNTHETIC_COLLECTOR_PN) == "9600"
+            assert not coordinator._uart_restore_target("different")
+            # Even without a management adapter after the reload, opt-out
+            # remains available and must not send any UART command.
+            result = await options.async_init(collector_entry.entry_id)
+            assert "collector_uart" in result["menu_options"]
+            step = await options.async_configure(result["flow_id"], {"next_step_id": "collector_uart"})
+            assert "9600" in step["description_placeholders"]["status_updates"]
+            step = await options.async_configure(step["flow_id"], {"collector_uart_action": "disable_restore"})
+            assert step["type"] is FlowResultType.CREATE_ENTRY
+            await hass.async_block_till_done()
+            assert wire.calls == expected
+            assert "collector_uart_restore" not in collector_entry.options
+        else:
+            assert "collector_uart_restore" not in collector_entry.options
     assert await hass.config_entries.async_unload(collector_entry.entry_id)
 
 
@@ -398,10 +434,15 @@ async def test_runtime_options_commit_strategy_to_data_with_one_reload(
         resolve_connection_strategy,
     )
 
+    policy = {"collector_pn": SYNTHETIC_COLLECTOR_PN, "baudrate": "9600"}
+    hass.config_entries.async_update_entry(
+        collector_entry, options={**collector_entry.options, "collector_uart_restore": policy}
+    )
     assert await hass.config_entries.async_setup(collector_entry.entry_id)
     await hass.async_block_till_done()
     assert collector_entry.state is ConfigEntryState.LOADED
     assert len(fake_runtime) == 1
+    assert not collector_entry.runtime_data._uart_restore_target(SYNTHETIC_COLLECTOR_PN)
     assert collector_entry.runtime_data._suppress_entry_reload_count == 0
 
     current_strategy = resolve_connection_strategy(
@@ -437,6 +478,7 @@ async def test_runtime_options_commit_strategy_to_data_with_one_reload(
     await hass.async_block_till_done()
 
     assert collector_entry.data["connection_strategy"] == current_strategy
+    assert collector_entry.options["collector_uart_restore"] == policy
     assert "connection_strategy" not in collector_entry.options
     assert collector_entry.state is ConfigEntryState.LOADED
     assert len(fake_runtime) == 2, "runtime options must schedule exactly one reload"

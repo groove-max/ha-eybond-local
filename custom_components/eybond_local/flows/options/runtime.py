@@ -18,6 +18,8 @@ from homeassistant.helpers.selector import (
 
 from ... import network_interfaces
 from ...collector.smartess_ble import SmartEssBleWifiNetwork, parse_wifi_scan_response
+from ...collector.uart import COLLECTOR_UART_BAUDRATES, UART_RESTORE_OPTION, uart_restore_speed
+from ...collector_identity import validated_collector_pn
 from ...collector.collector_wire import (
     QUERY_HARDWARE_VERSION,
     QUERY_NETWORK_DIAGNOSTICS,
@@ -50,6 +52,7 @@ from ...const import (
     CONF_ADVERTISED_SERVER_IP,
     CONF_ADVERTISED_TCP_PORT,
     CONF_COLLECTOR_IP,
+    CONF_COLLECTOR_PN,
     CONF_COLLECTOR_ORIGINAL_SERVER_ENDPOINT,
     CONF_COLLECTOR_ORIGINAL_SERVER_ENDPOINT_OBSERVED_AT,
     CONF_COLLECTOR_ORIGINAL_SERVER_ENDPOINT_PROFILE_KEY,
@@ -129,12 +132,9 @@ COLLECTOR_WIFI_ACTION_APPLY = "apply"
 
 
 COLLECTOR_UART_ACTION_REFRESH = "refresh"
-
-
 COLLECTOR_UART_ACTION_APPLY = "apply"
-
-
-COLLECTOR_UART_BAUDRATES = ("2400", "4800", "9600", "19200", "38400", "57600", "115200")
+COLLECTOR_UART_ACTION_RESTORE = "restore"
+COLLECTOR_UART_ACTION_DISABLE = "disable_restore"
 
 
 def _control_mode_selector(bundle: dict[str, Any] | None = None) -> SelectSelector:
@@ -189,6 +189,8 @@ def _collector_uart_action_selector(
     refresh_label: str,
     apply_label: str,
     include_apply: bool = True,
+    restore_label: str = "",
+    disable_label: str = "",
 ) -> SelectSelector:
     options = [
         SelectOptionDict(value=COLLECTOR_UART_ACTION_REFRESH, label=refresh_label)
@@ -197,6 +199,10 @@ def _collector_uart_action_selector(
         options.append(
             SelectOptionDict(value=COLLECTOR_UART_ACTION_APPLY, label=apply_label)
         )
+    if restore_label:
+        options.append(SelectOptionDict(value=COLLECTOR_UART_ACTION_RESTORE, label=restore_label))
+    if disable_label:
+        options.append(SelectOptionDict(value=COLLECTOR_UART_ACTION_DISABLE, label=disable_label))
     return SelectSelector(
         SelectSelectorConfig(
             options=options,
@@ -530,52 +536,58 @@ class RuntimeOptionsMixin:
         self,
         user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
-        if not self._collector_uart_menu_available():
+        options = dict(self._config_entry.options)
+        bound_pn = validated_collector_pn(self._config_entry.data.get(CONF_COLLECTOR_PN))
+        pn = bound_pn or options.get(CONF_COLLECTOR_PN)
+        enrolled = uart_restore_speed(options, pn)
+        can_manage = self._collector_uart_menu_available()
+        can_disable = UART_RESTORE_OPTION in options
+        if not can_manage and not can_disable:
             return await self.async_step_init()
 
         errors: dict[str, str] = {}
         defaults = dict(user_input or {})
-        selected_action = str(
-            defaults.get(CONF_COLLECTOR_UART_ACTION, COLLECTOR_UART_ACTION_APPLY)
-            or COLLECTOR_UART_ACTION_APPLY
-        ).strip()
-        if selected_action not in {
-            COLLECTOR_UART_ACTION_REFRESH,
-            COLLECTOR_UART_ACTION_APPLY,
-        }:
-            selected_action = COLLECTOR_UART_ACTION_APPLY
+        factory = not self._collector_capabilities().virtual_bridge
+        can_restore = factory and bool(bound_pn)
+        default_action = COLLECTOR_UART_ACTION_RESTORE if enrolled and can_restore else COLLECTOR_UART_ACTION_APPLY
+        selected_action = defaults.get(CONF_COLLECTOR_UART_ACTION, default_action)
+        if can_disable and selected_action == COLLECTOR_UART_ACTION_DISABLE:
+            options.pop(UART_RESTORE_OPTION)
+            return self.async_create_entry(data=options)
 
         refresh_requested = (
             user_input is not None and selected_action == COLLECTOR_UART_ACTION_REFRESH
         )
-        apply_requested = (
-            user_input is not None and selected_action == COLLECTOR_UART_ACTION_APPLY
-        )
-        submitted_baudrate = self._normalize_collector_uart_baudrate(
-            defaults.get(CONF_COLLECTOR_UART_BAUDRATE, "")
-        )
+        restore = selected_action == COLLECTOR_UART_ACTION_RESTORE
+        submitted_baudrate = defaults.get(CONF_COLLECTOR_UART_BAUDRATE, "")
 
         if user_input is None or refresh_requested:
             self._collector_uart_current_baudrate = ""
             self._collector_uart_current_settings = ""
+            self._collector_uart_read_pn = ""
             self._collector_uart_last_result = ""
             submitted_baudrate = ""
             try:
+                if not can_manage:
+                    raise RuntimeError("collector_local_management_not_supported")
                 await self._async_refresh_collector_uart_status()
             except Exception as exc:
                 self._collector_uart_last_error = _exception_detail(exc)
                 errors["base"] = "collector_uart_read_failed"
             else:
                 self._collector_uart_last_error = ""
+                self._collector_uart_read_pn = pn
                 if refresh_requested:
                     self._collector_uart_last_result = self._tr(
                         "common.dynamic.collector_uart_refresh_done",
                         "Collector UART status has been refreshed.",
                     )
-                    selected_action = COLLECTOR_UART_ACTION_APPLY
+                    selected_action = default_action
 
-        if apply_requested:
-            if self._collector_uart_runtime_change_unavailable():
+        elif (restore and can_restore) or selected_action == COLLECTOR_UART_ACTION_APPLY:
+            if (self._collector_uart_runtime_change_unavailable()
+                    or (factory and (not pn or pn != self._collector_uart_read_pn))
+                    or (can_restore and enrolled and not restore)):
                 errors["base"] = "collector_uart_runtime_unavailable"
             elif submitted_baudrate not in COLLECTOR_UART_BAUDRATES:
                 errors[CONF_COLLECTOR_UART_BAUDRATE] = "collector_uart_baudrate_invalid"
@@ -586,7 +598,10 @@ class RuntimeOptionsMixin:
 
             if not errors:
                 try:
-                    await self._async_apply_collector_uart_baudrate(submitted_baudrate)
+                    # Enrolment at an already confirmed speed is a local
+                    # preference only. Do not rewrite a working collector.
+                    if not restore or self._collector_uart_current_baudrate != submitted_baudrate:
+                        await self._async_apply_collector_uart_baudrate(submitted_baudrate)
                 except Exception as exc:
                     self._collector_uart_current_baudrate = ""
                     self._collector_uart_current_settings = ""
@@ -599,12 +614,16 @@ class RuntimeOptionsMixin:
                         "common.dynamic.collector_uart_apply_done",
                         "The collector accepted the new UART speed.",
                     )
-                    return self.async_create_entry(
-                        data=dict(self._config_entry.options)
-                    )
+                    options = dict(self._config_entry.options)
+                    if restore:
+                        options[UART_RESTORE_OPTION] = {
+                            CONF_COLLECTOR_PN: pn, "baudrate": submitted_baudrate,
+                        }
+                    return self.async_create_entry(data=options)
 
         default_baudrate = (
             submitted_baudrate
+            or enrolled
             or self._collector_uart_current_baudrate
             or self._normalize_collector_uart_baudrate(
                 self._runtime_collector_uart_settings()
@@ -612,32 +631,30 @@ class RuntimeOptionsMixin:
             or "2400"
         )
         runtime_change_unavailable = self._collector_uart_runtime_change_unavailable()
-        if runtime_change_unavailable:
-            selected_action = COLLECTOR_UART_ACTION_REFRESH
-            schema_fields = {
-                vol.Required(
-                    CONF_COLLECTOR_UART_ACTION, default=selected_action
-                ): _collector_uart_action_selector(
-                    refresh_label=self._collector_uart_refresh_action_label(),
-                    apply_label=self._collector_uart_apply_action_label(),
-                    include_apply=False,
-                ),
-            }
+        schema_fields = {}
+        if not runtime_change_unavailable:
+            schema_fields[vol.Required(CONF_COLLECTOR_UART_BAUDRATE, default=default_baudrate)] = (
+                _collector_uart_baudrate_selector()
+            )
         else:
-            schema_fields = {
-                vol.Required(
-                    CONF_COLLECTOR_UART_BAUDRATE, default=default_baudrate
-                ): _collector_uart_baudrate_selector(),
-                vol.Required(
-                    CONF_COLLECTOR_UART_ACTION, default=selected_action
-                ): _collector_uart_action_selector(
-                    refresh_label=self._collector_uart_refresh_action_label(),
-                    apply_label=self._collector_uart_apply_action_label(),
-                ),
-                vol.Required(
-                    CONF_CONFIRM_COLLECTOR_UART_APPLY, default=False
-                ): BooleanSelector(),
-            }
+            selected_action = COLLECTOR_UART_ACTION_REFRESH
+        schema_fields[vol.Required(CONF_COLLECTOR_UART_ACTION, default=selected_action)] = (
+            _collector_uart_action_selector(
+                refresh_label=self._collector_uart_refresh_action_label(),
+                apply_label=self._collector_uart_apply_action_label(),
+                include_apply=not runtime_change_unavailable and not (enrolled and can_restore),
+                restore_label=self._tr(
+                    "common.dynamic.collector_uart_action_restore",
+                    "Save and restore this speed on reconnect",
+                ) if can_restore and not runtime_change_unavailable else "",
+                disable_label=self._tr(
+                    "common.dynamic.collector_uart_action_disable",
+                    "Stop restoring (leave current speed unchanged)",
+                ) if can_disable else "",
+            )
+        )
+        if not runtime_change_unavailable:
+            schema_fields[vol.Required(CONF_CONFIRM_COLLECTOR_UART_APPLY, default=False)] = BooleanSelector()
         return self.async_show_form(
             step_id="collector_uart",
             data_schema=vol.Schema(schema_fields),
@@ -994,6 +1011,7 @@ class RuntimeOptionsMixin:
         # collector_callback_listener_required, not by a persisted mode value.
         for key in (
             CONF_COLLECTOR_ORIGINAL_SERVER_ENDPOINT,
+            UART_RESTORE_OPTION,
             CONF_COLLECTOR_ORIGINAL_SERVER_ENDPOINT_PROFILE_KEY,
             CONF_COLLECTOR_ORIGINAL_SERVER_ENDPOINT_SOURCE,
             CONF_COLLECTOR_ORIGINAL_SERVER_ENDPOINT_OBSERVED_AT,
@@ -1318,6 +1336,15 @@ class RuntimeOptionsMixin:
 
     def _collector_uart_status_updates(self) -> str:
         lines: list[str] = []
+        entry = self._config_entry
+        pn = entry.data.get(CONF_COLLECTOR_PN) or entry.options.get(CONF_COLLECTOR_PN)
+        speed = uart_restore_speed(entry.options, pn)
+        if speed:
+            lines.append(self._tr(
+                "common.dynamic.collector_uart_restore_enabled",
+                "**Restore on reconnect:** {value} baud. HA writes only if the collector reports a different speed.",
+                {"value": speed},
+            ))
         if self._collector_uart_last_result:
             lines.append(
                 self._tr(
@@ -1347,7 +1374,7 @@ class RuntimeOptionsMixin:
     def _collector_uart_apply_action_label(self) -> str:
         return self._tr(
             "common.dynamic.collector_uart_action_apply",
-            "Apply UART speed to the current collector",
+            "Save once",
         )
 
     def _collector_uart_runtime_unavailable_note(self) -> str:

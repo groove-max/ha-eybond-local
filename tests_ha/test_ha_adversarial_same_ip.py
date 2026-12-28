@@ -123,6 +123,71 @@ async def _wait_for(predicate, *, deadline=6.0, interval=0.05):
     return False
 
 
+@pytest.mark.timeout(60)
+async def test_uart_restore_only_after_same_pn_reconnect(hass: HomeAssistant, socket_enabled):
+    """A new socket, not a peer IP or a cached speed, triggers a live check."""
+    import custom_components.eybond_local as integration
+    from custom_components.eybond_local.passive_discovery import get_callback_session_registry
+
+    port = _free_tcp_port()
+    a = _collector(0, FULL_PN, silent=False)
+    b = _collector(0, FOREIGN_PN, silent=False)
+    a.uart_baudrate = "9600"
+    b.uart_baudrate = "2400"
+    await a.start()
+    await b.start()
+    entry = _target_entry(
+        tcp_port=port, udp_port=a._udp_transport.get_extra_info("sockname")[1],
+        extra_options={"collector_uart_restore": {"collector_pn": FULL_PN, "baudrate": "9600"}},
+    )
+    with ExitStack() as stack:
+        for p in _loopback_patches(integration):
+            stack.enter_context(p)
+        entry.add_to_hass(hass)
+        hass.config_entries.async_update_entry(
+            entry, data={k: v for k, v in entry.data.items() if k != CONF_STRATEGY_TRANSITION_STATE},
+        )
+        try:
+            assert await hass.config_entries.async_setup(entry.entry_id)
+            await hass.async_block_till_done()
+            registry = get_callback_session_registry(hass)
+            await a._ensure_reverse_tcp("127.0.0.1", port)
+
+            def current():
+                session = registry.owned_session_location(entry.entry_id)
+                return session.session_id if session and session.has_strong_identity else ""
+
+            # First inverter identification can reload the config entry and
+            # drop its socket before a registry snapshot. Wait on the wire.
+            assert await _wait_for(lambda: a.uart_reads)
+            await hass.async_block_till_done()
+            assert not a.uart_writes and not b.uart_writes
+            await a._ensure_reverse_tcp("127.0.0.1", port)
+            assert await _wait_for(current)
+            first = current()
+            await b._ensure_reverse_tcp("127.0.0.1", port)
+            # B is unclaimed: its parked heartbeat has only the PN prefix.
+            # Never initiate another probe just to identify a foreign peer.
+            assert await _wait_for(lambda: any(
+                s.session_id != first and s.collector_pn.startswith(FOREIGN_PN[:14])
+                for s in registry.observed_sessions_per_socket()
+            ))
+            a.uart_baudrate = "2400"
+            await a._reboot_and_reconnect()
+            await asyncio.wait_for(a._heartbeat_ready.wait(), timeout=3)
+            # Drive the regular scheduled poll: a heartbeat prefix alone
+            # cannot claim either of the two parked connections.
+            await entry.runtime_data.async_refresh()
+            assert await _wait_for(lambda: current() not in ("", first))
+            await entry.runtime_data.async_refresh()
+            assert a.uart_writes == ["9600"], registry.session_handle_for_entry(entry.entry_id)
+            assert not b.uart_reads and not b.uart_writes and b.uart_baudrate == "2400"
+        finally:
+            await a.stop()
+            await b.stop()
+            await hass.config_entries.async_unload(entry.entry_id)
+
+
 @pytest.mark.timeout(120)
 async def test_scenario_a_foreign_baseline_then_target_success(
     hass: HomeAssistant, socket_enabled

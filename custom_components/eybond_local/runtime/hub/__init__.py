@@ -55,6 +55,7 @@ class EybondHub(
         pi30_flag_command_case: str = PI30_FLAG_CASE_PROFILE,
         connection_mode: str = "",
         collector_mutation_guard: Callable[[], Awaitable[None]] | None = None,
+        uart_restore_target: Callable[[str], str] | None = None,
         explicit_catalog_entry_key: str = "",
     ) -> None:
         self._driver_hint = driver_hint
@@ -110,9 +111,10 @@ class EybondHub(
         self._inverter_protocol_candidates: tuple[RuntimeInverterCandidate, ...] = ()
         self._inverter_protocol_candidate_generation = -1
         self._link_baud_sweep_generation = -1
-        # Configured with the domain callback ownership context before runtime
-        # start.  Collector mutations fail closed without a real config-entry id;
-        # a standalone/bare hub may still poll, but it may not rewrite UART.
+        self._uart_restore_target = uart_restore_target
+        self._uart_checked_session: tuple[str, int] | None = None
+        self._uart_write_not_before = 0.0
+        # Only an entry with callback ownership may rewrite UART.
         self._collector_operation_entry_id = ""
         self._inverter_binding_needs_live_detection_refresh = False
         self._inverter_binding_refresh_attempts = 0

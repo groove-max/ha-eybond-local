@@ -3,8 +3,15 @@
 from __future__ import annotations
 
 from ...collector.management import CollectorManagementTransportError
+from ...collector.uart import COLLECTOR_UART_BAUDRATES
+from ...collector_identity import identity_source_is_strong
+from ...connection.collector_endpoint_operation import (
+    COLLECTOR_ENDPOINT_OPERATION_AUTHORITY,
+    OPERATION_COLLECTOR_SYSTEM_ACTION,
+)
 from ...connection.session_handle import ADAPTER_COLLECTOR_FRAMED_COMMANDS, ADAPTER_NONE
 from ...const import CONF_PI30_FLAG_COMMAND_CASE
+from ..link.baud_sweep import RuntimeLinkBaudChannel
 from ..write_rejection import with_write_rejection_hint
 from .common import (
     ADAPTER_COLLECTOR_AT_COMMANDS,
@@ -23,6 +30,9 @@ from .common import (
     monotonic,
     select_collector_management_adapter,
 )
+
+
+_UART_RESTORE_WRITE_COOLDOWN = 60.0
 
 
 class HubManagementMixin:
@@ -771,14 +781,87 @@ class HubManagementMixin:
             ),
         )
 
+    async def _async_restore_collector_uart(self) -> None:
+        """Check once per owned socket. A failed restore must never block polling."""
+        link = self._link_manager
+        target = self._uart_restore_target
+        pn = self._connection.collector_pn
+        if not target or not pn or not self._collector_mutation_guard or not link.connected:
+            return
+        session = link.owned_session_identity
+        if (not session[0] or session == self._uart_checked_session
+                or monotonic() < self._uart_write_not_before):
+            return
+
+        def same_collector() -> bool:
+            # A confirmed binding survives disconnect. Only a live, observed
+            # framed session with the enrolled PN is authority to restore.
+            handle = link.session_handle
+            return (
+                link.owned_session_identity == session
+                and (handle.session_id, handle.listener_port) == session
+                and handle.collector_pn == pn
+                and any(identity_source_is_strong(source) for source in handle.identity_sources)
+                and handle.uses_framed_wire and not handle.conflict
+                and handle.collector_management_adapter == ADAPTER_COLLECTOR_FRAMED_COMMANDS
+                and link.active_transport is not None
+            )
+
+        try:
+            if not same_collector():
+                return
+            speed = target(pn)
+        except Exception as exc:
+            logger.debug("Skipping collector UART check: %s", type(exc).__name__)
+            return
+        if speed not in COLLECTOR_UART_BAUDRATES:
+            return
+        entry_id = self._collector_operation_entry_id
+        authority = COLLECTOR_ENDPOINT_OPERATION_AUTHORITY
+        acquired = authority.acquire(entry_id, OPERATION_COLLECTOR_SYSTEM_ACTION)
+        if not acquired.acquired:
+            return  # Busy: no command sent, allow the next poll to check.
+        try:
+            self._uart_checked_session = session
+            adapter = self._collector_management_adapter(active_only=True)
+            channel = RuntimeLinkBaudChannel(adapter, request_timeout=self._connection.request_timeout)
+            current = str(await channel.async_read_current_baud() or "")
+            if current not in COLLECTOR_UART_BAUDRATES or current == speed:
+                return
+
+            async def restore() -> str:
+                # The management guard also awaits. Recheck ownership and
+                # consent after it and before dispatching the only FC3.
+                if not same_collector() or target(pn) != speed:
+                    raise CollectorManagementTransportError("collector_uart_restore_cancelled")
+                # Bound even a collector that drops its socket on every write.
+                self._uart_write_not_before = monotonic() + _UART_RESTORE_WRITE_COOLDOWN
+                async with asyncio.timeout(self._connection.request_timeout):
+                    result = await adapter.async_set_uart_baudrate(speed)
+                if not same_collector():
+                    raise CollectorManagementTransportError("collector_management_session_changed")
+                return result
+
+            await self._run_management_operation("write_uart", restore)
+            self.invalidate_collector_runtime_values()
+            logger.info("Restored collector UART speed from %s to %s after reconnect", current, speed)
+        except Exception as exc:
+            logger.warning("Could not confirm collector UART on reconnect: %s", type(exc).__name__)
+        finally:
+            authority.release(entry_id, acquired.token)
+
     async def async_set_collector_uart_baudrate(self, baudrate: str) -> str:
         """Write UART speed through the exact runtime-owned live session."""
 
         await self._async_ensure_connected(timeout=10.0, require_heartbeat=False)
         adapter = self._collector_management_adapter(active_only=True)
-        return await self._run_management_operation(
+        readback = await self._run_management_operation(
             "write_uart", lambda: adapter.async_set_uart_baudrate(baudrate),
         )
+        if self._uart_restore_target is not None:
+            # Do not reassert the old option during the post-save refresh.
+            self._uart_checked_session = self._link_manager.owned_session_identity
+        return readback
 
     async def _async_execute_collector_system_action(
         self, *, action: str, timeout: float = 5.0, require_heartbeat: bool = True,

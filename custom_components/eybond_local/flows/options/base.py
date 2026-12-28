@@ -14,6 +14,7 @@ from ...collector.capabilities import (
     collector_capability_profile_from_runtime,
 )
 from ...collector.smartess_ble import SmartEssBleWifiNetwork
+from ...collector.uart import UART_RESTORE_OPTION
 from ...connection.operating_profile import (
     OPERATING_PROFILE_CLOUD_AND_HA,
     OPERATING_PROFILE_CUSTOM,
@@ -99,6 +100,7 @@ class OptionsFlowBase(_TranslationBundleMixin, OptionsFlow):
         self._collector_wifi_networks: tuple[SmartEssBleWifiNetwork, ...] = ()
         self._collector_uart_current_settings = ""
         self._collector_uart_current_baudrate = ""
+        self._collector_uart_read_pn = ""
         self._collector_uart_hardware_version = ""
         self._collector_uart_last_error = ""
         self._collector_uart_last_result = ""
@@ -438,7 +440,7 @@ class OptionsFlowBase(_TranslationBundleMixin, OptionsFlow):
                 "diagnostics",
             ]
 
-        if self._collector_uart_menu_available():
+        if self._collector_uart_menu_available() or UART_RESTORE_OPTION in self._config_entry.options:
             menu_options.insert(menu_options.index("collector_wifi") + 1, "collector_uart")
         menu_options.insert(menu_options.index("runtime") + 1, "inverter_display")
         menu_options.insert(menu_options.index("runtime") + 1, "short_ascii_mppt")

@@ -13,6 +13,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
+from ...collector.uart import uart_restore_speed
 from ...connection.entry import resolve_catalog_entry_key, resolve_driver_hint
 from ...connection.spec_factory import build_connection_spec
 from ...const import (
@@ -151,6 +152,8 @@ class EybondLocalCoordinator(
             ),
             connection_mode=entry.data.get(CONF_CONNECTION_MODE, ""),
             collector_mutation_guard=self._cloud_learning_mutation_fence.require_unheld,
+            **({"uart_restore_target": self._uart_restore_target}
+               if uart_restore_speed(entry.options, connection_spec.collector_pn) else {}),
         )
         # The runtime inverter is built from built-in detection and never carries the
         # learned overlay capabilities on its own. Give the runtime a hook so that, once
