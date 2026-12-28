@@ -533,7 +533,7 @@
       },
       "collector_uart": {
         "title": "Change inverter UART speed",
-        "description": "**Current status**\nCollector: {collector_ip}\nHardware: {hardware_version}\nCurrent UART: {current_uart}\n\nChoose the speed required by your inverter. Use Save once first. On supported factory collectors, you can also restore the speed on reconnect if it resets after a restart.{runtime_unavailable_note}{status_updates}",
+        "description": "**Current status**\nCollector: {collector_ip}\nHardware: {hardware_version}\nCurrent UART: {current_uart}\n\nChoose the speed required by your inverter. Use Save once first. On supported factory collectors, choose reconnect only or also restore during polling. The latter checks fresh readings and turns itself off with a notification if a third correction is needed within 15 minutes.{runtime_unavailable_note}{status_updates}",
         "data": {
           "collector_uart_baudrate": "UART speed",
           "collector_uart_action": "What to do",

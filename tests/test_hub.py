@@ -4813,6 +4813,64 @@ class FactoryUartRestoreTests(unittest.IsolatedAsyncioTestCase):
         self.guard.assert_awaited_once()
         self.assertEqual(self.link.reset_calls, 0)
 
+    async def test_live_restore_requires_matching_new_read_and_separate_opt_in(self):
+        self.wire.uart = "9600"
+        await self.hub._async_restore_collector_uart()
+        self.wire.uart = "2400"
+        await self.hub._async_restore_collector_uart(observed="2400")
+        self.assertEqual(self.wire.requests, [self.READ])
+        reserve = self.hub._reserve_live_uart_write = Mock(return_value=True)
+        for observed in ("9600", "garbage", "0", "12345"):
+            await self.hub._async_restore_collector_uart(observed=observed)
+        self.assertEqual(self.wire.requests, [self.READ])
+        for different in ("9600", "4800", "2400,broken"):
+            self.wire.uart = different
+            await self.hub._async_restore_collector_uart(observed="2400")
+        self.assertEqual(self.wire.requests, [self.READ] * 4)
+        self.guard.assert_not_awaited()
+        reserve.assert_not_called()
+        self.wire.uart = "2400-8-1-0"
+        readback = await self.hub._async_restore_collector_uart(observed="2400")
+        self.assertEqual(readback, "9600,8,1,NONE")
+        self.assertEqual(self.wire.requests[4:], [self.READ, self.SET, self.READ])
+        reserve.assert_called_once_with(self.PN, "9600")
+        self.assertEqual(
+            self.hub._combined_collector_runtime_values()["collector_serial_baudrate"], readback,
+        )
+
+    async def test_live_limit_also_blocks_reconnect_and_lost_reply_counts(self):
+        reserve = self.hub._reserve_live_uart_write = Mock(side_effect=[True, False])
+        self.wire.uart = "9600"
+        await self.hub._async_restore_collector_uart()
+        send = self.wire.async_send_collector
+
+        async def lost_reply(**kwargs):
+            result = await send(**kwargs)
+            if kwargs["fcode"] == 3:
+                raise TimeoutError
+            return result
+
+        self.wire.async_send_collector = lost_reply
+        self.wire.uart = "2400"
+        await self.hub._async_restore_collector_uart(observed="2400")
+        self.assertEqual(self.wire.requests, [self.READ, self.READ, self.SET])
+        self.reconnect()
+        self.wire.uart = "2400"
+        self.hub._uart_write_not_before = 0
+        await self.hub._async_restore_collector_uart()
+        self.assertEqual(self.wire.requests, [self.READ, self.READ, self.SET, self.READ])
+        self.assertEqual(reserve.call_count, 2)
+
+    async def test_live_restore_rechecks_ownership_after_guard(self):
+        reserve = self.hub._reserve_live_uart_write = Mock(return_value=True)
+        self.wire.uart = "9600"
+        await self.hub._async_restore_collector_uart()
+        self.guard.side_effect = self.reconnect
+        self.wire.uart = "2400"
+        await self.hub._async_restore_collector_uart(observed="2400")
+        self.assertEqual(self.wire.requests, [self.READ, self.READ])
+        reserve.assert_not_called()
+
     async def test_equal_is_read_only_then_recheck_on_new_socket_and_rate_limit_flapping(self):
         self.wire.uart = "9600\r\n"
         await self.hub._async_restore_collector_uart()

@@ -192,11 +192,33 @@ the speed just read from the collector does not send a write.
   live speed. It writes only if the speed is recognized and different, then
   reads it back. There is no speed scan or forced restart.
 - HA skips writes in read-only mode, during protected operations or if the
-  read fails. It attempts at most one correction per connection, with at least
-  60 seconds between automatic writes while the integration is running.
+  read fails. The reconnect-only option attempts at most one correction per
+  connection, with at least 60 seconds between automatic writes while running.
 - To disable it, select **Stop restoring (leave current speed unchanged)**.
   This only removes the preference and also works while the collector is
   offline. Disable it before using **Save once** again.
+
+**If the speed changes without a disconnect** (development builds on `main`,
+not RC3), select **Restore on reconnect and during polling** instead. Existing
+reconnect-only settings do not enable this. Use a speed you have already
+verified with the inverter. For example, the MANYI 8 kW in #121 answered
+EyeBond 099E / VPHB at 9600 baud; that is not a default for all 099E models.
+
+1. A normal collector status update must actually report a different speed.
+   HA checks it again on the same connection. A timeout, an old reading or
+   an inverter going unavailable is not enough to change the speed.
+2. HA writes only when both readings agree and verifies the result. There
+   is no extra periodic query. The check depends on the collector metadata
+   refresh interval, not every inverter poll.
+3. This option allows two automatic attempts in a rolling 15-minute window
+   while HA runs, at least 60 seconds apart. Reconnects and entry reloads
+   share the limit. Even an unconfirmed write counts. If a third correction
+   is needed, HA leaves the speed alone, disables both kinds of automatic
+   restoration for this entry and shows a notification.
+
+Check whether another client or the collector itself is changing the speed.
+After resolving the conflict, return to **Change inverter UART speed** and
+enable the desired option again. Restarting HA does not re-enable it.
 
 ESP EyeBond Collector exposes this action when its platform supports runtime
 UART changes. BK72xx/LibreTiny builds require changing `baud_rate:` in the

@@ -300,6 +300,8 @@
       "collector_uart_action_refresh": "Оновити стан UART",
       "collector_uart_action_apply": "Зберегти одноразово",
       "collector_uart_action_restore": "Зберегти й відновлювати швидкість при повторному підключенні",
+      "collector_uart_action_live": "Відновлювати при підключенні та під час опитування",
+      "collector_uart_live_enabled": "**Відновлення при підключенні та під час опитування:** {value} бод.",
       "collector_uart_action_disable": "Вимкнути відновлення, не змінюючи поточну швидкість",
       "collector_uart_restore_enabled": "**Відновлювати при підключенні:** {value} бод. HA змінить швидкість лише тоді, коли колектор повідомить інше значення.",
       "collector_uart_refresh_done": "Стан UART колектора оновлено.",

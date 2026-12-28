@@ -124,6 +124,37 @@ def collector_entry(hass: HomeAssistant) -> MockConfigEntry:
     return entry
 
 
+async def test_live_uart_budget_survives_reload_and_expires(hass, collector_entry, fake_runtime):
+    """Rolling window, not two attempts for the lifetime of an entry."""
+    from unittest.mock import patch
+
+    policy = {"collector_pn": SYNTHETIC_COLLECTOR_PN, "baudrate": "9600", "during_polling": True}
+    hass.config_entries.async_update_entry(
+        collector_entry, data={**collector_entry.data, "control_mode": "auto"},
+        options={**collector_entry.options, "collector_uart_restore": policy},
+    )
+    assert await hass.config_entries.async_setup(collector_entry.entry_id)
+    await hass.async_block_till_done()
+    with patch("custom_components.eybond_local.runtime.coordinator.management.monotonic") as clock:
+        clock.return_value = 100
+        first = collector_entry.runtime_data
+        assert not first._reserve_live_uart_write("other", "9600")
+        assert not first._reserve_live_uart_write(SYNTHETIC_COLLECTOR_PN, "2400")
+        assert first._reserve_live_uart_write(SYNTHETIC_COLLECTOR_PN, "9600")
+        assert await hass.config_entries.async_reload(collector_entry.entry_id)
+        await hass.async_block_till_done()
+        current = collector_entry.runtime_data
+        assert first is not current
+        clock.return_value = 159
+        assert not current._reserve_live_uart_write(SYNTHETIC_COLLECTOR_PN, "9600")
+        clock.return_value = 160
+        assert current._reserve_live_uart_write(SYNTHETIC_COLLECTOR_PN, "9600")
+        clock.return_value = 1000
+        assert current._reserve_live_uart_write(SYNTHETIC_COLLECTOR_PN, "9600")
+    assert collector_entry.options["collector_uart_restore"] == policy
+    assert await hass.config_entries.async_unload(collector_entry.entry_id)
+
+
 async def test_options_flow_reaches_first_step(
     hass: HomeAssistant, collector_entry: MockConfigEntry
 ) -> None:
@@ -144,6 +175,8 @@ async def test_options_flow_reaches_first_step(
     ("auto", "apply", "2400", True), ("auto", "apply", "9600", True),
     ("auto", "restore", "9600", True), ("auto", "restore", "2400", True),
     ("auto", "restore", "2400", False),
+    ("auto", "restore_live", "9600", True), ("auto", "restore_live", "2400", True),
+    ("auto", "restore_live", "2400", False),
 ])
 async def test_factory_uart_options_without_inverter(
     hass, collector_entry, fake_runtime, mode, action, initial, accept,
@@ -201,11 +234,13 @@ async def test_factory_uart_options_without_inverter(
         assert step["type"] is FlowResultType.CREATE_ENTRY
         await hass.async_block_till_done()
         assert "collector_uart_baudrate" not in collector_entry.options
-        if action == "restore":
+        if action in ("restore", "restore_live"):
             assert collector_entry.options["collector_uart_restore"] == {
                 "collector_pn": SYNTHETIC_COLLECTOR_PN, "baudrate": "9600",
+                **({"during_polling": True} if action == "restore_live" else {}),
             }
             coordinator = collector_entry.runtime_data
+            assert coordinator._live_uart_restore == (action == "restore_live")
             assert coordinator._uart_restore_target(SYNTHETIC_COLLECTOR_PN) == "9600"
             assert not coordinator._uart_restore_target("different")
             # Even without a management adapter after the reload, opt-out

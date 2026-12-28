@@ -815,6 +815,29 @@ class IdentityAwareCacheTests(unittest.TestCase):
 
 
 class AuthoritativeOverlayTests(unittest.TestCase):
+    def test_uart_observation_is_only_the_fresh_framed_field(self):
+        async def run():
+            service = CollectorMetadataService()
+            key = "collector_serial_baudrate"
+            routes = _routeset(framed=_framed_route(_reader({key: "2400-8-1-0"})))
+            first = await service.async_refresh(routes, poll_interval=10)
+            self.assertEqual(first.observed_framed_baud, 2400)
+            cached = await service.async_refresh(routes, poll_interval=10)
+            self.assertIsNone(cached.observed_framed_baud)
+            partial = _routeset(framed=_framed_route(_reader({"x": 1}, outcome=OUTCOME_PARTIAL)))
+            other = await service.async_refresh(partial, poll_interval=10, force_liveness=True)
+            self.assertTrue(other.fresh)
+            self.assertEqual(other.merged_values[key], "2400-8-1-0")
+            self.assertIsNone(other.observed_framed_baud)
+            for routes in (
+                _routeset(at=_at_route(_reader({key: "2400"}))),
+                _routeset(framed=_framed_route(_reader({key: "2400,broken"}))),
+            ):
+                result = await service.async_refresh(routes, poll_interval=10, force_liveness=True)
+                self.assertIsNone(result.observed_framed_baud)
+
+        asyncio.run(run())
+
     def test_overlay_survives_next_cadence_gated_sweep(self) -> None:
         async def _run():
             calls = []

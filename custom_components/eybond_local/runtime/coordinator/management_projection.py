@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...collector.uart import uart_restore_speed
+from ...collector.uart import uart_restore_live, uart_restore_speed
 from ...const import CONF_COLLECTOR_PN, CONF_PROXY_CAPTURE_DURATION_MINUTES, CONF_STRATEGY_TRANSITION_STATE
 from .tooling_projection import coerce_proxy_capture_duration_minutes as _coerce_proxy_capture_duration_minutes
 
@@ -19,6 +19,7 @@ class CoordinatorManagementProjectionMixin:
         entry = self.config_entry
         if (
             entry.data.get(CONF_COLLECTOR_PN) != collector_pn
+            or uart_restore_live(entry.options, collector_pn) != self._live_uart_restore
             or not self.collector_actions_enabled
             or entry.data.get(CONF_STRATEGY_TRANSITION_STATE)
             or self.collector_capabilities.virtual_bridge

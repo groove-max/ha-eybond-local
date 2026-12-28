@@ -70,6 +70,7 @@ class RuntimeFactoryTests(unittest.TestCase):
             connection_mode="known_ip",
             collector_mutation_guard=None,
             uart_restore_target=None,
+            reserve_live_uart_write=None,
             explicit_catalog_entry_key="",
         )
 

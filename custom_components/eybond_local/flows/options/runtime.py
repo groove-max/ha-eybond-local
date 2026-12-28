@@ -18,7 +18,9 @@ from homeassistant.helpers.selector import (
 
 from ... import network_interfaces
 from ...collector.smartess_ble import SmartEssBleWifiNetwork, parse_wifi_scan_response
-from ...collector.uart import COLLECTOR_UART_BAUDRATES, UART_RESTORE_OPTION, uart_restore_speed
+from ...collector.uart import (
+    COLLECTOR_UART_BAUDRATES, UART_RESTORE_OPTION, uart_restore_live, uart_restore_speed,
+)
 from ...collector_identity import validated_collector_pn
 from ...collector.collector_wire import (
     QUERY_HARDWARE_VERSION,
@@ -134,6 +136,7 @@ COLLECTOR_WIFI_ACTION_APPLY = "apply"
 COLLECTOR_UART_ACTION_REFRESH = "refresh"
 COLLECTOR_UART_ACTION_APPLY = "apply"
 COLLECTOR_UART_ACTION_RESTORE = "restore"
+COLLECTOR_UART_ACTION_LIVE = "restore_live"
 COLLECTOR_UART_ACTION_DISABLE = "disable_restore"
 
 
@@ -190,6 +193,7 @@ def _collector_uart_action_selector(
     apply_label: str,
     include_apply: bool = True,
     restore_label: str = "",
+    live_label: str = "",
     disable_label: str = "",
 ) -> SelectSelector:
     options = [
@@ -201,6 +205,8 @@ def _collector_uart_action_selector(
         )
     if restore_label:
         options.append(SelectOptionDict(value=COLLECTOR_UART_ACTION_RESTORE, label=restore_label))
+    if live_label:
+        options.append(SelectOptionDict(value=COLLECTOR_UART_ACTION_LIVE, label=live_label))
     if disable_label:
         options.append(SelectOptionDict(value=COLLECTOR_UART_ACTION_DISABLE, label=disable_label))
     return SelectSelector(
@@ -549,7 +555,12 @@ class RuntimeOptionsMixin:
         defaults = dict(user_input or {})
         factory = not self._collector_capabilities().virtual_bridge
         can_restore = factory and bool(bound_pn)
-        default_action = COLLECTOR_UART_ACTION_RESTORE if enrolled and can_restore else COLLECTOR_UART_ACTION_APPLY
+        default_action = COLLECTOR_UART_ACTION_APPLY
+        if enrolled and can_restore:
+            default_action = (
+                COLLECTOR_UART_ACTION_LIVE if uart_restore_live(options, pn)
+                else COLLECTOR_UART_ACTION_RESTORE
+            )
         selected_action = defaults.get(CONF_COLLECTOR_UART_ACTION, default_action)
         if can_disable and selected_action == COLLECTOR_UART_ACTION_DISABLE:
             options.pop(UART_RESTORE_OPTION)
@@ -558,7 +569,7 @@ class RuntimeOptionsMixin:
         refresh_requested = (
             user_input is not None and selected_action == COLLECTOR_UART_ACTION_REFRESH
         )
-        restore = selected_action == COLLECTOR_UART_ACTION_RESTORE
+        restore = selected_action in (COLLECTOR_UART_ACTION_RESTORE, COLLECTOR_UART_ACTION_LIVE)
         submitted_baudrate = defaults.get(CONF_COLLECTOR_UART_BAUDRATE, "")
 
         if user_input is None or refresh_requested:
@@ -619,6 +630,8 @@ class RuntimeOptionsMixin:
                         options[UART_RESTORE_OPTION] = {
                             CONF_COLLECTOR_PN: pn, "baudrate": submitted_baudrate,
                         }
+                        if selected_action == COLLECTOR_UART_ACTION_LIVE:
+                            options[UART_RESTORE_OPTION]["during_polling"] = True
                     return self.async_create_entry(data=options)
 
         default_baudrate = (
@@ -646,6 +659,10 @@ class RuntimeOptionsMixin:
                 restore_label=self._tr(
                     "common.dynamic.collector_uart_action_restore",
                     "Save and restore this speed on reconnect",
+                ) if can_restore and not runtime_change_unavailable else "",
+                live_label=self._tr(
+                    "common.dynamic.collector_uart_action_live",
+                    "Restore on reconnect and during polling",
                 ) if can_restore and not runtime_change_unavailable else "",
                 disable_label=self._tr(
                     "common.dynamic.collector_uart_action_disable",
@@ -1339,7 +1356,13 @@ class RuntimeOptionsMixin:
         entry = self._config_entry
         pn = entry.data.get(CONF_COLLECTOR_PN) or entry.options.get(CONF_COLLECTOR_PN)
         speed = uart_restore_speed(entry.options, pn)
-        if speed:
+        if uart_restore_live(entry.options, pn):
+            lines.append(self._tr(
+                "common.dynamic.collector_uart_live_enabled",
+                "**Restore on reconnect and during polling:** {value} baud.",
+                {"value": speed},
+            ))
+        elif speed:
             lines.append(self._tr(
                 "common.dynamic.collector_uart_restore_enabled",
                 "**Restore on reconnect:** {value} baud. HA writes only if the collector reports a different speed.",

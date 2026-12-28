@@ -1,4 +1,4 @@
-"""Manual UART choices and the explicitly enrolled collector's reconnect policy."""
+"""Manual UART choices and the explicitly enrolled collector's restore policy."""
 
 from __future__ import annotations
 
@@ -20,3 +20,13 @@ def uart_restore_speed(options: Mapping[str, object], collector_pn: str) -> str:
         return ""
     speed = policy.get("baudrate")
     return speed if type(speed) is str and speed in COLLECTOR_UART_BAUDRATES else ""
+
+
+def uart_restore_live(options: Mapping[str, object], collector_pn: str) -> bool:
+    """An older reconnect-only opt-in never grants permission to monitor a live link."""
+    policy = options.get(UART_RESTORE_OPTION)
+    return bool(
+        isinstance(policy, Mapping)
+        and policy.get("during_polling") is True
+        and uart_restore_speed(options, collector_pn)
+    )

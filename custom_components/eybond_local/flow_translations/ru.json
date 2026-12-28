@@ -300,6 +300,8 @@
       "collector_uart_action_refresh": "Обновить статус UART",
       "collector_uart_action_apply": "Сохранить однократно",
       "collector_uart_action_restore": "Сохранить и восстанавливать скорость при переподключении",
+      "collector_uart_action_live": "Восстанавливать при подключении и во время опроса",
+      "collector_uart_live_enabled": "**Восстановление при подключении и во время опроса:** {value} бод.",
       "collector_uart_action_disable": "Отключить восстановление, не меняя текущую скорость",
       "collector_uart_restore_enabled": "**Восстанавливать при подключении:** {value} бод. HA изменит скорость, только если коллектор сообщит другое значение.",
       "collector_uart_refresh_done": "Состояние UART коллектора обновлено.",

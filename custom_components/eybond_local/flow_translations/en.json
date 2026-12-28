@@ -300,6 +300,8 @@
       "collector_uart_action_refresh": "Refresh UART status",
       "collector_uart_action_apply": "Save once",
       "collector_uart_action_restore": "Save and restore this speed on reconnect",
+      "collector_uart_action_live": "Restore on reconnect and during polling",
+      "collector_uart_live_enabled": "**Restore on reconnect and during polling:** {value} baud.",
       "collector_uart_action_disable": "Stop restoring (leave current speed unchanged)",
       "collector_uart_restore_enabled": "**Restore on reconnect:** {value} baud. HA writes only if the collector reports a different speed.",
       "collector_uart_refresh_done": "Collector UART status has been refreshed.",

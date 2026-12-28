@@ -12,8 +12,11 @@ the GitHub release body should be rendered from the matching version section her
 - Offer **Change inverter UART speed** for bound factory collectors with
   framed management (#121), even before inverter identification. The change
   requires confirmation and a matching readback. Optionally restore the
-  selected speed on reconnect if the same collector reports a different
-  speed. This is off by default and never scans speeds or triggers a restart.
+  selected speed on reconnect or also during polling if the same collector
+  changes speed without disconnecting. Live monitoring rechecks the speed
+  before writing and disables restoration with a notification if a third
+  attempt is needed within 15 minutes. Both options are off by default;
+  no speed scan or restart is performed.
 - Experimental PV1 and PV2 voltage, power and a separate same-cycle sum for
   the AGH-10.2KW-PLUS reporting VMII-NXPW5KW / 79.04 (#120). The PI30 MAX
   driver uses two supplementary read-only Modbus requests on the observed

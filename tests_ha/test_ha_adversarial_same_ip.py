@@ -124,8 +124,10 @@ async def _wait_for(predicate, *, deadline=6.0, interval=0.05):
 
 
 @pytest.mark.timeout(60)
-async def test_uart_restore_only_after_same_pn_reconnect(hass: HomeAssistant, socket_enabled):
-    """A new socket, not a peer IP or a cached speed, triggers a live check."""
+@pytest.mark.parametrize("live", [False, True])
+async def test_uart_restore_only_on_owned_socket(hass: HomeAssistant, socket_enabled, live):
+    """A live speed change must never allow touching the peer at the same IP."""
+    from homeassistant.components import persistent_notification
     import custom_components.eybond_local as integration
     from custom_components.eybond_local.passive_discovery import get_callback_session_registry
 
@@ -138,7 +140,10 @@ async def test_uart_restore_only_after_same_pn_reconnect(hass: HomeAssistant, so
     await b.start()
     entry = _target_entry(
         tcp_port=port, udp_port=a._udp_transport.get_extra_info("sockname")[1],
-        extra_options={"collector_uart_restore": {"collector_pn": FULL_PN, "baudrate": "9600"}},
+        extra_options={"collector_uart_restore": {
+            "collector_pn": FULL_PN, "baudrate": "9600",
+            **({"during_polling": True} if live else {}),
+        }},
     )
     with ExitStack() as stack:
         for p in _loopback_patches(integration):
@@ -164,6 +169,7 @@ async def test_uart_restore_only_after_same_pn_reconnect(hass: HomeAssistant, so
             assert not a.uart_writes and not b.uart_writes
             await a._ensure_reverse_tcp("127.0.0.1", port)
             assert await _wait_for(current)
+            await entry.runtime_data.async_refresh()
             first = current()
             await b._ensure_reverse_tcp("127.0.0.1", port)
             # B is unclaimed: its parked heartbeat has only the PN prefix.
@@ -173,6 +179,46 @@ async def test_uart_restore_only_after_same_pn_reconnect(hass: HomeAssistant, so
                 for s in registry.observed_sessions_per_socket()
             ))
             a.uart_baudrate = "2400"
+            coordinator = entry.runtime_data
+            hub = coordinator._runtime
+            hub.invalidate_collector_runtime_values()
+            reads = a.uart_reads
+            await coordinator.async_refresh()
+            assert a.uart_reads > reads
+            assert current() == first
+            if live:
+                assert a.uart_writes == ["9600"]
+                assert coordinator.data.values["collector_serial_baudrate"] == "9600"
+                # Unchanged socket: one more reset, then stop instead of fighting
+                # a third one. Only advance the two UART guards, not HA time.
+                import time
+                now = time.monotonic()
+                hub_clock = stack.enter_context(patch(
+                    "custom_components.eybond_local.runtime.hub.management.monotonic",
+                ))
+                budget_clock = stack.enter_context(patch(
+                    "custom_components.eybond_local.runtime.coordinator.management.monotonic",
+                ))
+                create = stack.enter_context(patch.object(
+                    persistent_notification, "async_create", wraps=persistent_notification.async_create,
+                ))
+                for elapsed, count in ((10, 1), (61, 2), (122, 2), (183, 2)):
+                    hub_clock.return_value = budget_clock.return_value = now + elapsed
+                    a.uart_baudrate = "2400"
+                    hub.invalidate_collector_runtime_values()
+                    await coordinator.async_refresh()
+                    assert a.uart_writes == ["9600"] * count
+                    assert current() == first
+                await hass.async_block_till_done()
+                assert entry.runtime_data is coordinator
+                assert "collector_uart_restore" not in entry.options
+                assert a.uart_baudrate == "2400"
+                notices = [call for call in create.call_args_list if call.kwargs.get(
+                    "notification_id") == f"eybond_local_uart_restore_stopped_{entry.entry_id}"]
+                assert len(notices) == 1 and "9600" in notices[0].args[1]
+                assert not b.uart_reads and not b.uart_writes
+                return
+            assert not a.uart_writes
             await a._reboot_and_reconnect()
             await asyncio.wait_for(a._heartbeat_ready.wait(), timeout=3)
             # Drive the regular scheduled poll: a heartbeat prefix alone

@@ -35,6 +35,7 @@ import asyncio
 from dataclasses import dataclass
 from typing import Callable
 
+from ..collector.collector_wire import parse_reported_baud
 from ..collector.metadata import (
     AT_METADATA_CHANNEL,
     FRAMED_HARDWARE_BOOTSTRAP_CHANNEL,
@@ -84,6 +85,8 @@ class CollectorMetadataRefreshResult:
     partial_channels: tuple[str, ...] = ()
     # None: not read on this sweep. Empty: explicitly blank/unsupported.
     observed_endpoint: str | None = None
+    # A fresh framed result only. Merged data can include stale fields or AT fallback.
+    observed_framed_baud: int | None = None
 
 
 class CollectorMetadataService:
@@ -524,10 +527,15 @@ class CollectorMetadataService:
         # A partial sweep can merge an old address or a requested write into
         # otherwise fresh values. Only use this sweep's accepted wire results.
         observed_endpoint = None
+        observed_framed_baud = None
         key = "collector_server_endpoint"
         for channel, result in self._channel_results.items():
             if self._channel_status[channel] not in (STATUS_FRESH, STATUS_EMPTY):
                 continue
+            if channel == FRAMED_METADATA_CHANNEL and channel in fresh_channels:
+                raw = result.values.get("collector_serial_baudrate")
+                if type(raw) is str:
+                    observed_framed_baud = parse_reported_baud(raw)
             if key in result.values:
                 value = result.values[key]
                 observed_endpoint = value if type(value) is str else ""
@@ -546,6 +554,7 @@ class CollectorMetadataService:
             at_duration_ms=at_ms,
             partial_channels=partial_channels,
             observed_endpoint=observed_endpoint,
+            observed_framed_baud=observed_framed_baud,
         )
 
     # -- identity --------------------------------------------------------------

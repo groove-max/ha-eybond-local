@@ -781,16 +781,24 @@ class HubManagementMixin:
             ),
         )
 
-    async def _async_restore_collector_uart(self) -> None:
-        """Check once per owned socket. A failed restore must never block polling."""
+    async def _async_restore_collector_uart(self, *, observed: str | None = None) -> str | None:
+        """Check on connect or verify an explicitly enrolled live speed change."""
         link = self._link_manager
         target = self._uart_restore_target
         pn = self._connection.collector_pn
         if not target or not pn or not self._collector_mutation_guard or not link.connected:
             return
         session = link.owned_session_identity
-        if (not session[0] or session == self._uart_checked_session
-                or monotonic() < self._uart_write_not_before):
+        if not session[0] or monotonic() < self._uart_write_not_before:
+            return
+        reserve = self._reserve_live_uart_write
+        if observed is None:
+            if session == self._uart_checked_session:
+                return
+        elif (
+            reserve is None or session != self._uart_checked_session
+            or observed not in COLLECTOR_UART_BAUDRATES
+        ):
             return
 
         def same_collector() -> bool:
@@ -814,7 +822,7 @@ class HubManagementMixin:
         except Exception as exc:
             logger.debug("Skipping collector UART check: %s", type(exc).__name__)
             return
-        if speed not in COLLECTOR_UART_BAUDRATES:
+        if speed not in COLLECTOR_UART_BAUDRATES or observed == speed:
             return
         entry_id = self._collector_operation_entry_id
         authority = COLLECTOR_ENDPOINT_OPERATION_AUTHORITY
@@ -828,12 +836,17 @@ class HubManagementMixin:
             current = str(await channel.async_read_current_baud() or "")
             if current not in COLLECTOR_UART_BAUDRATES or current == speed:
                 return
+            if observed is not None and current != observed:
+                return  # Even the two live observations disagree.
 
             async def restore() -> str:
                 # The management guard also awaits. Recheck ownership and
                 # consent after it and before dispatching the only FC3.
                 if not same_collector() or target(pn) != speed:
                     raise CollectorManagementTransportError("collector_uart_restore_cancelled")
+                # Count dispatches, even if the response or readback is lost.
+                if reserve is not None and not reserve(pn, speed):
+                    raise CollectorManagementTransportError("collector_uart_restore_stopped")
                 # Bound even a collector that drops its socket on every write.
                 self._uart_write_not_before = monotonic() + _UART_RESTORE_WRITE_COOLDOWN
                 async with asyncio.timeout(self._connection.request_timeout):
@@ -842,11 +855,17 @@ class HubManagementMixin:
                     raise CollectorManagementTransportError("collector_management_session_changed")
                 return result
 
-            await self._run_management_operation("write_uart", restore)
-            self.invalidate_collector_runtime_values()
-            logger.info("Restored collector UART speed from %s to %s after reconnect", current, speed)
+            readback = await self._run_management_operation("write_uart", restore)
+            if observed is None:
+                self.invalidate_collector_runtime_values()
+            else:
+                self._collector_metadata_service.apply_authoritative_values(
+                    {"collector_serial_baudrate": readback}
+                )
+            logger.info("Restored collector UART speed from %s to %s", current, speed)
+            return readback
         except Exception as exc:
-            logger.warning("Could not confirm collector UART on reconnect: %s", type(exc).__name__)
+            logger.warning("Could not confirm collector UART restoration: %s", type(exc).__name__)
         finally:
             authority.release(entry_id, acquired.token)
 

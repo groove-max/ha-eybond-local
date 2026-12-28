@@ -106,6 +106,11 @@ LOCALIZED_RUNTIME_TEXT: dict[str, dict[str, str]] = {
         "ru": "Архив поддержки готов.\n\n[Скачать архив поддержки]({download_url})",
         "uk": "Архів підтримки готовий.\n\n[Завантажити архів підтримки]({download_url})",
     },
+    "uart_restore_stopped": {
+        "en": "**{entry}**: the collector reported a speed other than {speed} baud again after two correction attempts in 15 minutes. HA disabled automatic UART restoration. Check the inverter speed and whether another app or the cloud changes it. To resume, open Configure → Change inverter UART speed and confirm the correct setting.",
+        "ru": "**{entry}**: после двух попыток восстановления за 15 минут коллектор снова сообщил скорость, отличную от {speed} бод. HA отключил автоматическое восстановление UART. Проверьте скорость инвертора и не меняет ли её приложение или облако. Чтобы возобновить восстановление, откройте настройки → «Сменить скорость UART инвертора» и подтвердите нужную скорость.",
+        "uk": "**{entry}**: після двох спроб відновлення за 15 хвилин колектор знову повідомив швидкість, відмінну від {speed} бод. HA вимкнув автоматичне відновлення UART. Перевірте швидкість інвертора та чи не змінює її застосунок або хмара. Щоб відновити роботу, відкрийте налаштування → «Змінити швидкість UART інвертора» та підтвердьте потрібну швидкість.",
+    },
     "poll_interval_high_utilization_title": {
         "en": "EyeBond Local polling interval is tight",
         "ru": "EyeBond Local: интервал опроса близок к пределу",

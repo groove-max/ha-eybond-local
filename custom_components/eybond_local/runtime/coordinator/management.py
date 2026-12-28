@@ -4,15 +4,19 @@ from __future__ import annotations
 
 import contextlib
 from datetime import datetime, timezone
+from time import monotonic
 from typing import Any
 
+from homeassistant.components import persistent_notification
 from homeassistant.util import dt as dt_util
 
+from ...collector.uart import UART_RESTORE_OPTION
 from ...const import (
     CONF_ENDPOINT_CONTROL_POLICY,
     CONF_ENDPOINT_WRITTEN_AT,
     CONF_ENDPOINT_WRITTEN_VALUE,
     CONTROL_MODE_FULL,
+    DOMAIN,
     ENDPOINT_CONTROL_EXTERNAL,
     ENDPOINT_CONTROL_INTEGRATION_MANAGED,
 )
@@ -20,10 +24,39 @@ from .endpoint_projection import (
     format_collector_server_endpoint as _format_collector_server_endpoint,
     normalize_preserved_collector_server_endpoint as _normalize_preserved_collector_server_endpoint,
 )
+from .tooling_projection import localized_runtime_text
 
 
 class CoordinatorManagementMixin:
     """Serialize writes through the coordinator's existing runtime authorities."""
+
+    def _reserve_live_uart_write(self, pn: str, speed: str) -> bool:
+        """Limit automatic attempts across socket changes and HA entry reloads."""
+        if not self._live_uart_restore or self._uart_restore_target(pn) != speed:
+            return False
+        entry = self.config_entry
+        now = monotonic()
+        history = self.hass.data.setdefault(f"{DOMAIN}_uart_restore_attempts", {})
+        attempts = [t for t in history.get(entry.entry_id, ()) if now - t < 15 * 60]
+        if len(attempts) < 2:
+            if attempts and now - attempts[-1] < 60:
+                return False
+            history[entry.entry_id] = [*attempts, now]
+            return True
+
+        # Do not let another reconnect or HA restart start a tug of war.
+        # Leave the collector untouched; resuming requires explicit enrolment.
+        options = dict(entry.options)
+        options.pop(UART_RESTORE_OPTION, None)
+        self._async_update_entry_without_reload(options=options)
+        history.pop(entry.entry_id, None)
+        persistent_notification.async_create(
+            self.hass,
+            localized_runtime_text(self.hass, "uart_restore_stopped", entry=entry.title, speed=speed),
+            title="EyeBond Local · UART",
+            notification_id=f"{DOMAIN}_uart_restore_stopped_{entry.entry_id}",
+        )
+        return False
 
     async def async_write_capability(self, capability_key: str, value: Any) -> Any:
         """Write one inverter capability and refresh coordinator state."""

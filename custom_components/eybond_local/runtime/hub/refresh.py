@@ -655,6 +655,19 @@ class HubRefreshMixin:
         elif result.observed_endpoint is not None:
             self._managed_callback_grace.observe(result.observed_endpoint)
         self._collector_runtime_read_fresh = result.fresh
+        # A normal sweep can trigger verification only on that same live socket.
+        if (
+            self._reserve_live_uart_write is not None
+            and result.observed_framed_baud is not None
+            and routes.provenance == "live"
+            and routes.session_id
+            and routes.session_id == self._link_manager.owned_session_identity[0]
+        ):
+            readback = await self._async_restore_collector_uart(
+                observed=str(result.observed_framed_baud),
+            )
+            if readback:
+                return {**result.merged_values, "collector_serial_baudrate": readback}
         return result.merged_values
 
     def _clear_collector_runtime_value_caches(self) -> None:

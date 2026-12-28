@@ -56,6 +56,7 @@ class EybondHub(
         connection_mode: str = "",
         collector_mutation_guard: Callable[[], Awaitable[None]] | None = None,
         uart_restore_target: Callable[[str], str] | None = None,
+        reserve_live_uart_write: Callable[[str, str], bool] | None = None,
         explicit_catalog_entry_key: str = "",
     ) -> None:
         self._driver_hint = driver_hint
@@ -112,6 +113,7 @@ class EybondHub(
         self._inverter_protocol_candidate_generation = -1
         self._link_baud_sweep_generation = -1
         self._uart_restore_target = uart_restore_target
+        self._reserve_live_uart_write = reserve_live_uart_write
         self._uart_checked_session: tuple[str, int] | None = None
         self._uart_write_not_before = 0.0
         # Only an entry with callback ownership may rewrite UART.
@@ -152,10 +154,8 @@ class EybondHub(
         self._runtime_measurement_values: dict[str, Any] = {}
         self._runtime_measurement_telemetry = TypedTelemetryFrame.empty()
         self._runtime_measurement_owned_keys: set[str] = set()
-        # Driver diagnostics have their own exact-snapshot lifecycle. They are
-        # not measurements and never enter TypedTelemetryFrame, but the hub must
-        # still own replacement/removal so a diagnostic omitted by the next
-        # successful read cannot linger forever in RuntimeSnapshot.values.
+        # Replace diagnostics on each successful read, independently of the
+        # measurement cache. They never enter TypedTelemetryFrame.
         self._runtime_driver_diagnostics: dict[str, Any] = {}
         self._runtime_driver_diagnostic_owned_keys: set[str] = set()
         # Keys the PREVIOUS identity owned. When the binding changes they are
