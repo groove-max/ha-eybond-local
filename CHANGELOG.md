@@ -7,6 +7,36 @@ the GitHub release body should be rendered from the matching version section her
 
 ## [Unreleased]
 
+## [0.3.0-rc.4] - 2026-12-29
+
+**RC4 is a security and dashboard update based on RC3.** Update in place
+and restart Home Assistant. Keep your existing entries, drivers and polling
+settings. This is a release candidate on the regular release channel.
+
+### Security and access changes
+
+- ValueCloud now requires HTTPS. The client refuses redirects instead of
+  forwarding credentials. There is no unencrypted fallback.
+- Only administrators can call the integration's HA actions directly.
+  **Read only** rejects diagnostic writes, free-form ASCII and binary payloads,
+  even when confirmed. Register reads remain available.
+- Download support archives in **Configure → Diagnostics and service tools**.
+  Download captures in **Proxy Capture**. Signed links no longer appear in
+  shared notifications, button attributes or URL sensors.
+- Collector management debug messages no longer log frame contents. If you
+  shared debug logs from a Wi-Fi setup, remove the public copy and change
+  the Wi-Fi password if it may have been exposed. Review active ValueCloud
+  sessions if you signed in through an earlier version.
+
+### Dashboard and diagnostics
+
+- **EyeBond Local Card 0.3.0** is bundled. With HA-managed resources, edit
+  your dashboard and choose **Add card → EyeBond Local Card**. No separate
+  download is needed. Existing manual or HACS resources take precedence.
+  [Migration and YAML instructions](https://github.com/groove-max/ha-eybond-local/blob/v0.3.0-rc.4/docs/user/INSTALLATION.md#card).
+- Opening diagnostics or checking local metadata for rollback no longer
+  performs filesystem checks on the HA event loop.
+
 ## [0.3.0-rc.3] - 2026-12-28
 
 **RC3 is a release candidate based on RC2.** It corrects several readings

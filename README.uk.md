@@ -76,7 +76,7 @@
 
 ## Пов'язані проєкти
 
-- [EyeBond Local Card](https://github.com/groove-max/ha-eybond-local-card) — додаткова картка панелі, не обов'язкова для роботи інтеграції.
+- [EyeBond Local Card](docs/user/INSTALLATION.uk.md#card) — входить до інтеграції з RC4. Додайте картку на панель без окремого завантаження.
 - [ESP EyeBond Collector](https://github.com/groove-max/esp-eybond-collector) — спільнотна прошивка колектора для підтримуваних дротових інверторів. Вона не надає хмарних функцій виробника.
 - [iSolar EyeBond USB Bridge](https://github.com/tac2sc/isolar-eybond-bridge-addon) — застосунок Home Assistant для сумісних інверторів SRNE/EASUN із USB. Емулює мережевий колектор EyeBond; перевірено з EASUN iSolar SMX-II.
 

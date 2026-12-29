@@ -91,6 +91,7 @@ CONFIG_SCHEMA: Any = (
 async def async_setup(hass: HomeAssistant, _config: dict) -> bool:
     """Initialize shared loader state for the integration."""
 
+    from .dashboard import async_setup_dashboard_card
     from .services import async_setup_services
     from .support.download import async_register_download_views
     from .passive_discovery import async_start_passive_callback_discovery
@@ -132,6 +133,7 @@ async def async_setup(hass: HomeAssistant, _config: dict) -> bool:
         await async_setup_services(hass)
         async_register_download_views(hass)
         await async_start_passive_callback_discovery(hass)
+        await async_setup_dashboard_card(hass)
     except Exception:
         remove_component_listener()
         logger.exception("Failed to initialize EyeBond Local integration bootstrap")

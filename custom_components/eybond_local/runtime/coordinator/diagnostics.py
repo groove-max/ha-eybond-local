@@ -8,7 +8,7 @@ from pathlib import Path
 from time import monotonic
 
 from ...connection.entry import resolve_driver_hint
-from ...const import CONF_COLLECTOR_PN
+from ...const import CONF_COLLECTOR_PN, CONTROL_MODE_READ_ONLY
 from ...support.diagnostic_evidence import DiagnosticEvidenceScope, diagnostic_evidence_scope
 from ...support.diagnostic_export import export_diagnostic_run
 from ...support.diagnostic_projection import build_configured_connection_debug, build_runtime_transport_debug
@@ -155,6 +155,7 @@ class CoordinatorDiagnosticsMixin:
             default_stop_on_error=stop_on_error,
             default_operation_timeout=operation_timeout,
             confirm_write=confirm_write,
+            is_read_only=lambda: self.control_mode == CONTROL_MODE_READ_ONLY,
         )
 
     def _diagnostic_link_transport(self):

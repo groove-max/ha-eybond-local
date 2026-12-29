@@ -2,7 +2,8 @@
   "domain": "eybond_local",
   "name": "EyeBond Local",
   "after_dependencies": [
-    "bluetooth"
+    "bluetooth",
+    "lovelace"
   ],
   "categories": [
     "energy.solar_batteries"
@@ -24,5 +25,5 @@
   "requirements": [
     "bleak>=0.22.3"
   ],
-  "version": "0.3.0-rc.3"
+  "version": "0.3.0-rc.4"
 }

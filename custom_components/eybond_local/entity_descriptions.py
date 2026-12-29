@@ -901,22 +901,6 @@ BASE_SENSOR_DESCRIPTIONS: tuple[MeasurementDescription, ...] = (
         live=False,
     ),
     MeasurementDescription(
-        key="support_package_download_url",
-        name="Support Archive Download URL",
-        icon="mdi:download-network-outline",
-        diagnostic=True,
-        enabled_default=False,
-        live=False,
-    ),
-    MeasurementDescription(
-        key="support_package_download_relative_url",
-        name="Support Archive Download Relative URL",
-        icon="mdi:link-variant",
-        diagnostic=True,
-        enabled_default=False,
-        live=False,
-    ),
-    MeasurementDescription(
         key="local_profile_draft_path",
         name="Local Profile Draft Path",
         icon="mdi:file-document-edit-outline",

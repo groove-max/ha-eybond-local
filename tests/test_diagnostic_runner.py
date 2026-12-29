@@ -269,6 +269,24 @@ class CommandSupportTests(unittest.IsolatedAsyncioTestCase):
 
 
 class WriteConfirmationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_read_only_rejects_entire_mixed_script_even_if_confirmed(self) -> None:
+        for script in ("read 354\nwrite 354 1", "write_bit 354 0 1", "driver pi30\nascii QPI"):
+            transport = _modbus({354: 0})
+            result = await run_scenario(script, _ctx(transport, is_read_only=lambda: True))
+            self.assertFalse(result.success)
+            self.assertIn("Read only", result.output)
+            self.assertEqual(transport.calls, 0)
+        result = await run_scenario("read 354", _ctx(_modbus({354: 7}), is_read_only=lambda: True))
+        self.assertTrue(result.success)
+
+    async def test_read_only_selected_during_a_scenario_prevents_the_next_write(self) -> None:
+        transport = _modbus({354: 0})
+        context = _ctx(transport, is_read_only=lambda: transport.calls > 0)
+        result = await run_scenario("read 354\nwrite 354 1", context)
+        self.assertFalse(result.success)
+        self.assertIn("Read only", result.output)
+        self.assertEqual(transport.calls, 1)
+
     async def test_write_rejected_without_confirm_write(self) -> None:
         transport = _modbus({354: 0})
         result = await run_scenario("write 354 1\n", _ctx(transport, confirm_write=False))

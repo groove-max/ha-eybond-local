@@ -1,2 +1,4 @@
 # Stamp archive downloads (including GitHub/HACS) without self-referential commits.
 custom_components/eybond_local/BUILD_INFO.txt export-subst
+# Keep the published JS byte-identical, including whitespace inside Lit template literals.
+custom_components/eybond_local/www/eybond-local-card.js -text -whitespace linguist-vendored

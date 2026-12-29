@@ -9,11 +9,11 @@ import hmac
 import json
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.parse import urlencode, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
-DEFAULT_BASE_URL = "http://api.valueclouds.com/"
+DEFAULT_BASE_URL = "https://api.valueclouds.com/"
 DEFAULT_LANGUAGE = "en_US"
 DEFAULT_PROJECT = "IOT"
 DEFAULT_APP_VERSION = "2.28.1.1"
@@ -124,7 +124,12 @@ class ValueCloudSession:
 
 
 def _normalize_base_url(base_url: str) -> str:
-    normalized = str(base_url or DEFAULT_BASE_URL).strip() or DEFAULT_BASE_URL
+    if not isinstance(base_url, str) or not base_url.startswith("https://"):
+        raise ValueCloudError("valuecloud_base_url_not_https")
+    parsed = urlsplit(base_url)
+    if not parsed.hostname or parsed.username is not None or parsed.query or parsed.fragment:
+        raise ValueCloudError("invalid_base_url")
+    normalized = base_url
     if not normalized.endswith("/"):
         normalized += "/"
     return normalized
@@ -134,17 +139,14 @@ def _normalize_path(path: str) -> str:
     normalized = str(path or "").strip()
     if not normalized:
         raise ValueCloudError("invalid_path")
-    if normalized.startswith("http://") or normalized.startswith("https://"):
-        return normalized
+    if urlsplit(normalized).scheme or normalized.startswith("//"):
+        raise ValueCloudError("invalid_path")
     return normalized.lstrip("/")
 
 
 def _url_for_path(base_url: str, path: str, params: dict[str, Any] | None = None) -> str:
     normalized_path = _normalize_path(path)
-    if normalized_path.startswith("http://") or normalized_path.startswith("https://"):
-        url = normalized_path
-    else:
-        url = _normalize_base_url(base_url) + normalized_path
+    url = _normalize_base_url(base_url) + normalized_path
     query = urlencode(
         {
             key: value
@@ -191,6 +193,13 @@ def _decode_response_body(body: bytes) -> str:
     return body.decode("utf-8", errors="replace").strip()
 
 
+class _NoRedirect(HTTPRedirectHandler):
+    """Do not forward login data or session headers to another URL."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def _http_json(
     *,
     method: str,
@@ -225,7 +234,7 @@ def _http_json(
         method=str(method or "GET").upper(),
     )
     try:
-        with urlopen(request, timeout=timeout) as response:
+        with build_opener(_NoRedirect()).open(request, timeout=timeout) as response:
             payload = _decode_response_body(response.read())
             response_headers = dict(response.headers.items())
     except HTTPError as exc:

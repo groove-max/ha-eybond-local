@@ -1,6 +1,6 @@
 """Representative released-entry upgrades through actual HA lifecycle.
 
-v0.1.53 created schema 1 entries. v0.3.0-beta.5, RC1 and RC2 used schema 5.
+v0.1.53 created schema 1 entries. v0.3.0-beta.5 through RC3 used schema 5.
 All used entry-id-based sensor unique IDs. These synthetic shapes
 test preservation during current setup/reload, not old HA binaries, physical
 devices or every possible historic entry. Learning recovery has separate tests.
@@ -28,6 +28,7 @@ from synthetic import SYNTHETIC_COLLECTOR_IP, SYNTHETIC_COLLECTOR_PN, SYNTHETIC_
         pytest.param(5, "beta5", id="v0.3.0-beta.5"),
         pytest.param(5, "rc1", id="v0.3.0-rc.1"),
         pytest.param(5, "rc2", id="v0.3.0-rc.2"),
+        pytest.param(5, "rc3", id="v0.3.0-rc.3"),
     ],
 )
 async def test_release_upgrade_preserves_entity_ids_options_and_user_customization(

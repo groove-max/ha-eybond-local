@@ -1856,17 +1856,15 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
 
         asyncio.run(_run())
 
-    def test_proxy_capture_notification_body_without_link_uses_saved_path(self) -> None:
-        hass = types.SimpleNamespace(config=types.SimpleNamespace(language="uk"))
-
-        message = self.coordinator_module._localized_runtime_text(
-            hass,
-            "proxy_capture_notification_body_no_link",
-            saved_path="/config/eybond_local/proxy_traces/session_bundle.zip",
-        )
-
-        self.assertIn("/config/eybond_local/proxy_traces/session_bundle.zip", message)
-        self.assertIn("Збережений архів", message)
+    def test_shared_notifications_never_include_signed_download_links(self) -> None:
+        for language in ("uk", "ru", "en"):
+            hass = types.SimpleNamespace(config=types.SimpleNamespace(language=language))
+            for key in ("proxy_capture_notification_body", "support_archive_notification_body"):
+                message = self.coordinator_module._localized_runtime_text(
+                    hass, key, download_url="/api/example?authSig=private",
+                )
+                self.assertNotEqual(message, key)
+                self.assertNotIn("authSig", message)
 
     def test_capability_enabled_by_default_enables_exposed_learned_control(self) -> None:
         # The overlay generator bakes enabled_default=False onto every learned capability

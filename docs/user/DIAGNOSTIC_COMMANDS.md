@@ -75,6 +75,11 @@ attach that shareable copy when requested, not the raw `.json` or `.txt`.
 
 ### Free-form diagnostic commands
 
+- Only administrators can call the integration's HA actions. A trusted HA automation
+  can still run without a user context; the entry's control mode always applies.
+- **Read only** rejects an entire scenario containing a write, free-form ASCII
+  or a binary payload before sending any command, even with confirmation.
+  The runner cannot reliably distinguish a read from a write in arbitrary bytes.
 - `read`, `read_input`, and `sleep` do not write inverter settings.
 - `write`, `write_single`, `write_bit`, free-form `ascii`, and `payload_hex`
   commands can change the device.

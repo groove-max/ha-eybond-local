@@ -475,7 +475,6 @@ class CoordinatorSupportMixin:
                 _localized_runtime_text(
                     self.hass,
                     "support_archive_notification_body",
-                    download_url=download_url,
                 ),
                 title=_localized_runtime_text(self.hass, "support_archive_notification_title"),
                 notification_id=f"{DOMAIN}_support_package_{self.config_entry.entry_id}",
