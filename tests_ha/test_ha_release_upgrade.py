@@ -156,3 +156,54 @@ async def test_release_upgrade_preserves_entity_ids_options_and_user_customizati
     unexpected_write.assert_not_awaited()
     assert fake_runtime
     assert all(runtime.stopped >= runtime.started for runtime in fake_runtime)
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_return_from_balance_preview_keeps_only_configured_registry_ids(
+    hass, fake_runtime, enabled,
+):
+    """The 0.3 runtime must not own or erase configured 0.4 calculations."""
+    name = "modbus_smg/models/smg_6200.json"
+    entry = MockConfigEntry(
+        domain=DOMAIN, version=5, unique_id=f"collector:{SYNTHETIC_COLLECTOR_PN}",
+        data={
+            "connection_type": "eybond", "connection_mode": "known_ip",
+            "server_ip": SYNTHETIC_SERVER_IP, "collector_ip": SYNTHETIC_COLLECTOR_IP,
+            "collector_pn": SYNTHETIC_COLLECTOR_PN, "tcp_port": 8899, "udp_port": 58899,
+            "driver_hint": "auto", "control_mode": "read_only",
+            "connection_strategy": "callback_on_demand", "endpoint_control_policy": "external",
+            "detected_driver": "modbus_smg", "detected_model": "SMG 6200",
+        },
+        options={
+            "power_balance": {"enabled": enabled},
+            "effective_metadata_snapshot": {
+                "effective_owner_key": "modbus_smg", "variant_key": "default",
+                "profile_name": name, "register_schema_name": name, "confidence": "high",
+            },
+        },
+    )
+    entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    existing = {}
+    for field in ("status", "estimated_loss_w", "export_w", "export_candidate_w",
+                  "unallocated_power_w", "unexplained_power_w", "obsolete"):
+        item = registry.async_get_or_create(
+            "sensor", DOMAIN, f"{entry.entry_id}_power_balance_{field}", config_entry=entry,
+            disabled_by=er.RegistryEntryDisabler.USER if field == "export_candidate_w" else None,
+        )
+        existing[field] = registry.async_update_entity(item.entity_id, name=f"Local {field}")
+
+    for start in (hass.config_entries.async_setup, hass.config_entries.async_reload):
+        assert await start(entry.entry_id)
+        await hass.async_block_till_done()
+        assert entry.options["power_balance"]["enabled"] is enabled
+        for field, old in existing.items():
+            current = registry.async_get(old.entity_id)
+            if not enabled or field == "obsolete":
+                assert current is None
+                continue
+            assert current is not None
+            assert (current.id, current.name, current.disabled_by) == (old.id, old.name, old.disabled_by)
+            state = hass.states.get(old.entity_id)
+            assert state is None or state.state == "unavailable"
+    assert await hass.config_entries.async_unload(entry.entry_id)

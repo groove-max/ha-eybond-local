@@ -12,6 +12,9 @@ the GitHub release body should be rendered from the matching version section her
 **RC5 is a maintenance update based on RC4.** Update in place, restart Home
 Assistant, then refresh your browser. Keep existing entries and dashboards.
 
+- Returning from the 0.4 preview preserves registry IDs and user settings
+  for configured power balance sensors. Calculations remain unavailable
+  until you return to 0.4.
 - Entry reloads prepare the saved inverter binding in a worker before the
   coordinator starts, including after a local metadata cache reset. A first
   G-ASCII family match also uses a preloaded profile.
