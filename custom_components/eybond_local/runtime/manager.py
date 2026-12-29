@@ -118,6 +118,7 @@ class RuntimeManager(Protocol):
         endpoint: str,
         *,
         apply_changes: bool = True,
+        expected_previous: str | None = None,
         timeout: float = 5.0,
         require_heartbeat: bool = True,
     ) -> dict[str, object]:

@@ -107,6 +107,7 @@ from .tooling_projection import (
 )
 from ..shadow_learning_facade import ShadowLearningRuntimeFacade
 from ..endpoint_restore import restore_collector_endpoint
+from .learning_return import async_defer_failed_return, is_failed_return, schedule_connected_return
 
 logger = logging.getLogger(__name__)
 
@@ -859,6 +860,18 @@ class CoordinatorCloudToolsMixin:
             "restoring", "restore_failed",
         }
 
+    async def async_shadow_learning_discard_candidate(self):
+        """Return an opaque, entry-bound confirmation token, or None."""
+        from .learning_return import async_discard_candidate
+
+        return await async_discard_candidate(self)
+
+    async def async_discard_shadow_learning_return(self, expected) -> bool:
+        """Forget a confirmed historical return without changing any connection."""
+        from .learning_return import async_discard_failed_return
+
+        return await async_discard_failed_return(self, expected)
+
     async def async_shadow_learning_start_blocker(self) -> str:
         """Read the persisted recovery obligation before any new learning I/O."""
 
@@ -1331,6 +1344,11 @@ class CoordinatorCloudToolsMixin:
         # session has no owner id and is cleaned up without a lease.)
         if state is not None and _op_token is None:
             raise RuntimeError(_OP_BUSY)
+        retry = is_failed_return(state)
+        if (reason == "shutdown" and not clear_failed_restore and not hold_reason
+                and await async_defer_failed_return(self, state)):
+            return {"status": "restore_unconfirmed", "reason": reason,
+                    "restored_endpoint": "", "restore_confirmed": False}
         if state is not None:
             stopping_state = build_shadow_learning_session_state(
                 start_failure=start_failure,
@@ -1456,7 +1474,8 @@ class CoordinatorCloudToolsMixin:
             restore_attempt_at = shadow_learning_session_timestamp()
             try:
                 restored_endpoint = await self._async_restore_proxy_capture_endpoint(
-                    state.original_endpoint
+                    state.original_endpoint,
+                    **({"expected_temporary": state.proxy_endpoint} if retry else {}),
                 )
                 verification = (
                     await self._async_verify_restored_collector_endpoint(
@@ -1792,6 +1811,8 @@ class CoordinatorCloudToolsMixin:
             and recoverable_status != "restore_failed"
         ):
             return
+        if await async_defer_failed_return(self, state):
+            return
         logger.warning(
             "Recovering interrupted shadow-learning session for entry %s with state %s",
             self.config_entry.entry_id,
@@ -1831,12 +1852,15 @@ class CoordinatorCloudToolsMixin:
             else:
                 await stop_route()
 
-    async def _async_restore_proxy_capture_endpoint(self, endpoint: str) -> str:
+    async def _async_restore_proxy_capture_endpoint(
+        self, endpoint: str, *, expected_temporary: str | None = None,
+    ) -> str:
         """Reconcile a saved endpoint through fresh runtime-owned management."""
 
         await self._async_require_cloud_learning_unheld()
         return await restore_collector_endpoint(
             self._runtime, endpoint,
+            expected_temporary=expected_temporary,
             timeout=DEFAULT_ONBOARDING_TIMEOUT_POLICY.callback_recovery_session_wait,
             cloud_family=self.collector_cloud_family,
         )
@@ -2445,6 +2469,10 @@ class CoordinatorCloudToolsMixin:
         """Auto-stop abandoned shadow-learning sessions on lease expiry or route interruption."""
 
         state = await self._async_active_shadow_learning_state(require_process=False)
+        if state is not None and getattr(self, "_deferred_learning_return", None) is state:
+            if snapshot.connected:
+                schedule_connected_return(self, state)
+            return snapshot
         if state is None or not shadow_learning_session_is_active(state):
             return snapshot
 

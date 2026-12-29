@@ -29,6 +29,14 @@ class EndpointRestoreTests(unittest.IsolatedAsyncioTestCase):
     async def restore(self, runtime):
         return await restore_collector_endpoint(runtime, ORIGINAL, timeout=10)
 
+    async def test_learning_retry_never_overwrites_a_third_endpoint(self):
+        runtime = self.runtime(state("manual.invalid,18899,TCP"))
+        with self.assertRaisesRegex(RuntimeError, "restore_live_endpoint_changed"):
+            await restore_collector_endpoint(runtime, ORIGINAL, timeout=10, expected_temporary=LOCAL)
+        runtime.async_set_collector_server_endpoint.assert_not_awaited()
+        runtime.async_apply_collector_changes.assert_not_awaited()
+        runtime.async_disconnect_collector_connections.assert_not_awaited()
+
     async def test_already_restored_does_not_write_apply_or_disconnect(self):
         runtime = self.runtime(state())
         self.assertEqual(await self.restore(runtime), ORIGINAL)

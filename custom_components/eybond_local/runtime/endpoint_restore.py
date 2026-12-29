@@ -22,6 +22,7 @@ _LOGGER = logging.getLogger(__name__)
 
 async def restore_collector_endpoint(
     runtime, endpoint: str, *, timeout: float, cloud_family: str = "",
+    expected_temporary: str | None = None,
 ) -> str:
     """Reconcile once; never blindly resend a possibly delivered endpoint write."""
 
@@ -84,6 +85,11 @@ async def restore_collector_endpoint(
     if matches and pending == "0":
         return observed
 
+    if not matches and expected_temporary is not None and (
+        not expected_temporary or resolve(observed) != resolve(expected_temporary)
+    ):
+        raise RuntimeError("restore_live_endpoint_changed")
+
     apply_confirmed = False
     try:
         if matches:
@@ -96,6 +102,7 @@ async def restore_collector_endpoint(
         else:
             result = await runtime.async_set_collector_server_endpoint(
                 endpoint, apply_changes=True, timeout=timeout, require_heartbeat=False,
+                **({"expected_previous": observed} if expected_temporary is not None else {}),
             )
             apply_confirmed = type(result) is dict and result.get("apply_performed") is True
     except _TRANSPORT_ERRORS:

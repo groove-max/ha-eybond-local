@@ -293,7 +293,9 @@ class CoordinatorRuntimeProfileMixin:
             state = await self._async_active_shadow_learning_state(require_process=False)
         except Exception:
             return False
-        return bool(state is not None and shadow_learning_session_is_active(state))
+        return bool(state is not None and (
+            shadow_learning_session_is_active(state) or state.status == "restore_failed"
+        ))
 
 
 __all__ = ["CoordinatorRuntimeProfileMixin"]

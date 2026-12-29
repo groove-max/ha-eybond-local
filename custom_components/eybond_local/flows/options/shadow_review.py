@@ -917,29 +917,10 @@ class ShadowLearningReviewMixin:
         self,
         user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
-        """Guided control-discovery wizard — step 5: final result.
+        """Show results and act only on an explicit choice.
 
-        The discovery session is already stopped by this point and the transient
-        credentials gathered for the run are dropped here, so nothing sensitive
-        is retained after the wizard ends.
-
-        The action selector adapts to the run's outcome:
-
-        - **Apply the selected parameters** — only when the user actually turned
-          on at least one discovered control. It activates the device-scoped
-          learned overlay with exactly that selection (and labels) via
-          ``build_activation_selection`` + ``async_activate_device_scoped_overlay``.
-          On success it CONFIRMS on the same screen (does not bounce to the menu);
-        - **Try the scan again** — shown in place of Apply when the run failed;
-          restarts the guided wizard;
-        - **Create an inactive local sensor draft** — only when the DESSMonitor
-          history review produced exact, non-colliding local candidates. It writes
-          a review artifact but never activates entities or reloads the entry;
-        - **Download the support package** — always offered; confirms in place;
-        - **Return to the menu** — leaves the wizard.
-
-        Activation is never automatic. After any in-place action the default
-        selection becomes "Return to the menu" so the next submit leaves cleanly.
+        A pending return takes precedence over learning. A discard token
+        lives for one submission and never enters the discovery artifacts.
         """
         coordinator = self._coordinator()
         # Drop transient credentials once the wizard reaches its end.
@@ -948,10 +929,7 @@ class ShadowLearningReviewMixin:
             return await self.async_step_shadow_learning()
 
         controls = self._control_discovery_review_controls()
-        # Failure is decided ONLY by the run's status (discovery.status=="error").
-        # error_detail falls back to the last status line, which on success holds
-        # the success message — OR-ing it in here turned a successful-but-empty
-        # run into a failure screen that printed the success text as the error.
+        # Only discovery.status decides failure; error_detail may contain a success message.
         restore_pending = await self._async_control_discovery_restore_pending(coordinator)
         protection_held = (
             self._shadow_learning_state.get("protection_held") is True or
@@ -975,13 +953,14 @@ class ShadowLearningReviewMixin:
             else 0
         )
         can_generate_inactive_draft = inactive_draft_count > 0 and not failed
-        # Learned read sensors are applied with the schema overlay regardless of
-        # control selection, so selected read sensors make activation worthwhile
-        # on their own.
+        # A read-only overlay can also be activated without controls.
         can_activate = not failed and (
             (bool(controls) and selected_count > 0) or read_count > 0
         )
 
+        confirmation = getattr(self, "_pending_learning_discard", None)
+        self._pending_learning_discard = None
+        ask_discard = False
         errors: dict[str, str] = {}
         notice = ""
         if user_input is not None:
@@ -1058,6 +1037,13 @@ class ShadowLearningReviewMixin:
                     )
                 else:
                     errors["base"] = error
+            elif action == "discard_restore" and restore_pending and not protection_held:
+                ask_discard = True
+            elif action == "confirm_discard" and restore_pending and not protection_held:
+                if confirmation is not None and await coordinator.async_discard_shadow_learning_return(confirmation):
+                    self._shadow_learning_state.clear()
+                    return await self.async_step_init()
+                errors["result_action"] = "invalid_selection"
             elif action == CONTROL_DISCOVERY_RESULT_ACTION_RESTORE and restore_pending and not protection_held:
                 if await self._async_control_discovery_retry_restore(coordinator):
                     restore_pending = False
@@ -1072,9 +1058,7 @@ class ShadowLearningReviewMixin:
             else:
                 errors["result_action"] = "invalid_selection"
 
-        # "Apply the selected parameters" shows only when the user turned on at
-        # least one discovered control; on a failed run it is replaced by "Try the
-        # scan again". Support + Return are always offered.
+        # Rebuild actions after any in-place operation.
         action_options: list[SelectOptionDict] = []
         # A successful restore above can make a previously blocked check
         # available in this same render, without repeating cloud learning.
@@ -1082,15 +1066,23 @@ class ShadowLearningReviewMixin:
             restore_pending=restore_pending, protection_held=protection_held,
         )
         if restore_pending and not protection_held:
-            action_options.append(
-                SelectOptionDict(
-                    value=CONTROL_DISCOVERY_RESULT_ACTION_RESTORE,
+            action_options.append(SelectOptionDict(
+                value=CONTROL_DISCOVERY_RESULT_ACTION_RESTORE,
+                label=self._tr("common.dynamic.shadow_learning_restore_action",
+                               "Retry restoring the collector connection"),
+            ))
+            candidate = getattr(coordinator, "async_shadow_learning_discard_candidate", None)
+            token = await candidate() if callable(candidate) else None
+            if token is not None:
+                if ask_discard:
+                    self._pending_learning_discard = token
+                action_options.append(SelectOptionDict(
+                    value="discard_restore",
                     label=self._tr(
-                        "common.dynamic.shadow_learning_restore_action",
-                        "Retry restoring the collector connection",
+                        "common.dynamic.shadow_learning_discard_action",
+                        "Forget the pending restore…",
                     ),
-                )
-            )
+                ))
         elif can_activate:
             action_options.append(
                 SelectOptionDict(
@@ -1136,15 +1128,14 @@ class ShadowLearningReviewMixin:
                 ),
             )
         )
-        action_options.append(
-            SelectOptionDict(
-                value=CONTROL_DISCOVERY_RESULT_ACTION_DONE,
-                label=self._tr(
-                    "common.dynamic.control_discovery_result_action_done",
-                    "Return to the menu",
-                ),
-            )
+        done_option = SelectOptionDict(
+            value=CONTROL_DISCOVERY_RESULT_ACTION_DONE,
+            label=self._tr(
+                "common.dynamic.control_discovery_result_action_done",
+                "Return to the menu",
+            ),
         )
+        action_options.append(done_option)
         # After a successful action default to leaving; otherwise to the primary
         # (apply / retry / support) option.
         default_action = (
@@ -1295,6 +1286,21 @@ class ShadowLearningReviewMixin:
             )
             placeholders["control_discovery_hint"] = (
                 f"{placeholders.get('control_discovery_hint', '')}\n\n{draft_line}"
+            )
+        if self._pending_learning_discard is not None:
+            default_action = CONTROL_DISCOVERY_RESULT_ACTION_DONE
+            action_options = [done_option, SelectOptionDict(
+                value="confirm_discard",
+                label=self._tr(
+                    "common.dynamic.shadow_learning_confirm_discard",
+                    "Yes, forget this restore",
+                ),
+            )]
+            placeholders["control_discovery_hint"] = self._tr(
+                "common.dynamic.shadow_learning_discard_warning",
+                "Only continue if the current collector address is correct. Home Assistant "
+                "will stop trying to restore the previous address. This does not change the "
+                "collector or confirm that the cloud is connected. This cannot be undone.",
             )
         return self.async_show_form(
             step_id="shadow_learning_result",

@@ -12,6 +12,11 @@ the GitHub release body should be rendered from the matching version section her
 **RC5 is a maintenance update based on RC4.** Update in place, restart Home
 Assistant, then refresh your browser. Keep existing entries and dashboards.
 
+- An old failed Shadow Learning return no longer delays HA startup, reload
+  or shutdown when no cloud command was possible and no protection is active.
+  HA waits for the same collector to reconnect and checks its address before
+  acting. A different destination is left alone. You can retry manually or
+  explicitly forget an unprotected return without changing the collector.
 - Returning from the 0.4 preview preserves registry IDs and user settings
   for configured power balance sensors. Calculations remain unavailable
   until you return to 0.4.

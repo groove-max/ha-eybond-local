@@ -609,6 +609,7 @@ class HubManagementMixin:
         endpoint: str,
         *,
         apply_changes: bool = True,
+        expected_previous: str | None = None,
         timeout: float = 5.0,
         require_heartbeat: bool = True,
     ) -> dict[str, object]:
@@ -624,7 +625,8 @@ class HubManagementMixin:
         result = await self._run_management_operation(
             "write_endpoint",
             lambda: adapter.async_write_endpoint(
-                normalized_endpoint, apply_changes=apply_changes
+                normalized_endpoint, apply_changes=apply_changes,
+                **({"expected_previous": expected_previous} if expected_previous is not None else {}),
             ),
         )
 

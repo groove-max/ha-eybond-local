@@ -1034,6 +1034,12 @@ class ObservedSessionRestartChannelTests(unittest.TestCase):
         self.assertIsNone(channel._at_transport)
         self.assertFalse(channel.is_connected())
 
+    def test_passive_learning_read_requires_trusted_live_handle(self) -> None:
+        channel = self._channel(session_id_provider=lambda: "")
+        with self.assertRaises(SessionUnavailableError):
+            asyncio.run(channel.async_read_endpoint_state())
+        self._assert_no_transport(channel)
+
     def test_channel_empty_registry_handle_aborts_without_socket(self) -> None:
         # No ownership fallback: an installed provider returning nothing is an
         # error; the channel never falls back to the observed session id and
