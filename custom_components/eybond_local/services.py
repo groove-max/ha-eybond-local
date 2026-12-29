@@ -24,8 +24,8 @@ from .const import (
     SERVICE_START_PROXY_CAPTURE,
     SERVICE_STOP_PROXY_CAPTURE,
 )
+from .metadata.reload_cache import async_refresh_metadata_caches
 from .metadata.local_metadata import (
-    clear_local_metadata_loader_caches,
     create_local_profile_draft,
     create_local_schema_draft,
 )
@@ -299,7 +299,7 @@ async def _async_handle_reload_local_metadata(
     hass: HomeAssistant,
     call: ServiceCall,
 ) -> dict[str, str | int]:
-    clear_local_metadata_loader_caches()
+    await async_refresh_metadata_caches(hass)
 
     reloaded = 0
     for entry in hass.config_entries.async_entries(DOMAIN):

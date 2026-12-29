@@ -5,11 +5,11 @@ from __future__ import annotations
 from copy import deepcopy
 from collections.abc import Mapping
 from dataclasses import dataclass
-from functools import lru_cache
 import json
 from pathlib import Path
 from typing import Any
 
+from .reload_cache import cached_metadata
 from ..models import (
     CapabilityChoice,
     CapabilityCondition,
@@ -66,7 +66,7 @@ def canonical_driver_profile_name(profile_name: str) -> str:
     return _BUILTIN_PROFILE_ALIASES.get(normalized, normalized)
 
 
-@lru_cache(maxsize=None)
+@cached_metadata
 def load_driver_profile(profile_name: str) -> DriverProfileMetadata:
     """Load one declarative driver profile from the profiles directory."""
 
@@ -112,7 +112,7 @@ def load_driver_profile_raw(profile_name: str) -> dict[str, Any]:
     return deepcopy(_load_raw_profile(profile_path))
 
 
-@lru_cache(maxsize=None)
+@cached_metadata
 def _load_raw_profile(profile_path: Path) -> dict[str, Any]:
     raw = json.loads(profile_path.read_text(encoding="utf-8"))
     parent_ref = raw.pop("extends", None)
@@ -188,7 +188,7 @@ def builtin_profile_path(profile_name: str) -> Path:
     return (PROFILES_DIR / resolved_name).resolve()
 
 
-@lru_cache(maxsize=None)
+@cached_metadata
 def builtin_base_profile_name(profile_name: str) -> str:
     """Return the built-in base profile name underlying ``profile_name``.
 

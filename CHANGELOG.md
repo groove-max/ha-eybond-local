@@ -21,8 +21,10 @@ Assistant, then refresh your browser. Keep existing entries and dashboards.
   for configured power balance sensors. Calculations remain unavailable
   until you return to 0.4.
 - Entry reloads prepare the saved inverter binding in a worker before the
-  coordinator starts, including after a local metadata cache reset. A first
-  G-ASCII family match also uses a preloaded profile.
+  coordinator starts. While you reload, activate or roll back local profiles,
+  other inverters keep polling with their current profiles and register maps
+  until the replacements are ready. A first G-ASCII family match also uses a
+  preloaded profile.
 - Network discovery checks host interfaces in a worker when no listener
   address is configured. An explicit callback address remains unchanged.
   The standalone capture tool no longer blocks while waiting for UDP replies.
