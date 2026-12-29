@@ -36,6 +36,14 @@ MUST_READ = (
 )
 
 
+@pytest.fixture(autouse=True)
+def enable_control_for_write_scenarios(hass, collector_entry):
+    """Wire scenarios below deliberately execute explicitly confirmed commands."""
+    hass.config_entries.async_update_entry(
+        collector_entry, options={**collector_entry.options, "control_mode": "full"},
+    )
+
+
 class Device:
     connected = True
 

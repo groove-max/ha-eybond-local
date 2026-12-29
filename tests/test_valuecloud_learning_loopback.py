@@ -1,4 +1,4 @@
-"""Issue #46 catalogue with real local HTTP/TCP and synthetic device traffic."""
+"""Issue #46 catalogue with real local HTTPS/TCP and synthetic device traffic."""
 
 from __future__ import annotations
 

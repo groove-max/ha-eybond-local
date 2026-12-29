@@ -531,8 +531,6 @@ class EybondToolingButton(CoordinatorEntity[EybondLocalCoordinator], ButtonEntit
             "register_schema_name": self.coordinator.effective_register_schema_name,
             "support_package_path": values.get("support_package_path"),
             "support_package_download_path": values.get("support_package_download_path"),
-            "support_package_download_url": values.get("support_package_download_url"),
-            "support_package_download_relative_url": values.get("support_package_download_relative_url"),
             "support_package_export_running": values.get(
                 "support_package_export_running",
                 bool(getattr(self.coordinator, "support_package_export_running", False)),

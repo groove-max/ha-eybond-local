@@ -233,12 +233,12 @@ class EybondServer:
             try:
                 await self._async_write(frame)
                 logger.debug(
-                    "TX collector tid=%d fc=%d devcode=0x%04X devaddr=0x%02X payload=%s",
+                    "TX collector tid=%d fc=%d devcode=0x%04X devaddr=0x%02X bytes=%d",
                     tid,
                     fcode,
                     devcode,
                     collector_addr,
-                    payload.hex(),
+                    len(payload),
                 )
                 return await asyncio.wait_for(future, timeout=self._request_timeout)
             finally:
@@ -334,7 +334,7 @@ class EybondServer:
                 if header.fcode == FC_HEARTBEAT:
                     continue
 
-                logger.debug("Unhandled collector frame fc=%d payload=%s", header.fcode, payload.hex())
+                logger.debug("Unhandled collector frame fc=%d bytes=%d", header.fcode, len(payload))
         except asyncio.IncompleteReadError:
             logger.info("Collector disconnected")
         except (ConnectionResetError, BrokenPipeError, OSError) as exc:

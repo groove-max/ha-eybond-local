@@ -18,6 +18,32 @@ EyeBond Local is a **custom integration** for Home Assistant (HA), not an app or
 3. **Restart Home Assistant**, not just the integration. Open **Configure** again and verify the version. If available, keep the commit and short `sha256:` source ID. They identify the integration, not the collector firmware.
 4. Confirm fresh values on the existing entities and check that the intended controls, polling interval and mode are still selected. If you use the vendor cloud, check the time of a **new** reading there separately.
 
+### Moving from RC3 to RC4
+
+Keep your entries and restart HA. Only administrators can call EyeBond Local
+actions directly. **Read only** now also rejects diagnostic writes and arbitrary
+ASCII or binary commands, even with confirmation. Download support archives
+from **Configure → Diagnostics and service tools**, not from an entity or
+a shared notification. Remove references to the two old download URL sensors.
+
+<a id="card"></a>
+### EyeBond Local Card
+
+RC4 includes [the dashboard card](https://github.com/groove-max/ha-eybond-local-card#configure).
+With HA-managed dashboard resources the module registers automatically.
+Refresh your browser, edit a dashboard, select **Add card → EyeBond Local Card**
+and choose the inverter. Your dashboards are not edited automatically.
+
+- **Already installed via HACS or manually?** Your existing resource takes
+  precedence. Do not add a second copy. To switch to the bundled version,
+  remove the separate card installation and its resource (not your dashboard
+  cards), restart HA, then refresh the browser. The type remains
+  `custom:eybond-local-card`.
+- **YAML-managed resources:** add one module under `lovelace.resources`
+  with `url: /eybond_local/eybond-local-card.js` and `type: module`.
+  Replace the old resource rather than listing both. HA configuration files
+  are never edited by the integration.
+
 ### Moving from RC2 to RC3
 
 Keep the existing entry, polling mode and driver. RC3 does not change the

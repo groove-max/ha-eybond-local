@@ -78,7 +78,7 @@ If HA keeps updating but the app stops, [check the mode and compare timestamps](
 
 ## Companion projects
 
-- [EyeBond Local Card](https://github.com/groove-max/ha-eybond-local-card) — an optional dashboard, not required for the integration.
+- [EyeBond Local Card](docs/user/INSTALLATION.md#card) — bundled since RC4. Add the card to your dashboard; no separate download is needed.
 - [ESP EyeBond Collector](https://github.com/groove-max/esp-eybond-collector) — community collector firmware for supported wired inverters. It does not supply vendor-cloud features.
 - [iSolar EyeBond USB Bridge](https://github.com/tac2sc/isolar-eybond-bridge-addon) - Home Assistant app that connects supported SRNE/EASUN inverters with USB interface to EyeBond Local by emulating an EyeBond TCP collector. Tested with EASUN iSolar SMX-II.
 

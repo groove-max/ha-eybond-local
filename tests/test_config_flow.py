@@ -6234,7 +6234,7 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
         menu = await options.async_step_init()
         with tempfile.TemporaryDirectory() as tempdir:
             options.hass.config.config_dir = tempdir
-            diagnostics = options._diagnostics_menu_options(
+            diagnostics = await options._diagnostics_menu_options(
                 "create_support_package"
             )
 
@@ -7273,7 +7273,7 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
 
         with tempfile.TemporaryDirectory() as tempdir:
             options.hass.config.config_dir = tempdir
-            menu_options = options._diagnostics_menu_options("create_support_package")
+            menu_options = await options._diagnostics_menu_options("create_support_package")
 
         self.assertNotIn("proxy_capture", menu_options)
         self.assertIn("create_support_package", menu_options)
@@ -7300,7 +7300,7 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
 
         with tempfile.TemporaryDirectory() as tempdir:
             options.hass.config.config_dir = tempdir
-            menu_options = options._diagnostics_menu_options("create_support_package")
+            menu_options = await options._diagnostics_menu_options("create_support_package")
         main_menu = await options.async_step_init()
 
         self.assertNotIn("proxy_capture", menu_options)
@@ -7324,7 +7324,7 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
 
         with tempfile.TemporaryDirectory() as tempdir:
             options.hass.config.config_dir = tempdir
-            menu_options = options._diagnostics_menu_options(
+            menu_options = await options._diagnostics_menu_options(
                 "create_support_package"
             )
 
@@ -8524,7 +8524,7 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
                 data=types.SimpleNamespace(values={}),
             )
 
-            placeholders = options._diagnostics_placeholders()
+            placeholders = await options._diagnostics_placeholders()
 
         self.assertEqual(placeholders["effective_owner_name"], "PI30-family runtime")
         self.assertEqual(placeholders["effective_owner_key"], "pi30")

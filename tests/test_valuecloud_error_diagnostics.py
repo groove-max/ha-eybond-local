@@ -15,6 +15,24 @@ from custom_components.eybond_local.support.cloud_api_adapters import ValueCloud
 
 
 class ValueCloudErrorDiagnosticsTests(unittest.TestCase):
+    def test_login_and_authenticated_paths_require_https(self):
+        self.assertEqual(cloud.DEFAULT_BASE_URL, "https://api.valueclouds.com/")
+        with patch.object(cloud, "build_opener") as opener:
+            for base, path in (
+                ("http://example.org", cloud.LOGIN_PATH),
+                ("", cloud.LOGIN_PATH),
+                ("https://", cloud.LOGIN_PATH),
+                (cloud.DEFAULT_BASE_URL, "http://example.org/control"),
+                (cloud.DEFAULT_BASE_URL, "//example.org/control"),
+                (cloud.DEFAULT_BASE_URL, "https://example.org/control"),
+            ):
+                with self.subTest(base=base, path=path), self.assertRaises(cloud.ValueCloudError):
+                    cloud._http_json(method="POST", base_url=base, path=path)
+            opener.assert_not_called()
+        self.assertIsNone(cloud._NoRedirect().redirect_request(
+            None, None, 302, "", {}, "http://example.org"
+        ))
+
     def test_transport_errors_are_classified_without_raw_detail(self):
         secret = "private-body-token-password"
         for original, reason, classification, status in (
@@ -31,9 +49,9 @@ class ValueCloudErrorDiagnosticsTests(unittest.TestCase):
             (TimeoutError(secret), 'timeout', 'timeout', None),
             (ConnectionResetError(secret), 'network', 'network', None),
         ):
-            with self.subTest(reason=reason, status=status), patch.object(
-                cloud, 'urlopen', side_effect=original,
-            ) as request:
+            with self.subTest(reason=reason, status=status), patch.object(cloud, 'build_opener') as opener:
+                request = opener.return_value.open
+                request.side_effect = original
                 with self.assertRaises(cloud.ValueCloudError) as raised:
                     cloud._http_json(method='POST', path=cloud.VALUECLOUD_BATCH_SETUP_PATH)
                 error = raised.exception
@@ -54,7 +72,8 @@ class ValueCloudErrorDiagnosticsTests(unittest.TestCase):
             response.__enter__.return_value = response
             response.read.return_value = body
             response.headers = {}
-            with self.subTest(reason=reason), patch.object(cloud, 'urlopen', return_value=response):
+            with self.subTest(reason=reason), patch.object(cloud, 'build_opener') as opener:
+                opener.return_value.open.return_value = response
                 with self.assertRaises(cloud.ValueCloudError) as raised:
                     cloud._http_json(method='POST', path=cloud.LOGIN_PATH)
             self.assertEqual(raised.exception.safe_diagnostics(), {

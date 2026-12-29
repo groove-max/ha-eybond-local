@@ -82,15 +82,13 @@ logger = logging.getLogger(__name__)
 _COMPONENT_SETUP_COMPLETE_KEY = "component_setup_complete"
 _COMPONENT_SETUP_RELOAD_WAITERS_KEY = "component_setup_reload_waiters"
 
-CONFIG_SCHEMA: Any = (
-    cv.config_entry_only_config_schema("eybond_local")
-    if cv is not None
-    else None
-)
+CONFIG_SCHEMA: Any = cv.config_entry_only_config_schema("eybond_local") if cv is not None else None
+
 
 async def async_setup(hass: HomeAssistant, _config: dict) -> bool:
     """Initialize shared loader state for the integration."""
 
+    from .dashboard import async_setup_dashboard_card
     from .services import async_setup_services
     from .support.download import async_register_download_views
     from .passive_discovery import async_start_passive_callback_discovery
@@ -132,6 +130,7 @@ async def async_setup(hass: HomeAssistant, _config: dict) -> bool:
         await async_setup_services(hass)
         async_register_download_views(hass)
         await async_start_passive_callback_discovery(hass)
+        await async_setup_dashboard_card(hass)
     except Exception:
         remove_component_listener()
         logger.exception("Failed to initialize EyeBond Local integration bootstrap")

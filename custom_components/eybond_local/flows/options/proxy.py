@@ -173,7 +173,7 @@ class ProxyCaptureOptionsMixin:
         if touch_proxy_capture_lease is not None and user_input is None:
             await touch_proxy_capture_lease(extend=False)
 
-        return self._show_proxy_capture_form(coordinator, errors=errors)
+        return await self._show_proxy_capture_form(coordinator, errors=errors)
 
     async def _handle_proxy_capture_action_error(
         self,
@@ -301,7 +301,7 @@ class ProxyCaptureOptionsMixin:
             return "refresh"
         return str(options[0]["value"] if options else "refresh")
 
-    def _show_proxy_capture_form(
+    async def _show_proxy_capture_form(
         self,
         coordinator,
         *,
@@ -312,7 +312,7 @@ class ProxyCaptureOptionsMixin:
         default_action = self._default_proxy_capture_action(
             coordinator, options, overview=overview,
         )
-        placeholders = self._diagnostics_placeholders(proxy_capture_overview=overview)
+        placeholders = await self._diagnostics_placeholders(proxy_capture_overview=overview)
         return self.async_show_form(
             step_id="proxy_capture",
             data_schema=vol.Schema(

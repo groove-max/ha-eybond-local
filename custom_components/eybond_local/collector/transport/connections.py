@@ -317,13 +317,13 @@ class _CollectorConnection:
                         runtime_modbus.framed_fallback = None
                     raise
                 logger.debug(
-                    "TX collector remote=%s tid=%d fc=%d devcode=0x%04X devaddr=0x%02X payload=%s",
+                    "TX collector remote=%s tid=%d fc=%d devcode=0x%04X devaddr=0x%02X bytes=%d",
                     self._collector.remote_ip,
                     tid,
                     fcode,
                     devcode,
                     collector_addr,
-                    payload.hex(),
+                    len(payload),
                 )
                 response = await asyncio.wait_for(future, timeout=request_timeout)
                 owner.check_reply(self)
@@ -997,10 +997,10 @@ class _CollectorConnection:
                     continue
 
                 logger.debug(
-                    "Unhandled collector frame remote=%s fc=%d payload=%s",
+                    "Unhandled collector frame remote=%s fc=%d bytes=%d",
                     self._collector.remote_ip,
                     header.fcode,
-                    payload.hex(),
+                    len(payload),
                 )
         except BinaryFramingError as exc:
             reason = str(exc)
@@ -1953,10 +1953,10 @@ class _CollectorAtConnection:
                             self._record_session_identity(pn, "fc2_parameter_2")
                     elif header.fcode != FC_HEARTBEAT:
                         logger.debug(
-                            "Unhandled collector mixed frame on AT connection remote=%s fc=%d payload=%s",
+                            "Unhandled collector mixed frame on AT connection remote=%s fc=%d bytes=%d",
                             self._collector.remote_ip,
                             header.fcode,
-                            payload.hex(),
+                            len(payload),
                         )
                     continue
 

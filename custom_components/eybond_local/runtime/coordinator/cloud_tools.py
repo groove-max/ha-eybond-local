@@ -791,9 +791,7 @@ class CoordinatorCloudToolsMixin:
             self.hass,
             _localized_runtime_text(
                 self.hass,
-                "proxy_capture_notification_body" if download_url else "proxy_capture_notification_body_no_link",
-                download_url=download_url,
-                saved_path=str(bundle_path),
+                "proxy_capture_notification_body",
             ),
             title=_localized_runtime_text(self.hass, "proxy_capture_notification_title"),
             notification_id=_proxy_capture_notification_id(

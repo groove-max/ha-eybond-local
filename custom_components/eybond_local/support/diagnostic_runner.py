@@ -81,6 +81,7 @@ class DiagnosticRuntimeContext:
     default_stop_on_error: bool = True
     default_operation_timeout: float | None = None
     confirm_write: bool = False
+    is_read_only: Callable[[], bool] = lambda: False
     clock: Callable[[], datetime] = _default_clock
     acquire_read_transport: Callable[[], Awaitable[object | None]] | None = None
     reconnect_tcp: Callable[[], Awaitable[tuple[str, object | None]]] | None = None
@@ -100,6 +101,7 @@ class DiagnosticRunResult:
 @dataclass(frozen=True, slots=True)
 class _PreparedRun:
     commands: tuple[Command, ...]
+    is_read_only: Callable[[], bool]
     driver_key: str
     driver_source: str
     probe_target: ProbeTarget
@@ -275,8 +277,12 @@ def _check_command_wire_limits(
                 )
 
 
+_MUTATING_COMMANDS = frozenset({"write", "write_bit", "ascii", "payload"})
+_READ_ONLY_ERROR = "Read only mode does not allow commands that may change device settings"
+
+
 def _check_write_confirmation(
-    commands: tuple[Command, ...], confirm_write: bool
+    commands: tuple[Command, ...], context: DiagnosticRuntimeContext
 ) -> None:
     """Require confirmation before any command that may mutate the device.
 
@@ -286,10 +292,12 @@ def _check_write_confirmation(
     potentially mutating instead of maintaining an incomplete allowlist.
     """
 
-    if confirm_write:
-        return
     for command in commands:
-        if command.requires in ("write", "write_bit", "ascii", "payload"):
+        if command.requires not in _MUTATING_COMMANDS:
+            continue
+        if context.is_read_only():
+            raise ScenarioError(_READ_ONLY_ERROR, line=command.line)
+        if not context.confirm_write:
             raise ScenarioError(
                 "scenario contains a command that may change device settings; "
                 "set confirm_write=true to run it",
@@ -302,7 +310,7 @@ async def _prepare(scenario: ParsedScenario, context: DiagnosticRuntimeContext) 
     probe_target = _resolve_probe_target(scenario, driver_key, context)
     _check_command_support(scenario.commands, driver_key)
     _check_command_wire_limits(scenario.commands, driver_key)
-    _check_write_confirmation(scenario.commands, context.confirm_write)
+    _check_write_confirmation(scenario.commands, context)
 
     stop_on_error = (
         scenario.directives.stop_on_error
@@ -360,6 +368,7 @@ async def _prepare(scenario: ParsedScenario, context: DiagnosticRuntimeContext) 
         driver_key, transport, probe_target, retry_reads=wire == "auto",
     )
     return _PreparedRun(
+        is_read_only=context.is_read_only,
         commands=scenario.commands,
         driver_key=driver_key,
         driver_source=driver_source,
@@ -488,6 +497,9 @@ async def _execute(
             "error": None,
         }
         try:
+            # The mode can change while an earlier read or sleep is in flight.
+            if command.requires in _MUTATING_COMMANDS and prepared.is_read_only():
+                raise DiagnosticRunError(_READ_ONLY_ERROR)
             request, response = await _execute_command(
                 command, prepared.target, prepared.operation_timeout
             )

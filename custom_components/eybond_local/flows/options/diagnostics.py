@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 import logging
 from html import escape as html_escape
 from pathlib import Path
@@ -87,9 +88,9 @@ class DiagnosticsOptionsMixin:
         self,
         user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
-        placeholders = self._diagnostics_placeholders()
+        placeholders = await self._diagnostics_placeholders()
         primary_action = placeholders["support_workflow_primary_action"]
-        menu_options = self._diagnostics_menu_options(primary_action)
+        menu_options = await self._diagnostics_menu_options(primary_action)
 
         return self.async_show_menu(
             step_id="diagnostics",
@@ -392,7 +393,7 @@ class DiagnosticsOptionsMixin:
         user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
         coordinator = self._coordinator()
-        rollback_paths = self._local_metadata_rollback_paths()
+        rollback_paths = await self._local_metadata_rollback_paths()
         if coordinator is None:
             return await self._async_show_diagnostics_result(
                 action_title=self._diagnostics_result_tr(
@@ -515,8 +516,8 @@ class DiagnosticsOptionsMixin:
             {"path": source_path},
         )
 
-    def _diagnostics_menu_options(self, primary_action: str) -> list[str]:
-        rollback_paths = self._local_metadata_rollback_paths()
+    async def _diagnostics_menu_options(self, primary_action: str) -> list[str]:
+        rollback_paths = await self._local_metadata_rollback_paths()
         menu_options: list[str] = [
             "create_support_package",
             "diagnostic_commands",
@@ -840,9 +841,10 @@ class DiagnosticsOptionsMixin:
             ),
         }.get(action, action)
 
-    def _local_metadata_rollback_paths(self):
+    async def _local_metadata_rollback_paths(self):
         coordinator = self._coordinator()
-        return resolve_local_metadata_rollback_paths(
+        resolve_paths = partial(
+            resolve_local_metadata_rollback_paths,
             config_dir=Path(self.hass.config.config_dir),
             profile_name=(getattr(coordinator, "effective_profile_name", "") or None),
             schema_name=(
@@ -853,6 +855,8 @@ class DiagnosticsOptionsMixin:
                 coordinator, "effective_register_schema_metadata", None
             ),
         )
+
+        return await self.hass.async_add_executor_job(resolve_paths)
 
     def _support_workflow_translation_key(self, level: str, field: str) -> str:
         return f"common.dynamic.support_workflow_{level}_{field}"
@@ -936,7 +940,7 @@ class DiagnosticsOptionsMixin:
             ),
         }
 
-    def _diagnostics_placeholders(
+    async def _diagnostics_placeholders(
         self, *, proxy_capture_overview: ProxyCaptureOverview | None = None,
     ) -> dict[str, str]:
         coordinator = self._coordinator()
@@ -972,11 +976,13 @@ class DiagnosticsOptionsMixin:
             else None
         )
         config_dir = Path(self.hass.config.config_dir)
-        profile_override = local_profile_override_details(
+        profile_override = await self.hass.async_add_executor_job(
+            local_profile_override_details,
             config_dir,
             effective_profile_name or None,
         )
-        schema_override = local_register_schema_override_details(
+        schema_override = await self.hass.async_add_executor_job(
+            local_register_schema_override_details,
             config_dir,
             effective_register_schema_name or None,
         )

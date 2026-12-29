@@ -29,6 +29,7 @@ from custom_components.eybond_local.collector.protocol import (
     FC_FORWARD_TO_DEVICE,
     FC_HEARTBEAT,
     FC_QUERY_COLLECTOR,
+    FC_SET_COLLECTOR,
     HEADER_SIZE,
     build_collector_request,
     decode_header,
@@ -319,6 +320,28 @@ class HeartbeatRequestSerializationTests(unittest.IsolatedAsyncioTestCase):
         await _wait(lambda: len(writer.writes) == 2)
         expected = self._answer_forward(reader, writer.writes[1])
         self.assertEqual(await forward, expected)
+
+    async def test_wifi_write_logs_metadata_only_on_both_servers(self):
+        from custom_components.eybond_local.collector.server import EybondServer
+
+        c, reader, writer, _ = await self._open()
+        self._answer_heartbeat(reader, writer, 0)
+        standalone = EybondServer(host="127.0.0.1", port=0, request_timeout=2, heartbeat_interval=60)
+        standalone._writer = _Writer(asyncio.StreamReader())
+        secret = b"synthetic-wifi-pass"
+        payload = bytes([43]) + secret
+        for connection, kwargs in ((c, {"request_timeout": 2.0}), (standalone, {})):
+            with self.assertLogs("custom_components.eybond_local.collector", level="DEBUG") as logs:
+                request = self._task(connection.async_send_collector(
+                    fcode=FC_SET_COLLECTOR, payload=payload,
+                    devcode=_DEVCODE, collector_addr=_COLLECTOR_ADDR, **kwargs,
+                ))
+                await _wait(lambda: any("TX collector" in line for line in logs.output))
+                self.assertIn(secret, connection._writer.writes[-1])
+                request.cancel()
+                await asyncio.gather(request, return_exceptions=True)
+            self.assertNotIn(secret.hex(), str(logs.output))
+            self.assertNotIn(secret.decode(), str(logs.output))
 
     async def test_collector_queries_queue_behind_the_heartbeat_in_order(self):
         c, reader, writer, _ = await self._open()

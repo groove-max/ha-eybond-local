@@ -12,6 +12,11 @@ from contextlib import suppress
 import hashlib
 import hmac
 import json
+import ssl
+import subprocess
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from urllib.request import HTTPSHandler, build_opener
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -27,6 +32,21 @@ from custom_components.eybond_local.support.shadow_learning.valuecloud_orchestra
     async_orchestrate_valuecloud_shadow_learning,
 )
 from custom_components.eybond_local.valuecloud_cloud import ValueCloudSession
+
+
+def _loopback_tls():
+    """Trust only this test's short-lived loopback certificate in its client."""
+    with TemporaryDirectory() as tmp:
+        cert, key = Path(tmp) / "server.pem", Path(tmp) / "key.pem"
+        subprocess.run([
+            "openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
+            "-nodes", "-days", "1", "-subj", "/CN=localhost",
+            "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", str(key), "-out", str(cert),
+        ], check=True, capture_output=True)
+        server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        server.load_cert_chain(cert, key)
+        client = ssl.create_default_context(cafile=str(cert))
+        return server, client
 
 
 class ValueCloudLearningLab:
@@ -56,7 +76,7 @@ class ValueCloudLearningLab:
         self._upstream = asyncio.get_running_loop().create_future()
         self.proxy = None
 
-    async def _listen(self, callback):
+    async def _listen(self, callback, *, tls=None):
         async def tracked(reader, writer):
             task = asyncio.current_task()
             self._tasks.add(task)
@@ -73,7 +93,7 @@ class ValueCloudLearningLab:
                     await writer.wait_closed()
                 self._tasks.discard(task)
 
-        server = await asyncio.start_server(tracked, "127.0.0.1", 0)
+        server = await asyncio.start_server(tracked, "127.0.0.1", 0, ssl=tls)
         self._servers.append(server)
         return server.sockets[0].getsockname()[1]
 
@@ -129,8 +149,9 @@ class ValueCloudLearningLab:
 
             task = asyncio.create_task(drain_collector())
             self._tasks.add(task)
-            port = await self._listen(self._http)
-            self.base_url = f"http://127.0.0.1:{port}"
+            server_tls, self._client_tls = await asyncio.to_thread(_loopback_tls)
+            port = await self._listen(self._http, tls=server_tls)
+            self.base_url = f"https://127.0.0.1:{port}"
             return self
         except BaseException:
             await self.__aexit__(None, None, None)
@@ -205,6 +226,13 @@ class ValueCloudLearningLab:
         await writer.drain()
 
     async def learn(self):
+        def trusted_opener(*handlers):
+            return build_opener(*handlers, HTTPSHandler(context=self._client_tls))
+
+        with patch("custom_components.eybond_local.valuecloud_cloud.build_opener", trusted_opener):
+            return await self._learn()
+
+    async def _learn(self):
         async def wait(cursor, seconds):
             return await self.proxy.wait_for_observations_since(cursor, timeout_seconds=seconds)
 

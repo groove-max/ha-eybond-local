@@ -108,6 +108,7 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         return
 
     from homeassistant.core import SupportsResponse
+    from homeassistant.helpers.service import async_register_admin_service
 
     async def handle_create_local_profile_draft(
         call: ServiceCall,
@@ -164,74 +165,95 @@ async def async_setup_services(hass: HomeAssistant) -> None:
     ) -> dict[str, object]:
         return await _async_handle_run_diagnostic_commands(hass, call)
 
-    hass.services.async_register(
+    async_register_admin_service(
+        hass,
         DOMAIN,
         SERVICE_CREATE_LOCAL_PROFILE_DRAFT,
         handle_create_local_profile_draft,
+        schema=vol.Schema({
+            vol.Required("source_profile"): str,
+            vol.Optional("output_profile"): str,
+            vol.Optional("overwrite", default=False): bool,
+        }),
         supports_response=SupportsResponse.ONLY,
     )
-    hass.services.async_register(
+    async_register_admin_service(
+        hass,
         DOMAIN,
         SERVICE_CREATE_LOCAL_SCHEMA_DRAFT,
         handle_create_local_schema_draft,
+        schema=vol.Schema({
+            vol.Required("source_schema"): str,
+            vol.Optional("output_schema"): str,
+            vol.Optional("overwrite", default=False): bool,
+        }),
         supports_response=SupportsResponse.ONLY,
     )
-    hass.services.async_register(
+    async_register_admin_service(
+        hass,
         DOMAIN,
         SERVICE_RELOAD_LOCAL_METADATA,
         handle_reload_local_metadata,
         supports_response=SupportsResponse.ONLY,
     )
-    hass.services.async_register(
+    async_register_admin_service(
+        hass,
         DOMAIN,
         SERVICE_SET_COLLECTOR_SERVER_ENDPOINT,
         handle_set_collector_server_endpoint,
         schema=_SET_COLLECTOR_ENDPOINT_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
-    hass.services.async_register(
+    async_register_admin_service(
+        hass,
         DOMAIN,
         SERVICE_BIND_COLLECTOR_TO_HOME_ASSISTANT,
         handle_bind_collector_to_home_assistant,
         schema=_BIND_COLLECTOR_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
-    hass.services.async_register(
+    async_register_admin_service(
+        hass,
         DOMAIN,
         SERVICE_APPLY_COLLECTOR_CHANGES,
         handle_apply_collector_changes,
         schema=_APPLY_COLLECTOR_CHANGES_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
-    hass.services.async_register(
+    async_register_admin_service(
+        hass,
         DOMAIN,
         SERVICE_REBOOT_COLLECTOR,
         handle_reboot_collector,
         schema=_REBOOT_COLLECTOR_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
-    hass.services.async_register(
+    async_register_admin_service(
+        hass,
         DOMAIN,
         SERVICE_ROLLBACK_COLLECTOR_SERVER_ENDPOINT,
         handle_rollback_collector_server_endpoint,
         schema=_ROLLBACK_COLLECTOR_ENDPOINT_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
-    hass.services.async_register(
+    async_register_admin_service(
+        hass,
         DOMAIN,
         SERVICE_START_PROXY_CAPTURE,
         handle_start_proxy_capture,
         schema=_START_PROXY_CAPTURE_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
-    hass.services.async_register(
+    async_register_admin_service(
+        hass,
         DOMAIN,
         SERVICE_STOP_PROXY_CAPTURE,
         handle_stop_proxy_capture,
         schema=_STOP_PROXY_CAPTURE_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
-    hass.services.async_register(
+    async_register_admin_service(
+        hass,
         DOMAIN,
         SERVICE_RUN_DIAGNOSTIC_COMMANDS,
         handle_run_diagnostic_commands,

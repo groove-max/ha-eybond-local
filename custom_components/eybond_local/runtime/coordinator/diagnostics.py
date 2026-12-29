@@ -10,7 +10,7 @@ from pathlib import Path
 from time import monotonic
 
 from ...connection.entry import resolve_driver_hint
-from ...const import CONF_COLLECTOR_PN, CONNECTION_STRATEGY_CALLBACK_ON_DEMAND
+from ...const import CONF_COLLECTOR_PN, CONNECTION_STRATEGY_CALLBACK_ON_DEMAND, CONTROL_MODE_READ_ONLY
 from ...support.diagnostic_evidence import DiagnosticEvidenceScope, diagnostic_evidence_scope
 from ...support.diagnostic_export import export_diagnostic_run
 from ...support.diagnostic_projection import build_configured_connection_debug, build_runtime_transport_debug
@@ -170,6 +170,7 @@ class CoordinatorDiagnosticsMixin:
             default_stop_on_error=stop_on_error,
             default_operation_timeout=operation_timeout,
             confirm_write=confirm_write,
+            is_read_only=lambda: self.control_mode == CONTROL_MODE_READ_ONLY,
             acquire_read_transport=self._async_acquire_diagnostic_read_transport,
             reconnect_tcp=partial(self._async_reconnect_diagnostic_tcp, tcp_session),
         )

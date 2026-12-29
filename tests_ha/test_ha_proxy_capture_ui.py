@@ -110,7 +110,7 @@ async def test_capture_form_does_not_mix_cached_instructions_with_live_actions(
     try:
         with patch.object(type(coordinator), "proxy_capture_overview", new_callable=PropertyMock,
                           side_effect=[overview] + [replace(overview, can_start=not overview.can_start)] * 5):
-            result = flow._show_proxy_capture_form(coordinator)
+            result = await flow._show_proxy_capture_form(coordinator)
         actions = result["data_schema"].schema["proxy_capture_action"].config["options"]
         assert [item["value"] for item in actions] == ["start", "refresh"]
         label = actions[0]["label"].lower()
@@ -163,7 +163,7 @@ async def test_capture_form_live_state_overrides_stale_start_permission(
     try:
         with patch.object(type(coordinator), "proxy_capture_overview", new_callable=PropertyMock,
                           return_value=overview):
-            result = flow._show_proxy_capture_form(coordinator)
+            result = await flow._show_proxy_capture_form(coordinator)
         options = result["data_schema"].schema["proxy_capture_action"].config["options"]
         assert [item["value"] for item in options] == actions
         placeholders = result["description_placeholders"]

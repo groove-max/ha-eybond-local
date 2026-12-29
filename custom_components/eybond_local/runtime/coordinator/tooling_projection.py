@@ -77,14 +77,9 @@ LOCALIZED_RUNTIME_TEXT: dict[str, dict[str, str]] = {
         "uk": "EyeBond Local: захоплення трафіку колектора",
     },
     "proxy_capture_notification_body": {
-        "en": 'Your collector traffic capture is ready.\n\n<a href="{download_url}" target="_blank" rel="noopener">Download capture bundle</a>',
-        "ru": 'Захват трафика коллектора готов.\n\n<a href="{download_url}" target="_blank" rel="noopener">Скачать архив захвата</a>',
-        "uk": 'Захоплення трафіку колектора готове.\n\n<a href="{download_url}" target="_blank" rel="noopener">Завантажити архів захоплення</a>',
-    },
-    "proxy_capture_notification_body_no_link": {
-        "en": "Your collector traffic capture is ready.\n\nSaved archive: {saved_path}",
-        "ru": "Захват трафика коллектора готов.\n\nСохраненный архив: {saved_path}",
-        "uk": "Захоплення трафіку колектора готове.\n\nЗбережений архів: {saved_path}",
+        "en": "Collector traffic capture is ready. Open Proxy Capture in the integration settings to download it.",
+        "ru": "Захват трафика готов. Скачать архив можно в разделе захвата трафика в настройках интеграции.",
+        "uk": "Захоплення трафіку завершено. Завантажте архів у розділі захоплення трафіку в налаштуваннях інтеграції.",
     },
     "proxy_capture_restore_unconfirmed_title": {
         "en": "EyeBond Local Collector Restore Needs Attention",
@@ -102,9 +97,9 @@ LOCALIZED_RUNTIME_TEXT: dict[str, dict[str, str]] = {
         "uk": "EyeBond Local: архів підтримки",
     },
     "support_archive_notification_body": {
-        "en": "Your support archive is ready.\n\n[Download support archive]({download_url})",
-        "ru": "Архив поддержки готов.\n\n[Скачать архив поддержки]({download_url})",
-        "uk": "Архів підтримки готовий.\n\n[Завантажити архів підтримки]({download_url})",
+        "en": "Support archive ready. Open Diagnostics in the integration settings to download it.",
+        "ru": "Архив поддержки готов. Скачайте его в разделе диагностики в настройках интеграции.",
+        "uk": "Архів підтримки готовий. Завантажте його в розділі діагностики в налаштуваннях інтеграції.",
     },
     "uart_restore_stopped": {
         "en": "**{entry}**: the collector reported a speed other than {speed} baud again after two correction attempts in 15 minutes. HA disabled automatic UART restoration. Check the inverter speed and whether another app or the cloud changes it. To resume, open Configure → Change inverter UART speed and confirm the correct setting.",

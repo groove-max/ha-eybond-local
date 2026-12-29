@@ -96,6 +96,9 @@ async def test_saved_cloud_credentials_removed_without_losing_probe_evidence(
         path = Path(await coordinator.async_export_support_package())
         url = coordinator.data.values["support_package_download_url"]
         assert "authSig=" in url
+        for state in hass.states.async_all():
+            assert "authSig=" not in state.state
+            assert "authSig=" not in str(state.attributes)
         assert (await client.get(url.split("?", 1)[0])).status == 401
         response = await client.get(url)
         assert response.status == 200
