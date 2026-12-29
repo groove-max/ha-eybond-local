@@ -11,9 +11,10 @@ import time
 from typing import Any, Callable, TypeVar
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 from .cloud_numeric_learning import MAX_LEARNING_CHOICE_VALUES, numeric_choice_learning_candidates, numeric_learning_candidates
+from .cloud_http_session import CloudHttpSession, open_cloud_request
 from .cloud_signing import password_signature, session_signature
 from .metadata.smartess_semantic_catalog_loader import (
     resolve_smartess_cloud_classification,
@@ -22,6 +23,7 @@ from .metadata.smartess_semantic_catalog_loader import (
 
 
 DEFAULT_BASE_URL = "https://android.shinemonitor.com/public/"
+_MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 DEFAULT_LANGUAGE = "en"
 DEFAULT_APP_ID = "com.eybond.smartclient.ess"
 DEFAULT_APP_VERSION = "3.43.3.0"
@@ -58,7 +60,8 @@ class SmartEssActionRejectedError(SmartEssCloudError):
     def __init__(self, *, err: int, desc: str) -> None:
         self.err = int(err)
         self.desc = str(desc)
-        super().__init__(f"action_failed:{self.err}:{self.desc}")
+        # Keep the description for protocol checks, not for exception logs.
+        super().__init__(f"action_failed:{self.err}")
 
 
 class SmartEssBundleStageError(SmartEssCloudError):
@@ -107,7 +110,7 @@ def classify_smartess_cloud_error(exc: BaseException) -> str:
             if "timed out" in lowered or "timeout" in lowered:
                 return CLOUD_ERROR_TIMEOUT
             return CLOUD_ERROR_NETWORK
-        if message.startswith("invalid_json") or message.startswith("invalid_envelope"):
+        if message.startswith(("invalid_json", "invalid_envelope", "invalid_response:")):
             return CLOUD_ERROR_UNAVAILABLE
         return CLOUD_ERROR_UNEXPECTED
     return CLOUD_ERROR_UNEXPECTED
@@ -199,6 +202,10 @@ def _normalize_base_url(base_url: str) -> str:
     normalized = str(base_url or DEFAULT_BASE_URL).strip()
     if not normalized:
         normalized = DEFAULT_BASE_URL
+    try:
+        CloudHttpSession.validate_base_url(normalized)
+    except ValueError:
+        raise SmartEssCloudError("smartess_base_url_invalid") from None
     if not normalized.endswith("/"):
         normalized += "/"
     return normalized
@@ -226,26 +233,35 @@ def _http_get_json(url: str, *, timeout: float = DEFAULT_TIMEOUT, http_session=N
     )
     try:
         if http_session is None:
-            with urlopen(request, timeout=timeout) as response:
-                payload = _decode_response_body(response.read())
+            with open_cloud_request(request, timeout=timeout) as response:
+                body = response.read(_MAX_RESPONSE_BYTES + 1)
+                if len(body) > _MAX_RESPONSE_BYTES:
+                    raise SmartEssCloudError("invalid_response:too_large")
+                payload = _decode_response_body(body)
         else:
             payload = _decode_response_body(http_session.get(url, headers=dict(request.header_items()), timeout=timeout))
     except HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace").strip()
-        raise SmartEssCloudError(f"http_error:{exc.code}:{detail}") from exc
+        exc.close()
+        raise SmartEssCloudError(f"http_error:{exc.code}") from None
     except URLError as exc:
-        raise SmartEssCloudError(f"network_error:{exc.reason}") from exc
+        if isinstance(exc.reason, TimeoutError):
+            raise SmartEssCloudError("network_error:timeout") from None
+        raise SmartEssCloudError("network_error") from None
 
     try:
         raw = json.loads(payload)
-    except json.JSONDecodeError as exc:
-        raise SmartEssCloudError(f"invalid_json:{payload[:200]}") from exc
+    except json.JSONDecodeError:
+        raise SmartEssCloudError("invalid_json") from None
 
     if not isinstance(raw, dict):
         raise SmartEssCloudError("invalid_envelope:not_an_object")
 
+    try:
+        error_code = int(raw.get("err", -1))
+    except (ValueError, TypeError, OverflowError):
+        raise SmartEssCloudError("invalid_envelope:error_code") from None
     return ApiEnvelope(
-        err=int(raw.get("err", -1)),
+        err=error_code,
         desc=str(raw.get("desc", "")),
         dat=raw.get("dat"),
         raw=raw,
@@ -314,7 +330,7 @@ def login_with_password(
         timeout=timeout,
     )
     if envelope.err != 0:
-        raise SmartEssCloudError(f"login_failed:{envelope.err}:{envelope.desc}")
+        raise SmartEssCloudError(f"login_failed:{envelope.err}")
     if not isinstance(envelope.dat, dict):
         raise SmartEssCloudError("login_failed:missing_dat")
 

@@ -17,7 +17,7 @@ _LOGGER = logging.getLogger(__name__)
 _CARD_FILE = "eybond-local-card.js"
 CARD_PATH = f"/{DOMAIN}/{_CARD_FILE}"
 # SHA-256 prefix of groove-max/ha-eybond-local-card v0.3.0; bump with the asset.
-CARD_URL = f"{CARD_PATH}?v=ce26fdacec9d"
+CARD_URL = f"{CARD_PATH}?v=b56bdb52349e"
 _STATIC_READY = "dashboard_card_static_ready"
 
 

@@ -1256,7 +1256,9 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
             config=types.SimpleNamespace(config_dir="/unused-test-config"),
         )
 
-        coordinator = self.coordinator_module.EybondLocalCoordinator(hass, entry)
+        coordinator = self.coordinator_module.EybondLocalCoordinator(
+            hass, entry, prepared_startup=self.coordinator_startup_module.PreparedStartup(None)
+        )
 
         self.assertEqual(updates, [{"options": {}}])
         self.assertEqual(entry.options, {})
@@ -1336,7 +1338,9 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
             config=types.SimpleNamespace(config_dir="/unused-test-config"),
         )
 
-        coordinator = self.coordinator_module.EybondLocalCoordinator(hass, entry)
+        coordinator = self.coordinator_module.EybondLocalCoordinator(
+            hass, entry, prepared_startup=self.coordinator_startup_module.PreparedStartup(None)
+        )
 
         # The runtime reports the migrated dead channel from its OWN health store
         # (a stub here; the real hub split is covered in test_hub).
@@ -8994,6 +8998,12 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
         )
         self.assertEqual(published, [coordinator.data])
 
+    def _prepare_startup(self, coordinator) -> None:
+        entry = coordinator.config_entry
+        coordinator._prepared_startup = self.coordinator_startup_module.PreparedStartup(
+            coordinator._resolve_persisted_inverter(entry.data, entry.options)
+        )
+
     def test_prime_startup_snapshot_publishes_detection_pending_collector_state(self) -> None:
         coordinator = object.__new__(self.coordinator_module.EybondLocalCoordinator)
         coordinator.config_entry = types.SimpleNamespace(
@@ -9018,6 +9028,7 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
             effective_advertised_tcp_port=18899,
         )
 
+        self._prepare_startup(coordinator)
         primed = coordinator.prime_startup_snapshot()
 
         self.assertTrue(primed)
@@ -9145,6 +9156,7 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
                 return_value=profile,
             ),
         ):
+            self._prepare_startup(coordinator)
             primed = coordinator.prime_startup_snapshot()
 
         self.assertTrue(primed)
@@ -9228,6 +9240,7 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
                 return_value=register_schema,
             ),
         ):
+            self._prepare_startup(coordinator)
             primed = coordinator.prime_startup_snapshot()
 
         self.assertTrue(primed)
@@ -9272,7 +9285,8 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
         with patch.object(
             self.coordinator_startup_module, "resolve_unique_persisted_model_surface"
         ) as resolver:
-            inverter = coordinator._prime_startup_inverter_from_persisted_metadata()
+            self._prepare_startup(coordinator)
+            inverter = coordinator._prepared_startup.inverter
 
         self.assertIsNone(inverter)
         resolver.assert_not_called()
@@ -9336,7 +9350,8 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
                 return_value=profile,
             ) as profile_loader,
         ):
-            inverter = coordinator._prime_startup_inverter_from_persisted_metadata()
+            self._prepare_startup(coordinator)
+            inverter = coordinator._prepared_startup.inverter
 
         self.assertIsNotNone(inverter)
         self.assertEqual(inverter.driver_key, "modbus_catalog")
@@ -9421,6 +9436,7 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
                 return_value=profile,
             ),
         ):
+            self._prepare_startup(coordinator)
             primed = coordinator.prime_startup_snapshot()
 
         self.assertTrue(primed)
@@ -9771,7 +9787,7 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
         )
 
         with tempfile.TemporaryDirectory() as tmp:
-            remember_collector_original_endpoint(
+            record = remember_collector_original_endpoint(
                 config_dir=Path(tmp),
                 collector_pn="PN12345",
                 original_endpoint_raw="dtu_ess.eybond.com,18899,TCP",
@@ -9791,8 +9807,12 @@ class CoordinatorDeviceHierarchyTests(unittest.TestCase):
             coordinator.data = self.RuntimeSnapshot(values={})
             coordinator._remembered_collector_server_endpoint = ""
 
-            values = coordinator._collector_original_endpoint_runtime_values(
+            without_lookup = coordinator._collector_original_endpoint_runtime_values(
                 include_registry=True
+            )
+            self.assertEqual(without_lookup["collector_registry_record_status"], "unavailable")
+            values = coordinator._collector_original_endpoint_runtime_values(
+                include_registry=True, registry_lookup=("found", record)
             )
 
         self.assertEqual(values["collector_registry_record_status"], "found")

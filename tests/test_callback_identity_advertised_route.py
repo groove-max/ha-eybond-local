@@ -1,6 +1,7 @@
 """The production identity sender must not advertise a NAT-internal listener."""
 import asyncio
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 import sys
 
@@ -10,6 +11,41 @@ from custom_components.eybond_local.connection.callback_identity import Callback
 
 
 class AdvertisedRouteTests(unittest.IsolatedAsyncioTestCase):
+    async def test_capture_announcer_can_receive_a_reply_on_the_same_loop(self):
+        from custom_components.eybond_local.collector.discovery import DiscoveryAnnouncer
+        from custom_components.eybond_local.connection import callback_ledger
+
+        loop = asyncio.get_running_loop()
+        received = asyncio.Queue()
+
+        class Peer(asyncio.DatagramProtocol):
+            def datagram_received(self, data, addr):
+                received.put_nowait((data, addr))
+
+        peer, _ = await loop.create_datagram_endpoint(Peer, local_addr=("127.0.0.1", 0))
+        port = peer.get_extra_info("sockname")[1]
+        announcer = DiscoveryAnnouncer(
+            bind_ip="127.0.0.1", advertised_server_ip="203.0.113.10",
+            advertised_server_port=18899, target_ip="127.0.0.1", udp_port=port, interval=30,
+        )
+        ledger = callback_ledger.CallbackTriggerLedger()
+        with patch.object(callback_ledger, "get_callback_trigger_ledger", return_value=ledger):
+            try:
+                await announcer.start()
+                async with asyncio.timeout(2):
+                    message, address = await received.get()
+                    self.assertEqual(message, b"set>server=203.0.113.10:18899;")
+                    peer.sendto(b"rsp>server=1;", address)
+                    while not announcer.last_reply:
+                        await asyncio.sleep(0.01)
+                self.assertEqual(announcer.last_reply, "rsp>server=1;")
+                self.assertEqual(announcer.last_reply_from, f"127.0.0.1:{port}")
+                self.assertEqual(ledger.snapshot_generation(), 1)
+            finally:
+                await announcer.stop()
+                peer.close()
+                await asyncio.sleep(0)
+
     async def test_actual_udp_payload_uses_override_while_sender_binds_locally(self):
         loop = asyncio.get_running_loop()
         received = asyncio.Queue()

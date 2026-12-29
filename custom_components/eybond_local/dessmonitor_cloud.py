@@ -20,8 +20,9 @@ import time
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
+from .cloud_http_session import CloudHttpSession, open_cloud_request
 from .cloud_signing import password_signature, session_signature
 from .collector_identity import pn_is_same_identity
 
@@ -377,6 +378,7 @@ def _normalized_base_url(base_url: object) -> str:
         raise ValueError("dessmonitor_base_url_invalid")
     if not base_url.startswith("https://"):
         raise ValueError("dessmonitor_base_url_not_https")
+    CloudHttpSession.validate_base_url(base_url)
     return base_url if base_url.endswith("/") else base_url + "/"
 
 
@@ -407,7 +409,7 @@ def _http_get_json(url: str, *, timeout: float, http_session=None) -> DessMonito
     )
     try:
         if http_session is None:
-            with urlopen(request, timeout=_strict_timeout(timeout)) as response:
+            with open_cloud_request(request, timeout=_strict_timeout(timeout)) as response:
                 body = response.read(DEFAULT_MAX_RESPONSE_BYTES + 1)
                 if len(body) > DEFAULT_MAX_RESPONSE_BYTES:
                     raise DessMonitorCloudError("response_too_large")
@@ -416,9 +418,10 @@ def _http_get_json(url: str, *, timeout: float, http_session=None) -> DessMonito
                                     max_bytes=DEFAULT_MAX_RESPONSE_BYTES)
         payload = _decode_response_body(body)
     except HTTPError as exc:
-        raise DessMonitorCloudError(f"http_error:{exc.code}") from exc
-    except URLError as exc:
-        raise DessMonitorCloudError("network_error") from exc
+        exc.close()
+        raise DessMonitorCloudError(f"http_error:{exc.code}") from None
+    except URLError:
+        raise DessMonitorCloudError("network_error") from None
     try:
         raw = json.loads(payload)
     except json.JSONDecodeError as exc:

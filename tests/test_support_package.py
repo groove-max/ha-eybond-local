@@ -647,17 +647,11 @@ class SupportPackageTests(unittest.TestCase):
             support_root.mkdir(parents=True)
             archive_path = support_root / "entry123_20260628T000000000000Z.zip"
             archive_path.write_bytes(b"zip")
-            coordinator = types.SimpleNamespace(
-                data=types.SimpleNamespace(
-                    values={"support_package_path": str(archive_path)}
-                )
-            )
-
             self.assertEqual(
                 resolve_support_package_download_path(
                     config_dir=config_dir,
                     entry_id="entry123",
-                    coordinator=coordinator,
+                    raw_path=str(archive_path),
                 ),
                 archive_path.resolve(),
             )
@@ -675,18 +669,28 @@ class SupportPackageTests(unittest.TestCase):
             not_zip.write_text("not zip", encoding="utf-8")
 
             for candidate in (other_entry, outside, not_zip):
-                coordinator = types.SimpleNamespace(
-                    data=types.SimpleNamespace(
-                        values={"support_package_path": str(candidate)}
-                    )
-                )
                 self.assertIsNone(
                     resolve_support_package_download_path(
                         config_dir=config_dir,
                         entry_id="entry123",
-                        coordinator=coordinator,
+                        raw_path=str(candidate),
                     )
                 )
+
+    def test_download_alias_cannot_point_to_another_entry_in_the_same_directory(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            config_dir = Path(temp_dir)
+            for subdir, prefix, suffix, resolver in (
+                ("proxy_traces", "", ".zip", resolve_proxy_capture_download_path),
+                ("diagnostic_runs", "diagnostic_", ".share.json", resolve_diagnostic_run_download_path),
+            ):
+                root = config_dir / "eybond_local" / subdir
+                root.mkdir(parents=True)
+                other = root / f"{prefix}other_result{suffix}"
+                other.write_bytes(b"other entry")
+                alias = root / f"{prefix}entry123_result{suffix}"
+                alias.symlink_to(other)
+                self.assertIsNone(resolver(config_dir=config_dir, entry_id="entry123", filename=alias.name))
 
     def test_resolves_only_entry_owned_proxy_capture_archives(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

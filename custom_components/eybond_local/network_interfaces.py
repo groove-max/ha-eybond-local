@@ -10,6 +10,7 @@ import subprocess
 from typing import Any
 
 _INTERNAL_INTERFACE_NAMES = frozenset({"docker0", "hassio"})
+_INVENTORY_TIMEOUT_SECONDS = 3.0
 _INTERNAL_INTERFACE_PREFIXES = (
     "br-",
     "cni",
@@ -37,11 +38,9 @@ def get_local_ip() -> str:
     """Return the host's default-route IPv4 address when available."""
 
     try:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        sock.connect(("8.8.8.8", 80))
-        ip = sock.getsockname()[0]
-        sock.close()
-        return ip
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("8.8.8.8", 80))
+            return sock.getsockname()[0]
     except OSError:
         return ""
 
@@ -152,6 +151,7 @@ def get_ipv4_interfaces() -> list[dict[str, str]]:
     try:
         output = subprocess.check_output(
             ["ip", "-j", "-4", "addr", "show", "up"],
+            timeout=_INVENTORY_TIMEOUT_SECONDS,
             text=True,
             stderr=subprocess.DEVNULL,
         )
@@ -168,6 +168,7 @@ def get_ipv4_interfaces() -> list[dict[str, str]]:
     try:
         output = subprocess.check_output(
             ["ip", "-o", "-4", "addr", "show", "up"],
+            timeout=_INVENTORY_TIMEOUT_SECONDS,
             text=True,
             stderr=subprocess.DEVNULL,
         )

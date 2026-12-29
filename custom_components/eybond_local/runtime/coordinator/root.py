@@ -55,7 +55,7 @@ from .poll_projection import (
 from .polling import CoordinatorPollingMixin
 from .runtime_profile import CoordinatorRuntimeProfileMixin
 from .snapshot_projection import CoordinatorSnapshotProjectionMixin
-from .startup import CoordinatorStartupIdentityMixin
+from .startup import CoordinatorStartupIdentityMixin, PreparedStartup
 from .strategy import CoordinatorStrategyTransitionMixin
 from .support import CoordinatorSupportMixin
 from .tooling_projection import (
@@ -105,8 +105,11 @@ class EybondLocalCoordinator(
 
     config_entry: ConfigEntry
 
-    def __init__(self, hass, entry: ConfigEntry) -> None:
+    def __init__(
+        self, hass, entry: ConfigEntry, *, prepared_startup: PreparedStartup
+    ) -> None:
         self.config_entry = entry
+        self._prepared_startup = prepared_startup
         connection_spec = build_connection_spec(entry.data, entry.options)
         self._connection_spec = connection_spec
         driver_intent = resolve_driver_hint(entry.data, entry.options)

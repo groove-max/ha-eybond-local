@@ -43,6 +43,7 @@ async def test_card_setup_and_upgrade(hass, hass_client_no_auth, fake_runtime, p
     assert "javascript" in response.content_type
     data = await response.read()
     assert b"eybond-local-card" in data
+    assert b'https://github.com/groove-max/ha-eybond-local/blob/main/docs/user/INSTALLATION.md#card' in data
     assert CARD_URL.endswith(hashlib.sha256(data).hexdigest()[:12])
 
 

@@ -435,8 +435,11 @@ def _prime_catalog_driven_metadata() -> None:
     load_smartess_semantic_catalog()
 
     for surface in compiled_catalog.surfaces.values():
-        if surface.profile_name:
-            load_driver_profile(surface.profile_name)
+        # Family-only matches (notably G-ASCII) use the fallback during
+        # probing, before a specific model or persisted snapshot exists.
+        profile_name = surface.profile_name or surface.fallback_profile_name
+        if profile_name:
+            load_driver_profile(profile_name)
         if surface.register_schema_name:
             load_register_schema(surface.register_schema_name)
 

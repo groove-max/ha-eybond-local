@@ -58,7 +58,7 @@ EXPECTED_MRO = [
 ]
 
 EXPECTED_METHOD_SET_SHA256 = (
-    "eccd15f0ae3fade7953b797e1c37e0620f50ea841825a50565228908e540d370"
+    "346bf4b186bd4af947d00bfe764682a0d73604e29269dc4ce10460daaa264a04"
 )
 
 
@@ -121,6 +121,8 @@ class CoordinatorCompositionBoundaryTests(unittest.TestCase):
         self.assertEqual(duplicates, {})
         digest = hashlib.sha256("\n".join(sorted(owners)).encode()).hexdigest()
         self.assertEqual(len(owners), 314)
+        self.assertEqual(owners["_resolve_persisted_inverter"], ["startup.py"])
+        self.assertEqual(owners["async_publish_shadow_learning_artifacts"], ["cloud_tools.py"])
         self.assertEqual(owners["_async_drain_runtime_poll"], ["lifecycle.py"])
         self.assertEqual(owners["async_set_inverter_display_labels"], ["device_registry.py"])
         self.assertEqual(owners["can_add_live_entities"], ["entity_reload.py"])

@@ -131,7 +131,8 @@ class ExplicitlySelectedStartupTests(unittest.TestCase):
                 return_value=register_schema,
             ),
         ):
-            inverter = coordinator._prime_startup_inverter_from_persisted_metadata()
+            entry = coordinator.config_entry
+            inverter = coordinator._resolve_persisted_inverter(entry.data, entry.options)
 
         resolve_selected.assert_called_once_with(ENTRY_KEY)
         resolve_persisted.assert_not_called()
@@ -171,7 +172,8 @@ class ExplicitlySelectedStartupTests(unittest.TestCase):
                 return_value=None,
             ),
         ):
-            inverter = coordinator._prime_startup_inverter_from_persisted_metadata()
+            entry = coordinator.config_entry
+            inverter = coordinator._resolve_persisted_inverter(entry.data, entry.options)
 
         self.assertIsNone(inverter)
         resolve_selected.assert_not_called()
@@ -194,7 +196,8 @@ class ExplicitlySelectedStartupTests(unittest.TestCase):
                 return_value=None,
             ),
         ):
-            inverter = coordinator._prime_startup_inverter_from_persisted_metadata()
+            entry = coordinator.config_entry
+            inverter = coordinator._resolve_persisted_inverter(entry.data, entry.options)
 
         self.assertIsNone(inverter)
 

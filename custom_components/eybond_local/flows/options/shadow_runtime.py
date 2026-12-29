@@ -407,10 +407,10 @@ class ShadowLearningRuntimeMixin:
             self._shadow_learning_state["orchestration"] = partial
         return diagnostics
 
-    def _publish_shadow_learning_artifacts(self, coordinator) -> dict[str, Any]:
+    async def _async_publish_shadow_learning_artifacts(self, coordinator) -> dict[str, Any]:
         """Publish the current UX artifact state into support-package runtime values."""
 
-        publish = getattr(coordinator, "publish_shadow_learning_artifacts", None)
+        publish = getattr(coordinator, "async_publish_shadow_learning_artifacts", None)
         if not callable(publish):
             return {}
         state = dict(self._shadow_learning_state or {})
@@ -482,7 +482,7 @@ class ShadowLearningRuntimeMixin:
             if review_selection:
                 activation.update(review_selection)
                 activation["status"] = "review_selected"
-        return publish(
+        return await publish(
             plan=plan,
             orchestration=orchestration,
             correlation=correlation,

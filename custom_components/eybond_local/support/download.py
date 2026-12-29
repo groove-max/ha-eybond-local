@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -130,12 +131,10 @@ def resolve_support_package_download_path(
     *,
     config_dir: Path,
     entry_id: str,
-    coordinator: Any,
+    raw_path: str,
 ) -> Path | None:
     """Return the current support package path if it is safe to serve."""
 
-    values = getattr(getattr(coordinator, "data", None), "values", {}) or {}
-    raw_path = str(values.get("support_package_path") or "").strip()
     if not raw_path:
         return None
 
@@ -181,7 +180,7 @@ def resolve_proxy_capture_download_path(
         path.relative_to(root)
     except (OSError, RuntimeError, ValueError):
         return None
-    return path if path.is_file() else None
+    return path if path.name == filename and path.is_file() else None
 
 
 def resolve_diagnostic_run_download_path(
@@ -216,7 +215,7 @@ def resolve_diagnostic_run_download_path(
         path.relative_to(root)
     except (OSError, RuntimeError, ValueError):
         return None
-    return path if path.is_file() else None
+    return path if path.name == filename and path.is_file() else None
 
 
 def download_request_allowed(request: Any) -> bool:
@@ -273,10 +272,16 @@ def async_register_download_views(hass: Any) -> bool:
             if entry is None:
                 raise web.HTTPNotFound()
 
-            path = resolve_support_package_download_path(
-                config_dir=Path(request_hass.config.config_dir),
-                entry_id=entry_id,
-                coordinator=getattr(entry, "runtime_data", None),
+            # Only pass an immutable snapshot to the worker, never HA state.
+            coordinator = getattr(entry, "runtime_data", None)
+            values = getattr(getattr(coordinator, "data", None), "values", {}) or {}
+            path = await request_hass.async_add_executor_job(
+                partial(
+                    resolve_support_package_download_path,
+                    config_dir=Path(request_hass.config.config_dir),
+                    entry_id=entry_id,
+                    raw_path=str(values.get("support_package_path") or "").strip(),
+                )
             )
             if path is None:
                 raise web.HTTPNotFound()
@@ -301,10 +306,13 @@ def async_register_download_views(hass: Any) -> bool:
                 raise Unauthorized()
             if request_hass.config_entries.async_get_entry(entry_id) is None:
                 raise web.HTTPNotFound()
-            path = resolve_proxy_capture_download_path(
-                config_dir=Path(request_hass.config.config_dir),
-                entry_id=entry_id,
-                filename=filename,
+            path = await request_hass.async_add_executor_job(
+                partial(
+                    resolve_proxy_capture_download_path,
+                    config_dir=Path(request_hass.config.config_dir),
+                    entry_id=entry_id,
+                    filename=filename,
+                )
             )
             if path is None:
                 raise web.HTTPNotFound()
@@ -328,10 +336,13 @@ def async_register_download_views(hass: Any) -> bool:
                 raise Unauthorized()
             if request_hass.config_entries.async_get_entry(entry_id) is None:
                 raise web.HTTPNotFound()
-            path = resolve_diagnostic_run_download_path(
-                config_dir=Path(request_hass.config.config_dir),
-                entry_id=entry_id,
-                filename=filename,
+            path = await request_hass.async_add_executor_job(
+                partial(
+                    resolve_diagnostic_run_download_path,
+                    config_dir=Path(request_hass.config.config_dir),
+                    entry_id=entry_id,
+                    filename=filename,
+                )
             )
             if path is None:
                 raise web.HTTPNotFound()

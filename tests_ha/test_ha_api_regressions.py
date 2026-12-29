@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import threading
 from types import SimpleNamespace
 
 from homeassistant.config_entries import ConfigFlow
@@ -142,6 +143,7 @@ async def test_diagnostic_service_schema_accepts_download_link_flag(
 async def test_diagnostic_download_view_serves_only_entry_redacted_file(
     hass: HomeAssistant,
     hass_client,
+    monkeypatch,
 ) -> None:
     """The real HA HTTP router serves the private shareable result, not raw data."""
 
@@ -157,10 +159,32 @@ async def test_diagnostic_download_view_serves_only_entry_redacted_file(
     entry.add_to_hass(hass)
     filename = f"diagnostic_{entry.entry_id}_20260823T125052279675Z.share.json"
     root = Path(hass.config.config_dir) / "eybond_local" / "diagnostic_runs"
-    root.mkdir(parents=True, exist_ok=True)
-    (root / filename).write_text('{"redacted": true}', encoding="utf-8")
     raw_filename = filename.removesuffix(".share.json") + ".json"
-    (root / raw_filename).write_text('{"private": true}', encoding="utf-8")
+    support = root.parent / "support_packages" / f"{entry.entry_id}_support.zip"
+    proxy = root.parent / "proxy_traces" / f"{entry.entry_id}_capture.zip"
+
+    def prepare():
+        root.mkdir(parents=True, exist_ok=True)
+        (root / filename).write_text('{"redacted": true}', encoding="utf-8")
+        (root / raw_filename).write_text('{"private": true}', encoding="utf-8")
+        for archive in (support, proxy):
+            archive.parent.mkdir(parents=True, exist_ok=True)
+            archive.write_bytes(b"archive")
+
+    await hass.async_add_executor_job(prepare)
+    entry.runtime_data = SimpleNamespace(
+        data=SimpleNamespace(values={"support_package_path": str(support)})
+    )
+    loop_thread = threading.get_ident()
+    checks = []
+    original = Path.is_file
+
+    def record_check(path):
+        if path.name in {support.name, proxy.name, filename}:
+            checks.append((path.name, threading.get_ident()))
+        return original(path)
+
+    monkeypatch.setattr(Path, "is_file", record_check)
 
     client = await hass_client()
     response = await client.get(
@@ -174,6 +198,15 @@ async def test_diagnostic_download_view_serves_only_entry_redacted_file(
         f"/api/{DOMAIN}/diagnostic_run/{entry.entry_id}/{raw_filename}"
     )
     assert raw_response.status == 404
+    for url in (
+        f"/api/{DOMAIN}/support_package/{entry.entry_id}",
+        f"/api/{DOMAIN}/proxy_capture/{entry.entry_id}/{proxy.name}",
+    ):
+        result = await client.get(url)
+        assert result.status == 200
+        assert await result.read() == b"archive"
+    assert {name for name, _ in checks} == {filename, support.name, proxy.name}
+    assert all(thread != loop_thread for _, thread in checks)
 
 
 def test_config_flow_does_not_shadow_ha_reconfigure_property() -> None:

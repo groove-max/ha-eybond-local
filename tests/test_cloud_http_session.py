@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection, HTTPSConnection, IncompleteRead, RemoteDisconnected
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
 import ssl
 import threading
 import unittest
@@ -9,6 +10,8 @@ from unittest.mock import MagicMock, Mock, patch
 from urllib.error import HTTPError, URLError
 
 from custom_components.eybond_local import cloud_http_session as http
+from custom_components.eybond_local import dessmonitor_cloud as dess
+from custom_components.eybond_local import smartess_cloud as smart
 
 BASE = "https://example.invalid/public/"
 
@@ -21,6 +24,44 @@ def reply(body=b'{"err":0,"dat":{}}', *, status=200, remaining=0, will_close=Fal
 
 
 class SessionTests(unittest.TestCase):
+    def test_one_shot_clients_require_https_and_refuse_redirects(self):
+        for client, error in ((smart, smart.SmartEssCloudError), (dess, dess.DessMonitorCloudError)):
+            with self.subTest(provider=client.__name__), patch.object(http, "build_opener") as build:
+                for bad in ("http://example.invalid/", "https://name@example.invalid/", BASE + "?query=1"):
+                    with self.assertRaises((ValueError, error)):
+                        client.login_with_password(username="user", password="synthetic", base_url=bad)
+                build.assert_not_called()
+                build.return_value.open.side_effect = HTTPError(
+                    BASE, 302, "synthetic-secret", {}, BytesIO(b"synthetic-secret")
+                )
+                with self.assertRaisesRegex(error, "^http_error:302$"):
+                    client.login_with_password(username="user", password="synthetic")
+                build.return_value.open.assert_called_once()
+                handler, = build.call_args.args
+                self.assertIsNone(handler.redirect_request(
+                    None, None, 302, "", {}, "https://other.invalid/"
+                ))
+
+    def test_smartess_redacts_errors_and_caps_one_shot_reads(self):
+        for body, expected in (
+            (b"synthetic-secret", "invalid_json"),
+            (b'{"err": "synthetic-secret"}', "invalid_envelope:error_code"),
+            (b'{"err": 10, "desc": "synthetic-secret"}', "login_failed:10"),
+            (b"x" * (smart._MAX_RESPONSE_BYTES + 1), "invalid_response:too_large"),
+        ):
+            response = reply(body)
+            with patch.object(smart, "open_cloud_request", return_value=response):
+                with self.assertRaises(smart.SmartEssCloudError) as raised:
+                    smart.login_with_password(username="user", password="synthetic")
+                self.assertEqual(str(raised.exception), expected)
+                response.read.assert_called_once_with(smart._MAX_RESPONSE_BYTES + 1)
+        for reason, kind in ((TimeoutError(), "timeout"), ("synthetic-secret", "network")):
+            with patch.object(smart, "open_cloud_request", side_effect=URLError(reason)):
+                with self.assertRaises(smart.SmartEssCloudError) as raised:
+                    smart.login_with_password(username="user", password="synthetic")
+                self.assertNotIn("synthetic-secret", str(raised.exception))
+                self.assertEqual(smart.classify_smartess_cloud_error(raised.exception), kind)
+
     def test_no_request_proof_is_lifetime_scoped_and_closes_resource(self):
         for stage in ("connect", "request", "getresponse", "success_then_connect"):
             with self.subTest(stage=stage), patch.object(http, "HTTPSConnection") as factory:

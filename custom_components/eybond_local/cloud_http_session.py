@@ -15,8 +15,22 @@ from threading import Lock
 from time import monotonic
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 _LOGGER = logging.getLogger(__name__)
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    """Signed requests must never be replayed at a redirect target."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def open_cloud_request(request: Request, *, timeout: float):
+    """One-shot HTTPS equivalent of the operation-owned session. Worker only."""
+    CloudHttpSession._parse(request.full_url)
+    return build_opener(_NoRedirect()).open(request, timeout=timeout)
 
 
 def _failure_reason(exc: BaseException) -> str:
@@ -34,15 +48,21 @@ class CloudHttpSession:
     """A single origin/path, serialized requests, terminal failure/close."""
 
     def __init__(self, base_url: str):
-        parsed = self._parse(base_url)
-        if parsed.query:
-            raise ValueError("cloud_http_origin_invalid")
+        parsed = self.validate_base_url(base_url)
         self._origin = (parsed.hostname, parsed.port or 443)
         self._path = parsed.path or "/"
         self._connection = None
         self._closed = False
         self._request_attempts = 0
         self._lock = Lock()
+
+    @classmethod
+    def validate_base_url(cls, url: str):
+        """Use the same origin constraints for standalone and pooled requests."""
+        parsed = cls._parse(url)
+        if parsed.query or parsed.port == 0:
+            raise ValueError("cloud_http_origin_invalid")
+        return parsed
 
     @staticmethod
     def _parse(url):

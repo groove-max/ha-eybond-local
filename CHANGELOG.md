@@ -7,6 +7,29 @@ the GitHub release body should be rendered from the matching version section her
 
 ## [Unreleased]
 
+## [0.3.0-rc.5] - 2026-12-29
+
+**RC5 is a maintenance update based on RC4.** Update in place, restart Home
+Assistant, then refresh your browser. Keep existing entries and dashboards.
+
+- Entry reloads prepare the saved inverter binding in a worker before the
+  coordinator starts, including after a local metadata cache reset. A first
+  G-ASCII family match also uses a preloaded profile.
+- Network discovery checks host interfaces in a worker when no listener
+  address is configured. An explicit callback address remains unchanged.
+  The standalone capture tool no longer blocks while waiting for UDP replies.
+- Shadow Learning validates profile and schema files and checks support
+  artifact paths outside the Home Assistant event loop. G-ASCII command
+  definitions load before the first frame arrives.
+- Support, capture and diagnostic downloads check the requested files in a
+  worker. Existing authentication and entry-scoped access rules still apply.
+- Standalone SmartESS and DessMonitor requests require HTTPS and refuse
+  redirects. SmartESS limits response size and no longer includes response
+  bodies or network error details in user-facing exceptions.
+- The bundled card's documentation button opens the integration's
+  [card setup instructions](https://github.com/groove-max/ha-eybond-local/blob/main/docs/user/INSTALLATION.md#card).
+  Separate dashboard resources are not replaced.
+
 ## [0.3.0-rc.4] - 2026-12-29
 
 **RC4 is a security and dashboard update based on RC3.** Update in place

@@ -3368,7 +3368,7 @@ mo({
   name: "EyeBond Local Card",
   description: "A neon-minimal power flow view for an EyeBond Local inverter.",
   preview: !0,
-  documentationURL: "https://github.com/groove-max/ha-eybond-local-card#readme"
+  documentationURL: "https://github.com/groove-max/ha-eybond-local/blob/main/docs/user/INSTALLATION.md#card"
 });
 class bt extends Y {
   constructor() {

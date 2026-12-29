@@ -40,12 +40,15 @@ def test_startup_cannot_bind_selected_driver_to_old_protocol_schema():
     # Also reject a mixed snapshot already stamped with the new owner by an
     # earlier version: profile/schema ownership, not just the label, matters.
     for owner in ("pi30", "smartess_local"):
-        startup.effective_metadata_snapshot = build_effective_metadata_snapshot(
+        snapshot = build_effective_metadata_snapshot(
             effective_owner_key=owner, confidence="high",
             profile_name="pi30_ascii/models/pi30_max.json",
             register_schema_name="pi30_ascii/models/pi30_max.json",
         )
-        assert startup._prime_startup_inverter_from_persisted_metadata() is None
+        assert startup._resolve_persisted_inverter(
+            startup.config_entry.data,
+            {**startup.config_entry.options, "effective_metadata_snapshot": snapshot.as_dict()},
+        ) is None
 
 
 @pytest.fixture
@@ -183,9 +186,9 @@ async def test_unknown_protocol_and_probe_results_are_published_for_support(revi
     flow, coordinator = review_flow
     diagnostics = {"samples": [{"status": "unknown", "length": 12, "sha256": "synthetic"}]}
     flow._shadow_learning_state["protocol_diagnostics"] = diagnostics
-    coordinator.publish_shadow_learning_artifacts = Mock(return_value={})
-    flow._publish_shadow_learning_artifacts(coordinator)
-    published = coordinator.publish_shadow_learning_artifacts.call_args.kwargs["orchestration"]
+    coordinator.async_publish_shadow_learning_artifacts = AsyncMock(return_value={})
+    await flow._async_publish_shadow_learning_artifacts(coordinator)
+    published = coordinator.async_publish_shadow_learning_artifacts.call_args.kwargs["orchestration"]
     assert published["protocol_diagnostics"] == diagnostics
     assert "modbus_profile_check" in published
 

@@ -631,9 +631,8 @@ class CoordinatorSupportMixin:
     async def async_reload_local_metadata(self) -> None:
         """Reload the current config entry after local metadata changes."""
 
-        self._cached_effective_metadata = None
-        clear_local_metadata_loader_caches()
         self._publish_tooling_values(local_metadata_status="Reloading local metadata")
+        clear_local_metadata_loader_caches()
         await self.hass.config_entries.async_reload(self.config_entry.entry_id)
 
     async def async_activate_device_scoped_overlay(
@@ -668,19 +667,36 @@ class CoordinatorSupportMixin:
             if normalized_selection is not None
             else ()
         )
+        # Both the selected JSON and the previous overlay's inheritance chain
+        # may be cold. Snapshot names on the loop; validate the current route
+        # after the worker returns, before committing any activation.
+        previous_profile = self.effective_profile_name or ""
+        previous_schema = self.effective_register_schema_name or ""
+
+        def _load_activation_metadata():
+            return (
+                builtin_base_profile_name(previous_profile),
+                builtin_base_schema_name(previous_schema),
+                load_driver_profile_raw(normalized_profile_name) if selected_read_keys else {},
+                load_register_schema_raw(normalized_schema_name) if selected_read_keys else {},
+            )
+
+        base_profile, base_schema, profile_raw, schema_raw = (
+            await self.hass.async_add_executor_job(_load_activation_metadata)
+        )
+        if (previous_profile, previous_schema) != (
+            self.effective_profile_name or "", self.effective_register_schema_name or ""
+        ):
+            raise ValueError("device_scoped_overlay_base_changed")
         learned_read_context: LearnedReadActivationContext | None = None
         if selected_read_keys:
-            profile_raw = load_driver_profile_raw(normalized_profile_name)
-            current_read_context = self.shadow_learning_read_context
             learned_read_context = validate_learned_read_activation(
                 manifest=profile_raw.get("shadow_learning_overlay"),
-                register_schema_record=load_register_schema_raw(
-                    normalized_schema_name
-                ),
+                register_schema_record=schema_raw,
                 profile_name=normalized_profile_name,
                 register_schema_name=normalized_schema_name,
                 selected_read_keys=selected_read_keys,
-                current_context=current_read_context,
+                current_context=self.shadow_learning_read_context,
             )
 
         collector = self.data.collector
@@ -694,12 +710,8 @@ class CoordinatorSupportMixin:
             # runtime base resolves to the built-in name), silently suppressing the
             # activation. The scope matcher also rebases defensively, so old activations
             # self-heal; this keeps newly written activations clean at the source.
-            "base_profile_name": str(
-                builtin_base_profile_name(self.effective_profile_name or "")
-            ).strip(),
-            "base_register_schema_name": str(
-                builtin_base_schema_name(self.effective_register_schema_name or "")
-            ).strip(),
+            "base_profile_name": str(base_profile).strip(),
+            "base_register_schema_name": str(base_schema).strip(),
             "variant_key": str(write_context.get("variant_key") or "").strip(),
             "collector_pn": str(
                 getattr(collector, "collector_pn", "")
@@ -746,11 +758,12 @@ class CoordinatorSupportMixin:
         options[_DEVICE_SCOPED_OVERLAY_ACTIVATION_OPTION_KEY] = activation
         self._async_update_entry_without_reload(options=options)
 
-        self._cached_effective_metadata = None
-        clear_local_metadata_loader_caches()
+        # HA synchronously runs entity listeners here. Keep the outgoing
+        # coordinator's snapshot warm until its replacement has been loaded.
         self._publish_tooling_values(
             local_metadata_status="Device-scoped learned overlay activated; reloading local metadata",
         )
+        clear_local_metadata_loader_caches()
         await self.hass.config_entries.async_reload(self.config_entry.entry_id)
         return activation
 
@@ -766,9 +779,8 @@ class CoordinatorSupportMixin:
                 schema_metadata=self.effective_register_schema_metadata,
             )
         )
-        clear_local_metadata_loader_caches()
-        self._cached_effective_metadata = None
         self._publish_tooling_values(local_metadata_status="Rolling back local metadata")
+        clear_local_metadata_loader_caches()
         await self.hass.config_entries.async_reload(self.config_entry.entry_id)
         return tuple(str(path) for path in removed_paths)
 

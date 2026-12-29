@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from dataclasses import dataclass
 from types import SimpleNamespace
+from typing import Any
 
 from ...collector.capabilities import collector_capability_profile_from_runtime
 from ...collector_endpoint import (
@@ -18,6 +21,7 @@ from ...const import (
     CONF_DETECTED_DRIVER,
     CONF_DETECTED_MODEL,
     CONF_DETECTED_SERIAL,
+    CONF_DETECTION_CONFIDENCE,
     DRIVER_HINT_AUTO,
 )
 from ...drivers.registry import get_driver
@@ -27,6 +31,7 @@ from ...metadata.compiled_detection_catalog import (
     resolve_explicitly_selected_model_surface,
     resolve_unique_persisted_model_surface,
 )
+from ...metadata.effective_metadata_snapshot import effective_metadata_snapshot_from_dict
 from ...metadata.profile_loader import load_driver_profile
 from ...metadata.register_schema_loader import load_register_schema
 from ...models import DetectedInverter, ProbeTarget, RuntimeSnapshot
@@ -35,6 +40,28 @@ from .poll_projection import (
     RUNTIME_DRIVER_STATE_DRIVER_BOUND as _RUNTIME_DRIVER_STATE_DRIVER_BOUND,
     RUNTIME_DRIVER_STATE_DRIVER_UNBOUND as _RUNTIME_DRIVER_STATE_DRIVER_UNBOUND,
 )
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedStartup:
+    """An executor result, including a definitive miss for stale/missing files."""
+
+    inverter: DetectedInverter | None
+
+
+def prepare_entry_startup(
+    data: Mapping[str, Any], options: Mapping[str, Any]
+) -> PreparedStartup:
+    """Warm the catalog after invalidation and resolve this entry off-loop."""
+
+    from ...drivers.registry import prime_metadata_caches
+
+    # Reloading one entry can clear process-wide caches used by other drivers.
+    # The catalog alone does not cover local profiles or learned schemas.
+    prime_metadata_caches()
+    return PreparedStartup(
+        CoordinatorStartupIdentityMixin._resolve_persisted_inverter(data, options)
+    )
 
 
 class CoordinatorStartupIdentityMixin:
@@ -50,7 +77,7 @@ class CoordinatorStartupIdentityMixin:
         """
 
         existing_snapshot = self.data if isinstance(self.data, RuntimeSnapshot) else None
-        inverter = self._prime_startup_inverter_from_persisted_metadata()
+        inverter = self._prepared_startup.inverter
         if (
             existing_snapshot is not None
             and existing_snapshot.values
@@ -177,7 +204,7 @@ class CoordinatorStartupIdentityMixin:
     def _seed_runtime_from_persisted_inverter_metadata(self) -> None:
         """Pass a confirmed persisted inverter binding into the runtime manager."""
 
-        inverter = self._prime_startup_inverter_from_persisted_metadata()
+        inverter = self._prepared_startup.inverter
         if inverter is None:
             return
         driver_key = str(getattr(inverter, "driver_key", "") or "").strip()
@@ -225,7 +252,11 @@ class CoordinatorStartupIdentityMixin:
         )
         await self._async_remember_runtime_identity(snapshot)
 
-    def _prime_startup_inverter_from_persisted_metadata(self) -> DetectedInverter | None:
+    @staticmethod
+    def _resolve_persisted_inverter(
+        data: Mapping[str, Any],
+        options: Mapping[str, Any],
+    ) -> DetectedInverter | None:
         """Build a lightweight inverter identity from persisted metadata, if available.
 
         Entity platforms are constructed once during setup. When startup uses a
@@ -237,20 +268,14 @@ class CoordinatorStartupIdentityMixin:
         result.
         """
 
-        detected_model = str(
-            self.config_entry.data.get(CONF_DETECTED_MODEL) or ""
-        ).strip()
-        detected_serial = str(
-            self.config_entry.data.get(CONF_DETECTED_SERIAL) or ""
-        ).strip()
-        selected_entry_key = resolve_catalog_entry_key(
-            self.config_entry.data,
-            self.config_entry.options,
-        )
+        detected_model = str(data.get(CONF_DETECTED_MODEL) or "").strip()
+        detected_serial = str(data.get(CONF_DETECTED_SERIAL) or "").strip()
+        selected_entry_key = resolve_catalog_entry_key(data, options)
         if not (detected_model or detected_serial or selected_entry_key):
             return None
 
-        snapshot = self.effective_metadata_snapshot
+        snapshot = effective_metadata_snapshot_from_dict(options.get("effective_metadata_snapshot"))
+        detection_confidence = data.get(CONF_DETECTION_CONFIDENCE, "none")
         profile_name = str(getattr(snapshot, "profile_name", "") or "").strip()
         register_schema_name = str(
             getattr(snapshot, "register_schema_name", "") or ""
@@ -259,13 +284,10 @@ class CoordinatorStartupIdentityMixin:
 
         catalog_identity_source = ""
         catalog_surface = None
-        driver_key = resolve_driver_hint(
-            self.config_entry.data,
-            self.config_entry.options,
-        )
+        driver_key = resolve_driver_hint(data, options)
         if not driver_key or driver_key == DRIVER_HINT_AUTO:
             driver_key = str(
-                self.config_entry.data.get(CONF_DETECTED_DRIVER) or ""
+                data.get(CONF_DETECTED_DRIVER) or ""
             ).strip()
         if selected_entry_key:
             # The user named this catalog entry. That choice outranks both the
@@ -310,7 +332,7 @@ class CoordinatorStartupIdentityMixin:
             driver_key = catalog_surface.driver_key
             catalog_identity_source = "persisted_catalog_surface"
         elif not getattr(snapshot, "is_valid", False):
-            if self.detection_confidence != "high" or not detected_model:
+            if detection_confidence != "high" or not detected_model:
                 return None
             catalog_resolution = resolve_unique_persisted_model_surface(detected_model)
             if catalog_resolution is None:
@@ -392,8 +414,8 @@ class CoordinatorStartupIdentityMixin:
         from ..protocol_check import PROBE_ROUTE_OPTION, selected_probe_target
 
         probe_target = selected_probe_target(
-            self.config_entry.options.get(PROBE_ROUTE_OPTION),
-            resolve_driver_hint(self.config_entry.data, self.config_entry.options),
+            options.get(PROBE_ROUTE_OPTION),
+            resolve_driver_hint(data, options),
         ) or probe_target
         return DetectedInverter(
             driver_key=str(getattr(driver, "key", "") or driver_key),
@@ -412,7 +434,7 @@ class CoordinatorStartupIdentityMixin:
                     if catalog_identity_source == "persisted_detected_model"
                     else "startup_persisted_identity"
                 ),
-                "detection_confidence": self.detection_confidence,
+                "detection_confidence": detection_confidence,
                 **(
                     {"identity_source": catalog_identity_source}
                     if catalog_identity_source

@@ -934,7 +934,7 @@ class ShadowLearningRunMixin:
             )
             # Preserve whatever trace/support evidence already exists.
             with suppress(Exception):
-                self._publish_shadow_learning_artifacts(coordinator)
+                await self._async_publish_shadow_learning_artifacts(coordinator)
         return None
 
     async def _async_execute_control_discovery(
@@ -1061,7 +1061,7 @@ class ShadowLearningRunMixin:
             )
             self._shadow_learning_state["session"] = dict(session or {})
             run_route_owner_id = (session or {}).get("session_id", "")
-            self._publish_shadow_learning_artifacts(coordinator)
+            await self._async_publish_shadow_learning_artifacts(coordinator)
 
         async def _dispatch_owned_action(callable_, **kwargs):
             dispatch = getattr(coordinator, "async_dispatch_shadow_learning_cloud_action", None)
@@ -1093,9 +1093,7 @@ class ShadowLearningRunMixin:
                 if requires_shadow_route
                 else {}
             ),
-            on_identity=lambda identity: self._on_control_discovery_identity(
-                coordinator, identity
-            ),
+            on_identity=self._on_control_discovery_identity,
             start_shadow_route=_start_shadow_route,
             on_learning=(
                 self._on_control_discovery_learning
@@ -1192,7 +1190,7 @@ class ShadowLearningRunMixin:
                 )
                 else "ready",
             }
-        self._publish_shadow_learning_artifacts(coordinator)
+        await self._async_publish_shadow_learning_artifacts(coordinator)
 
         orchestration = dict(self._shadow_learning_state.get("orchestration") or {})
         planned_count = int(orchestration.get("planned_write_count") or 0)
@@ -1229,7 +1227,7 @@ class ShadowLearningRunMixin:
         self._set_control_discovery_progress(0.95, "finalizing")
         if learning_engine.method.requires_shadow_route:
             await self._async_control_discovery_stop(coordinator)
-        self._publish_shadow_learning_artifacts(coordinator)
+        await self._async_publish_shadow_learning_artifacts(coordinator)
         self._set_control_discovery_progress(1.0, "finalizing")
         if requires_shadow_route:
             self._shadow_learning_state["status"] = self._tr(
@@ -1287,13 +1285,10 @@ class ShadowLearningRunMixin:
             }
         return None
 
-    def _on_control_discovery_identity(
-        self, coordinator, identity: dict[str, Any]
-    ) -> None:
-        """Record the resolved cloud identity + publish artifacts (flow UI state)."""
+    def _on_control_discovery_identity(self, identity: dict[str, Any]) -> None:
+        """Stage identity for the next awaited route, result or failure publication."""
 
         self._shadow_learning_state["identity"] = identity
-        self._publish_shadow_learning_artifacts(coordinator)
 
     def _on_control_discovery_learning(self) -> None:
         """Mark the shadow session as learning (flow UI state)."""
@@ -1415,7 +1410,7 @@ class ShadowLearningRunMixin:
                 result.manifest.get("output", {}).get("schema_name") or ""
             ),
         }
-        self._publish_shadow_learning_artifacts(coordinator)
+        await self._async_publish_shadow_learning_artifacts(coordinator)
         return None
 
     async def _async_control_discovery_stop(self, coordinator) -> dict[str, Any]:

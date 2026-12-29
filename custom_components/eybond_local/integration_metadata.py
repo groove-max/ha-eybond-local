@@ -35,6 +35,8 @@ if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant
 
+    from .runtime.coordinator.startup import PreparedStartup
+
 logger = logging.getLogger(__name__)
 
 _SETUP_INITIAL_REFRESH_TIMEOUT = 20.0
@@ -42,18 +44,35 @@ _SETUP_INITIAL_REFRESH_TIMEOUT = 20.0
 def _eybond_config_data_root(hass: HomeAssistant) -> Path:
     """Return the integration's external data dir under the HA config directory."""
 
-    return Path(hass.config.path("eybond_local")).resolve()
+    return Path(hass.config.path("eybond_local"))
 
 
-def _configure_local_metadata_roots(hass: HomeAssistant) -> None:
+def _configure_local_metadata_roots(custom_root: Path) -> None:
     """Configure external profile/schema roots under the HA config directory."""
 
     from .metadata.profile_loader import set_external_profile_roots
     from .metadata.register_schema_loader import set_external_register_schema_roots
 
-    custom_root = _eybond_config_data_root(hass)
+    custom_root = custom_root.resolve()
     set_external_profile_roots((custom_root / "profiles",))
     set_external_register_schema_roots((custom_root / "register_schemas",))
+
+
+async def _async_prepare_entry_startup(
+    hass: HomeAssistant, entry: ConfigEntry
+) -> PreparedStartup:
+    """Resolve the entry against current metadata before constructing its coordinator."""
+
+    from .runtime.coordinator.startup import prepare_entry_startup
+
+    root = _eybond_config_data_root(hass)
+    data, options = entry.data, entry.options
+
+    def _prepare_entry_metadata() -> PreparedStartup:
+        _configure_local_metadata_roots(root)
+        return prepare_entry_startup(data, options)
+
+    return await hass.async_add_executor_job(_prepare_entry_metadata)
 
 
 def _prime_metadata_caches(config_data_root: Path | None = None) -> None:
@@ -62,9 +81,12 @@ def _prime_metadata_caches(config_data_root: Path | None = None) -> None:
     from .build_identity import build_label, build_runtime_values
     from .drivers.registry import prime_metadata_caches
     from .metadata.device_catalog_loader import refresh_force_unsupported_override
+    from .support.shadow_learning.protocol import eybond_g_ascii_read_commands
 
     logger.info("EyeBond Local integration build: %s", build_label(build_runtime_values()))
     prime_metadata_caches()
+    # The first G-ASCII frame is decoded in a synchronous callback.
+    eybond_g_ascii_read_commands()
     # Read the on-device force-unsupported sentinel here (executor) so the
     # detection path never stats it inside the event loop.
     refresh_force_unsupported_override(config_data_root)

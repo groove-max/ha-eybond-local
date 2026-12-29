@@ -9,6 +9,8 @@ platforms, and Home Assistant performs the unload.
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
+import threading
 import pytest
 
 from homeassistant.config_entries import ConfigEntryState
@@ -82,7 +84,6 @@ def _persisted_anenji_entry(hass: HomeAssistant) -> MockConfigEntry:
 
 
 async def test_metadata_warmup_precedes_cloud_context(hass, fake_runtime, monkeypatch):
-    import threading
     from custom_components.eybond_local.runtime.coordinator import EybondLocalCoordinator
 
     main_thread = threading.get_ident()
@@ -174,6 +175,7 @@ async def test_offline_persisted_model_creates_model_specific_entities_before_re
     hass: HomeAssistant,
     fake_runtime,
     caplog,
+    monkeypatch,
 ) -> None:
     """A fast disconnected refresh cannot erase the setup metadata surface."""
 
@@ -199,8 +201,26 @@ async def test_offline_persisted_model_creates_model_specific_entities_before_re
         assert f"{entry.entry_id}_{key}" in unique_ids
     assert "Timed out waiting to finalize EyeBond expert entity migration" not in caplog.text
 
+    # Reproduce a local metadata reload, not just a second warm setup.
+    from custom_components.eybond_local.metadata.local_metadata import clear_local_metadata_loader_caches
+
+    reads = []
+    loop_thread = threading.get_ident()
+    original = Path.read_text
+
+    def record_read(path, *args, **kwargs):
+        if path.name == "anenji_anj_11kw_48v_wifi_p.json":
+            reads.append((path, threading.get_ident()))
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", record_read)
+    clear_local_metadata_loader_caches()
     await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
+    assert {p for path, _ in reads for p in path.parts if p in {"profiles", "register_schemas"}} == {
+        "profiles", "register_schemas"
+    }
+    assert all(thread != loop_thread for _, thread in reads)
     reloaded_unique_ids = {
         entity.unique_id
         for entity in er.async_entries_for_config_entry(registry, entry.entry_id)

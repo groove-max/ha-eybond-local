@@ -262,7 +262,7 @@ async def test_smartclient_read_only_analysis_completes_without_inverter(
 
     snapshot = RuntimeSnapshot(connected=True)
 
-    def publish(**kwargs):
+    async def publish(**kwargs):
         values = build_shadow_learning_runtime_values(**kwargs)
         snapshot.values.update(values)
         return values["shadow_learning_artifacts"]
@@ -281,7 +281,7 @@ async def test_smartclient_read_only_analysis_completes_without_inverter(
         data=snapshot,
         cloud_evidence_provider=provider,
         smartess_collector_pn=SYNTHETIC_COLLECTOR_PN,
-        publish_shadow_learning_artifacts=publish,
+        async_publish_shadow_learning_artifacts=publish,
         async_start_shadow_learning=start_route,
         async_stop_shadow_learning=stop_route,
     )

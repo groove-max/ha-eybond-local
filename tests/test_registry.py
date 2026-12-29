@@ -23,6 +23,19 @@ from custom_components.eybond_local.metadata.profile_loader import load_driver_p
 
 
 class RegistryTests(unittest.TestCase):
+    def test_metadata_priming_includes_family_fallback_after_cache_reset(self) -> None:
+        from custom_components.eybond_local.metadata.profile_loader import clear_profile_loader_cache
+
+        clear_profile_loader_cache()
+        prime_metadata_caches()
+        with patch(
+            "custom_components.eybond_local.metadata.profile_loader._resolve_profile_path",
+            side_effect=AssertionError("family probe attempted a filesystem lookup"),
+        ):
+            self.assertEqual(
+                load_driver_profile("eybond_g_ascii/base.json").driver_key, "eybond_g_ascii"
+            )
+
     def test_metadata_priming_includes_smartess_semantic_catalog(self) -> None:
         with patch(
             "custom_components.eybond_local.drivers.registry.load_smartess_semantic_catalog"

@@ -1404,7 +1404,7 @@ class ShadowLearningReviewMixin:
                 selection=selection,
             )
             self._shadow_learning_state["activation"] = dict(activation)
-            self._publish_shadow_learning_artifacts(coordinator)
+            await self._async_publish_shadow_learning_artifacts(coordinator)
             self._shadow_learning_state["status"] = self._tr(
                 "common.dynamic.shadow_learning_status_overlay_activated",
                 "Discovered controls activated for this device and reload requested.",
@@ -1440,7 +1440,7 @@ class ShadowLearningReviewMixin:
         """
 
         try:
-            self._publish_shadow_learning_artifacts(coordinator)
+            await self._async_publish_shadow_learning_artifacts(coordinator)
             path = await coordinator.async_export_support_package_with_cloud_refresh(
                 smartess_username="",
                 smartess_password="",

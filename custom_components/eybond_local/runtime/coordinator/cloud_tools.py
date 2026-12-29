@@ -1205,7 +1205,7 @@ class CoordinatorCloudToolsMixin:
                     self.config_entry.entry_id, _op_acquire.token
                 )
 
-    def publish_shadow_learning_artifacts(
+    async def async_publish_shadow_learning_artifacts(
         self,
         *,
         plan: dict[str, Any] | None = None,
@@ -1222,21 +1222,24 @@ class CoordinatorCloudToolsMixin:
 
         from ...support.package import build_shadow_learning_runtime_values
 
-        config_dir = Path(self.hass.config.config_dir).resolve()
-        normalized_trace_path = _bounded_shadow_learning_artifact_path(
-            config_dir=config_dir,
-            value=trace_path,
-            relative_root=Path(LOCAL_METADATA_DIR) / "shadow_learning_traces",
-        )
-        normalized_profile_path = _bounded_shadow_learning_artifact_path(
-            config_dir=config_dir,
-            value=profile_draft_path,
-            relative_root=Path(LOCAL_METADATA_DIR) / "profiles",
-        )
-        normalized_schema_path = _bounded_shadow_learning_artifact_path(
-            config_dir=config_dir,
-            value=schema_draft_path,
-            relative_root=Path(LOCAL_METADATA_DIR) / "register_schemas",
+        config_dir = Path(self.hass.config.config_dir)
+
+        def _checked_paths() -> tuple[str, ...]:
+            return tuple(
+                _bounded_shadow_learning_artifact_path(
+                    config_dir=config_dir,
+                    value=value,
+                    relative_root=Path(LOCAL_METADATA_DIR) / subdir,
+                )
+                for value, subdir in (
+                    (trace_path, "shadow_learning_traces"),
+                    (profile_draft_path, "profiles"),
+                    (schema_draft_path, "register_schemas"),
+                )
+            )
+
+        normalized_trace_path, normalized_profile_path, normalized_schema_path = (
+            await self.hass.async_add_executor_job(_checked_paths)
         )
         published_values = build_shadow_learning_runtime_values(
             plan=plan,

@@ -18,7 +18,12 @@ EyeBond Local is a **custom integration** for Home Assistant (HA), not an app or
 3. **Restart Home Assistant**, not just the integration. Open **Configure** again and verify the version. If available, keep the commit and short `sha256:` source ID. They identify the integration, not the collector firmware.
 4. Confirm fresh values on the existing entities and check that the intended controls, polling interval and mode are still selected. If you use the vendor cloud, check the time of a **new** reading there separately.
 
-### Moving from RC3 to RC4
+### Moving from RC4 to RC5
+
+Update in place and restart HA. Refresh your browser to pick up the updated
+documentation link in the bundled card. No dashboard or collector changes are needed.
+
+### Moving from RC3 to RC4 or later
 
 Keep your entries and restart HA. Only administrators can call EyeBond Local
 actions directly. **Read only** now also rejects diagnostic writes and arbitrary
@@ -29,7 +34,7 @@ a shared notification. Remove references to the two old download URL sensors.
 <a id="card"></a>
 ### EyeBond Local Card
 
-RC4 includes [the dashboard card](https://github.com/groove-max/ha-eybond-local-card#configure).
+Since RC4, the integration includes [the dashboard card](https://github.com/groove-max/ha-eybond-local-card#configure).
 With HA-managed dashboard resources the module registers automatically.
 Refresh your browser, edit a dashboard, select **Add card → EyeBond Local Card**
 and choose the inverter. Your dashboards are not edited automatically.
