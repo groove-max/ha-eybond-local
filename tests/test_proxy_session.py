@@ -5,6 +5,7 @@ import io
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -26,6 +27,7 @@ from custom_components.eybond_local.support.proxy_capture.session import (  # no
 from custom_components.eybond_local.support.collector_cloud_proxy import (  # noqa: E402
     JsonLineWriter,
     handle_proxy_client,
+    parse_restore_target,
 )
 from custom_components.eybond_local.payload.pi30 import (  # noqa: E402
     build_request as build_pi30_request, parse_response as parse_pi30_response,
@@ -307,6 +309,69 @@ class TransparentCloudRelayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(parser_options, [{}])
         self.assertEqual(to_collector.data, b"")
         self.assertEqual(handler.backend.write_observations, ())
+
+    async def test_restore_file_poll_runs_off_loop_and_restores_once(self):
+        relay_thread = threading.get_ident()
+        probes = []
+        trigger = Mock(spec=Path)
+
+        def exists():
+            probes.append(threading.get_ident())
+            return len(probes) == 2
+
+        trigger.exists.side_effect = exists
+        with patch(
+            "custom_components.eybond_local.support.collector_cloud_proxy._write_restore_frames",
+            new_callable=AsyncMock,
+        ) as restore:
+            await asyncio.wait_for(self._relay_until_trigger(trigger), timeout=4)
+        self.assertEqual(len(probes), 2)
+        self.assertNotIn(relay_thread, probes)
+        restore.assert_awaited_once()
+
+    async def test_ended_relay_wins_during_slow_restore_file_poll(self):
+        loop = asyncio.get_running_loop()
+        started = asyncio.Event()
+        resume = threading.Event()
+        trigger = Mock(spec=Path)
+
+        def exists():
+            loop.call_soon_threadsafe(started.set)
+            return resume.wait(timeout=3)
+
+        trigger.exists.side_effect = exists
+        finished = asyncio.Event()
+
+        class Collector(asyncio.StreamReader):
+            async def read(self, n=-1):
+                asyncio.current_task().add_done_callback(lambda _: finished.set())
+                return await super().read(n)
+
+        collector = Collector()
+        with patch(
+            "custom_components.eybond_local.support.collector_cloud_proxy._write_restore_frames",
+            new_callable=AsyncMock,
+        ) as restore:
+            task = asyncio.create_task(self._relay_until_trigger(trigger, collector))
+            try:
+                await asyncio.wait_for(started.wait(), timeout=2)
+                collector.feed_eof()
+                # Wait for the relay to notice the EOF before releasing the probe.
+                await asyncio.wait_for(finished.wait(), timeout=2)
+            finally:
+                resume.set()
+                await asyncio.wait_for(task, timeout=3)
+        restore.assert_not_awaited()
+
+    async def _relay_until_trigger(self, trigger, collector=None):
+        await handle_proxy_client(
+            collector or asyncio.StreamReader(), _MemoryRelayWriter(),
+            upstream_host="unused.invalid", upstream_port=18899,
+            upstream_connection=(asyncio.StreamReader(), _MemoryRelayWriter()),
+            frame_writer=JsonLineWriter(io.StringIO()),
+            restore_target=parse_restore_target("cloud.example.invalid,18899,TCP"),
+            restore_after=0, restore_at_followup="", restore_trigger_file=trigger,
+        )
 
     async def _raw_pi30_exchange(self, request_chunks):
         collector, cloud = asyncio.StreamReader(), asyncio.StreamReader()

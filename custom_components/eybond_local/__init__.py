@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from functools import partial
+from importlib import import_module
 import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -92,10 +93,7 @@ CONFIG_SCHEMA: Any = (
 async def async_setup(hass: HomeAssistant, _config: dict) -> bool:
     """Initialize shared loader state for the integration."""
 
-    from .dashboard import async_setup_dashboard_card
-    from .services import async_setup_services
-    from .support.download import async_register_download_views
-    from .passive_discovery import async_start_passive_callback_discovery
+    runtime = await hass.async_add_executor_job(import_module, ".runtime.ha_bootstrap", __name__)
 
     domain_data = hass.data.setdefault(DOMAIN, {})
     domain_data[_COMPONENT_SETUP_COMPLETE_KEY] = False
@@ -130,10 +128,10 @@ async def async_setup(hass: HomeAssistant, _config: dict) -> bool:
         root = _eybond_config_data_root(hass)
         await hass.async_add_executor_job(_configure_local_metadata_roots, root)
         await hass.async_add_executor_job(_prime_metadata_caches, root)
-        await async_setup_services(hass)
-        async_register_download_views(hass)
-        await async_start_passive_callback_discovery(hass)
-        await async_setup_dashboard_card(hass)
+        await runtime.services.async_setup_services(hass)
+        runtime.download.async_register_download_views(hass)
+        await runtime.passive_discovery.async_start_passive_callback_discovery(hass)
+        await runtime.dashboard.async_setup_dashboard_card(hass)
     except Exception:
         remove_component_listener()
         logger.exception("Failed to initialize EyeBond Local integration bootstrap")

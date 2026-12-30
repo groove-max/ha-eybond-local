@@ -928,7 +928,7 @@ class CoordinatorCloudToolsMixin:
         if callable(add_executor_job):
             available_mib = await add_executor_job(read_available_memory_mib)
         else:
-            available_mib = read_available_memory_mib()
+            available_mib = await asyncio.to_thread(read_available_memory_mib)
         memory_blocker = shadow_learning_memory_blocker(available_mib)
         if memory_blocker:
             raise RuntimeError(f"shadow_learning_preflight_blocked:{memory_blocker}")

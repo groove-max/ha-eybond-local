@@ -7,6 +7,22 @@ the GitHub release body should be rendered from the matching version section her
 
 ## [Unreleased]
 
+## [0.3.0-rc.6] - 2026-12-30
+
+**RC6 is a maintenance update based on RC5.** Update in place and restart
+Home Assistant. Existing entries, dashboards and collector settings are unchanged.
+
+- During Proxy Capture, Home Assistant now checks for a restore request in a
+  worker instead of accessing the filesystem on the event loop every 250 ms.
+  If the connection ends during the check, the relay finishes without sending
+  a restore command on the closed connection.
+- The standalone capture tool also opens its trace file outside the event loop
+  and closes it if startup fails.
+- The integration loads several modules used by Shadow Learning and the options
+  menu during setup instead of importing them on first use in a running task.
+- BLE setup loads optional scanner libraries in a worker. Discovery and device
+  connections still run on the Home Assistant event loop.
+
 ## [0.3.0-rc.5] - 2026-12-29
 
 **RC5 is a maintenance update based on RC4.** Update in place, restart Home

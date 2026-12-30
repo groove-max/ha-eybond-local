@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 import sys
+import threading
 import types
 import unittest
 from unittest.mock import patch
@@ -337,6 +338,28 @@ class SmartEssBleHelperTests(unittest.TestCase):
     def test_build_ble_text_payload_rejects_non_ascii(self) -> None:
         with self.assertRaisesRegex(SmartEssBleError, "ble_command_invalid"):
             build_ble_text_payload("AT+SSID=мережа")
+
+    def test_backend_lookup_is_off_loop_but_discovery_stays_on_loop(self) -> None:
+        loop_thread = threading.get_ident()
+        observed = []
+        backend = types.ModuleType("bleak")
+
+        def find(name):
+            observed.append((name, threading.get_ident() == loop_thread))
+            return object()
+
+        async def discover(**kwargs):
+            observed.append(("discover", threading.get_ident() == loop_thread))
+            return {}
+
+        backend.BleakScanner = types.SimpleNamespace(discover=discover)
+        with patch.dict(sys.modules, {"bleak": backend}), patch(
+            "custom_components.eybond_local.collector.smartess_ble.importlib.util.find_spec",
+            side_effect=find,
+        ):
+            capability = asyncio.run(async_probe_ble_host_capability())
+        self.assertTrue(capability.available)
+        self.assertEqual(observed, [("bleak", False), ("discover", True)])
 
     def test_default_capability_probe_reports_missing_backend(self) -> None:
         async def _run() -> None:

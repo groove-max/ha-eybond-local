@@ -275,6 +275,22 @@ class ProxyShutdownTests(unittest.IsolatedAsyncioTestCase):
                     await _handle_passive_client(reader, socket, frame_writer=JsonLineWriter(output))
                 self.assertTrue(socket.closed)
 
+    async def test_cli_closes_output_if_server_start_fails(self) -> None:
+        output = _Output()
+        args = argparse.Namespace(
+            output="unused.jsonl", restore_endpoint="", no_upstream=True,
+            announce_collector=False, listen_host="unused", listen_port=1, duration=0,
+        )
+        with (
+            patch.object(Path, "mkdir"),
+            patch.object(Path, "open", return_value=output),
+            patch("asyncio.start_server", side_effect=OSError("bind failed")),
+            self.assertRaisesRegex(OSError, "bind failed"),
+        ):
+            await _run(args)
+        self.assertTrue(output.closed)
+        self.assertEqual(output.close_count, 1)
+
     async def test_cli_shutdown_joins_passive_client_before_closing_trace(self) -> None:
         output = self.output(gate="tail")
         reader = asyncio.StreamReader()
@@ -316,9 +332,15 @@ class ProxyShutdownTests(unittest.IsolatedAsyncioTestCase):
             output="unused.jsonl", restore_endpoint="", no_upstream=True,
             announce_collector=False, listen_host="unused", listen_port=1, duration=0,
         )
+        opens = []
+
+        def open_output(*args, **kwargs):
+            opens.append(threading.get_ident())
+            return output
+
         with (
             patch.object(Path, "mkdir"),
-            patch.object(Path, "open", return_value=output),
+            patch.object(Path, "open", side_effect=open_output),
             patch("asyncio.start_server", start_server),
             patch.object(FrameExtractor, "feed", feed),
         ):
@@ -333,6 +355,8 @@ class ProxyShutdownTests(unittest.IsolatedAsyncioTestCase):
             output.release.set()
             with self.assertRaises(asyncio.CancelledError):
                 await asyncio.wait_for(run, 2)
+        self.assertEqual(len(opens), 1)
+        self.assertNotIn(threading.get_ident(), opens)
         self.assertTrue(socket.closed and server.closed)
         self.assertEqual(output.events[-3:], ["tail", "passive_disconnect", "close"])
         self.assertEqual(output.late_writes, [])

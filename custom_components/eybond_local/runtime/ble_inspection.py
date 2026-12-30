@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -23,8 +24,7 @@ _ACTIVE = "ble_inspection_active_addresses"
 
 
 def _bluetooth():
-    from homeassistant.components import bluetooth
-    return bluetooth
+    return sys.modules.get("homeassistant.components.bluetooth")
 
 
 def _ha_device_client(device):
@@ -39,7 +39,10 @@ def inspection_candidates(hass) -> dict:
     """Use only HA connectable discovery, including ESPHome remote scanners."""
 
     candidates = {}
-    for info in _bluetooth().async_discovered_service_info(hass, connectable=True):
+    bluetooth = _bluetooth()
+    if bluetooth is None:
+        return candidates
+    for info in bluetooth.async_discovered_service_info(hass, connectable=True):
         device = getattr(info, "device", None)
         name = str(getattr(info, "name", "") or "")
         uuids = getattr(info, "service_uuids", ()) or ()

@@ -239,7 +239,7 @@ def async_register_download_views(hass: Any) -> bool:
 
     try:
         from aiohttp import web
-        from homeassistant.components.http.view import HomeAssistantView
+        from homeassistant.helpers.http import HomeAssistantView
         from homeassistant.exceptions import Unauthorized
     except ModuleNotFoundError:
         return False

@@ -112,6 +112,8 @@ def _install_coordinator_stubs() -> None:
 
     const = ensure_module("custom_components.eybond_local.const")
     const.CONF_COLLECTOR_IP = "collector_ip"
+    const.CONF_INVERTER_DISPLAY_MANUFACTURER = "inverter_display_manufacturer"
+    const.CONF_INVERTER_DISPLAY_MODEL = "inverter_display_model"
     const.CONF_ADVERTISED_SERVER_IP = "advertised_server_ip"
     const.CONF_ADVERTISED_TCP_PORT = "advertised_tcp_port"
     const.CONF_STRATEGY_TRANSITION_STATE = "connection_strategy_transition_state"

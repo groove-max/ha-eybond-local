@@ -2150,10 +2150,8 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(
             config_ble_module,
             "BleakSmartEssBleLink",
-        ) as link_cls, patch.object(
-            config_ble_module.importlib,
-            "import_module",
-            side_effect=ImportError,
+        ) as link_cls, patch.dict(
+            sys.modules, {"homeassistant.components.bluetooth": None},
         ), patch.object(
             config_ble_module,
             "SmartEssBleSession",
