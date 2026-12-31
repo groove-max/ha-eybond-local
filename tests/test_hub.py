@@ -5,6 +5,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 import asyncio
+import json
 import sys
 import unittest
 
@@ -187,6 +188,51 @@ class HubEvidenceAdmissionAndRecoveryTests(unittest.IsolatedAsyncioTestCase):
                 link.async_try_connect = AsyncMock(return_value=False)
                 await hub.async_refresh(managed_callback_target=target)
                 link.async_try_connect.assert_awaited_once_with(timeout=0.75, require_heartbeat=False)
+
+    async def test_vphb_length_retry_uses_existing_poll_budget_and_same_route(self):
+        from custom_components.eybond_local.drivers.eybond_099e import Eybond099EDriver
+        from custom_components.eybond_local.payload.vphb import STATUS_REQUEST
+
+        fixture = REPO_ROOT / "tests/fixtures/protocol_candidates/issue121_099e_status.json"
+        frame = bytes.fromhex(json.loads(fixture.read_text())["response_hex"])
+        hub = self.make_hub()
+        driver = Eybond099EDriver()
+        send = AsyncMock(return_value=frame)
+        link = hub._link_manager
+        link.transport = SimpleNamespace(connected=True, async_send_payload=send)
+        target = driver.probe_targets[0]
+        hub._driver = driver
+        hub._inverter = await driver.async_probe(link.transport, target)
+        hub._accept_inverter_binding_identity()
+        send.reset_mock()
+        send.side_effect = [frame[:61], frame]
+        with self.assertLogs(level="WARNING") as logs:
+            recovered = await hub.async_refresh(poll_interval=8)
+        self.assertIsNone(recovered.last_error)
+        self.assertEqual(recovered.runtime_value("battery_soc"), 56)
+        self.assertIn("received=61", " ".join(logs.output))
+        self.assertEqual(send.await_count, 2)
+        for call in send.await_args_list:
+            self.assertEqual(call.args, (STATUS_REQUEST,))
+            self.assertEqual(call.kwargs["route"], target.link_route)
+
+        # A timeout and a malformed response in either order share one retry.
+        for replies, count, reason in (
+            ([frame[:-1], frame + b"extra"], 2, "vphb_response_length:received=91"),
+            ([frame[:61], ModbusError("request_timeout")], 2, "request_timeout"),
+            ([ModbusError("request_timeout"), b""], 2, "vphb_response_length:received=0"),
+            ([b"X" + frame[1:]], 1, "vphb_response_prefix"),
+            ([frame[:4] + b"\x00" + frame[5:]], 1, "vphb_length_byte"),
+            ([frame[:-1] + bytes([frame[-1] ^ 1])], 1, "vphb_checksum"),
+        ):
+            with self.subTest(reason=reason):
+                send.reset_mock()
+                send.side_effect = replies
+                failed = await hub.async_refresh(poll_interval=8)
+                self.assertTrue(failed.last_error.startswith(reason), failed.last_error)
+                self.assertEqual(send.await_count, count)
+                self.assertTrue(failed.connected)
+        self.assertEqual(link.reset_calls, 0)
 
     async def test_payload_error_survives_empty_delta_and_clears_on_new_read(self):
         from custom_components.eybond_local.drivers.read_result import DriverReadResult, DriverReadMode

@@ -232,6 +232,8 @@ class DriverTests(unittest.IsolatedAsyncioTestCase):
         capture = await driver.async_capture_support_evidence(transport, inverter)
         self.assertEqual(capture["responses_hex"]["status"], OWNER[:-1].hex())
         self.assertEqual(capture["failures"], {"status": "VphbError"})
+        self.assertEqual(capture["response_length"], len(OWNER) - 1)
+        self.assertEqual(len(transport.calls), 2)  # probe and capture, no poll retry
         self.assertNotIn("vphb_status_evidence", capture)
 
     async def test_cancel_propagates_from_probe_poll_and_capture(self):

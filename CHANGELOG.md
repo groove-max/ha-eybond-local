@@ -91,6 +91,11 @@ the GitHub release body should be rendered from the matching version section her
 
 ### Fixed
 
+- EyeBond 099E / VPHB: report the received byte count and retry one
+  unexpected-length status reply on the same connection during polling (#121).
+- SmartESS 0925: confirm a changed setting from a fresh register read even
+  when the configuration block isn't due. Do not resend the write.
+
 - PI30: avoid misreading the extension fields in alternate QPIRI layouts.
   Decode battery warnings by variant and rating. Keep total counters
   available but skip dated queries when the inverter clock is invalid.

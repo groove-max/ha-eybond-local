@@ -85,7 +85,10 @@ bits, or unknown operating modes. Replaying a fault-free frame is not evidence
 that a particular physical fault has been triggered. Never infer a serial or
 retail identity from live values.
 
-Polling sends one query on the owner-confirmed FC4 route `(1, 255)`; cloud ID
+Polling uses the owner-confirmed FC4 route `(1, 255)`. An unexpected envelope
+size includes the received length and uses the hub's one same-session retry,
+shared with request timeouts. Never retry a bad prefix, internal length byte
+or checksum. Probes and support captures stay single-shot. Cloud ID
 2462 does not replace that route. No Q1 fallback, automatic probing, UART
 change, active learning or write capability is enabled. The public reference's
 charge current has a fractional byte in the extension; the zero-only Manyi

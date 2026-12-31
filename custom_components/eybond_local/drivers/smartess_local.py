@@ -242,6 +242,7 @@ class SmartEssLocalDriver(ModbusWriteErrorMixin, InverterDriver):
         fallback_last_attempt: dict[str, float] = cache.setdefault("fallback_last_attempt", {})
         cycle_values: dict[str, Any] = {}
         cycle_registers: dict[int, int] = {}
+        attempted_singles: set[int] = set()
 
         request_timings: list[tuple[str, int, str]] = []
 
@@ -315,6 +316,7 @@ class SmartEssLocalDriver(ModbusWriteErrorMixin, InverterDriver):
                         block_count=block.count,
                         register_cache=register_cache,
                         updated_registers=cycle_registers,
+                        attempted=attempted_singles,
                         runtime_state=runtime_state,
                     )
                 continue
@@ -332,6 +334,26 @@ class SmartEssLocalDriver(ModbusWriteErrorMixin, InverterDriver):
             )
             values_cache.update(decoded)
             cycle_values.update(decoded)
+
+        # The hub confirms a write with up to two independent refreshes.
+        # Prefer this poll's real block/fallback value. If the slow block was
+        # not due, read just the changed word, not every configuration word.
+        removed_keys: frozenset[str] = frozenset()
+        pending = cache.pop("pending_write_readback", None)
+        if pending is not None:
+            register, expected, value_key, remaining = pending
+            if register not in cycle_registers:
+                await _read_capability_register_fallbacks(
+                    self, transport, inverter.probe_target, capabilities,
+                    block_start=register, block_count=1,
+                    register_cache=register_cache, updated_registers=cycle_registers,
+                    attempted=attempted_singles, runtime_state=runtime_state,
+                )
+            if register not in cycle_registers:
+                # Even a matching pre-write value is not confirmation.
+                removed_keys = frozenset({value_key})
+            if remaining > 1 and cycle_registers.get(register) != expected:
+                cache["pending_write_readback"] = (register, expected, value_key, remaining - 1)
 
         static_values = {
             "protocol_id": "SMARTESS_0925_MODBUS",
@@ -373,6 +395,7 @@ class SmartEssLocalDriver(ModbusWriteErrorMixin, InverterDriver):
         return DriverReadResult(
             values=cycle_values,
             mode=DriverReadMode.DELTA,
+            removed_keys=removed_keys,
             diagnostics=diagnostics,
         )
 
@@ -406,6 +429,13 @@ class SmartEssLocalDriver(ModbusWriteErrorMixin, InverterDriver):
                 f"unexpected_write_readback:{capability.key}:{readback[0]}:expected={raw_value}"
             )
         decoded = _decode_capability_value(capability, [int(readback[0])])
+        if runtime_state is not None and capability.value_kind != "action" and capability.value_key:
+            # The exact read just succeeded, so an earlier optional-read skip
+            # must not prevent confirmation. Never publish the requested value.
+            forget_command_failures(runtime_state, f"register:{capability.register}")
+            _runtime_cache(runtime_state)["pending_write_readback"] = (
+                capability.register, raw_value, capability.value_key, 2,
+            )
         inverter.details[capability.value_key] = decoded
         if capability.key != capability.value_key:
             inverter.details[capability.key] = decoded
@@ -639,13 +669,13 @@ async def _read_capability_register_fallbacks(
     block_start: int,
     block_count: int,
     register_cache: dict[int, int],
+    attempted: set[int],
     updated_registers: dict[int, int] | None = None,
     runtime_state: dict[str, Any] | None = None,
 ) -> None:
     """Read individual capability registers when a bulk metadata block is rejected."""
 
     block_end = block_start + block_count
-    attempted: set[int] = set()
     for capability in capabilities:
         if capability.value_kind == "action":
             continue

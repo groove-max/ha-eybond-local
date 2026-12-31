@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 from ..link_models import EybondLinkRoute
 from ..link_transport import PayloadLinkTransport, async_send_payload
+from . import RetryablePayloadError
 
 PROTOCOL_ID = "EYBOND_099E_VPHB"
 STATUS_REQUEST = bytes.fromhex("434d534706494e562d48420d")
@@ -77,6 +78,10 @@ class VphbError(ValueError):
     """A frame does not satisfy the experimentally supported wire contract."""
 
 
+class VphbLengthError(VphbError, RetryablePayloadError):
+    """Unexpected envelope size, not a header, length-byte or checksum failure."""
+
+
 @dataclass(frozen=True, slots=True)
 class VphbStatus:
     """A validated envelope; retain the entire packet, including unknown bytes."""
@@ -84,8 +89,11 @@ class VphbStatus:
     raw: bytes
 
     def __post_init__(self) -> None:
-        if type(self.raw) is not bytes or len(self.raw) not in OBSERVED_FRAME_LENGTHS:
+        if type(self.raw) is not bytes:
             raise VphbError("vphb_response_length")
+        if len(self.raw) not in OBSERVED_FRAME_LENGTHS:
+            expected = ",".join(map(str, OBSERVED_FRAME_LENGTHS))
+            raise VphbLengthError(f"vphb_response_length:received={len(self.raw)}:expected={expected}")
         if self.raw[:4] != b"VPHB":
             raise VphbError("vphb_response_prefix")
         # Observed in each supported envelope; not a claim about other variants.

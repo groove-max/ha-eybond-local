@@ -241,6 +241,106 @@ class SmartEssLocalDriverTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("driver_slow_requests", second.values)
         self.assertIn("driver_slow_requests", second.diagnostics)
 
+    async def test_hub_confirms_buzzer_write_with_warm_cache_and_no_second_write(self):
+        from test_hub import _FakeLinkManager
+        from custom_components.eybond_local.connection.models import EybondConnectionSpec
+        from custom_components.eybond_local.runtime.hub import EybondHub
+
+        for fallback in (False, True):
+            with self.subTest(fallback=fallback):
+                transport = self._transport(fail_config_bulk=fallback)
+                transport._registers[5002] = 1
+                hub = EybondHub(connection=EybondConnectionSpec(
+                    server_ip="192.0.2.10", collector_ip="192.0.2.14", tcp_port=8899,
+                    udp_port=58899, discovery_target="192.0.2.255", discovery_interval=30,
+                    heartbeat_interval=60, request_timeout=5.0,
+                ))
+                hub._link_manager = _FakeLinkManager()
+                hub._link_manager.transport = transport
+                hub._driver = self.driver
+                hub._inverter = self._inverter()
+                hub._accept_inverter_binding_identity()
+                key = "buzzer_enabled"
+                self.assertIs((await hub.async_refresh(poll_interval=5)).runtime_value(key), True)
+                with patch.object(transport, "async_send_payload", wraps=transport.async_send_payload) as send:
+                    self.assertIs(await hub.async_write_capability(key, False), False)
+                self.assertIs(hub._last_snapshot.runtime_value(key), False)
+                # Some units reject the periodic bulk read at 5001. It must
+                # not cause a burst of individual fallback reads on a write.
+                frames = [call.args[0] for call in send.await_args_list]
+                single_calls = [(p[1], int.from_bytes(p[2:4], "big")) for p in frames
+                                if p[1] != 3 or int.from_bytes(p[4:6], "big") == 1]
+                self.assertEqual(single_calls, [(6, 5002), (3, 5002), (3, 5002)])
+                self.assertEqual(hub._link_manager.reset_calls, 0)
+
+    async def test_delayed_confirmation_rereads_only_changed_register_then_resumes_schedule(self):
+        for key, value in (("lcd_backlight_enabled", False), ("output_source_priority", "SOL"),
+                           ("bulk_charging_voltage", 57.2)):
+            with self.subTest(key=key):
+                transport, inverter, state = self._transport(), self._inverter(), {}
+                address = inverter.get_capability(key).register
+
+                async def poll(t):
+                    result = await self.driver.async_read_values(
+                        transport, inverter, runtime_state=state, poll_interval=5, now_monotonic=t)
+                    return result.values
+
+                before = (await poll(100))[key]
+                old = transport._registers[address]
+                await self.driver.async_write_capability(transport, inverter, key, value, runtime_state=state)
+                new = transport._registers[address]
+                reads = _record_reads(transport)
+                transport._registers[address] = old
+                self.assertEqual((await poll(101))[key], before)
+                transport._registers[address] = new
+                self.assertEqual((await poll(102))[key], value)
+                self.assertNotIn(key, await poll(103))
+                self.assertEqual([read for read in reads if read[0] != 4501], [(address, 1)] * 2)
+
+    async def test_failed_confirmation_does_not_reuse_matching_cached_value_or_retry_forever(self):
+        transport, inverter, state = self._transport(), self._inverter(), {}
+        key = "lcd_backlight_enabled"
+
+        async def poll(t):
+            return await self.driver.async_read_values(
+                transport, inverter, runtime_state=state, poll_interval=5, now_monotonic=t)
+
+        self.assertIs((await poll(100)).values[key], True)
+        seed_unsupported_commands(state, ["register:5004"])
+        await self.driver.async_write_capability(transport, inverter, key, True, runtime_state=state)
+        attempts = []
+        original = transport._handle_read_holding
+
+        def fail_confirmation(payload):
+            if int.from_bytes(payload[2:4], "big") == 5004:
+                attempts.append(payload)
+                raise FixtureTransportError("readback_failed")
+            return original(payload)
+
+        transport._handle_read_holding = fail_confirmation
+        for t in (101, 102):
+            result = await poll(t)
+            self.assertNotIn(key, result.values)
+            self.assertIn(key, result.removed_keys)
+            self.assertIn("output_active_power", result.values)
+        await poll(103)
+        self.assertEqual(len(attempts), 2)
+
+    async def test_scheduled_readback_is_not_duplicated_or_replaced_by_the_requested_value(self):
+        for fallback in (False, True):
+            with self.subTest(fallback=fallback):
+                transport, inverter, state = self._transport(fail_config_bulk=fallback), self._inverter(), {}
+                if fallback:
+                    seed_unsupported_commands(state, ["block:config"])
+                key = "lcd_backlight_enabled"
+                await self.driver.async_write_capability(transport, inverter, key, False, runtime_state=state)
+                transport._registers[5004] = 1
+                reads = _record_reads(transport)
+                result = await self.driver.async_read_values(
+                    transport, inverter, runtime_state=state, poll_interval=5, now_monotonic=100)
+                self.assertIs(result.values[key], True)
+                self.assertEqual(reads.count((5004, 1)), int(fallback))
+
     async def test_write_lcd_backlight_uses_single_register_function(self) -> None:
         transport = self._transport()
         inverter = self._inverter()

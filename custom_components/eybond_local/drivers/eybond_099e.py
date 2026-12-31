@@ -65,8 +65,8 @@ class Eybond099EDriver(InverterDriver):
     async def async_read_values(self, transport, inverter, *, runtime_state=None,
                                 poll_interval=None, now_monotonic=None):
         status = VphbStatus(await self._session(transport, inverter.probe_target).read_status())
-        # Exactly one status read per cycle. A failed/partial frame raises;
-        # there is no stale cache, Q1 fallback, settings read or inferred power.
+        # One read per attempt. The hub owns the shared length/timeout retry;
+        # never retry here too, or silently switch protocols.
         return DriverReadResult(
             values=status.values(), mode=DriverReadMode.FULL,
             diagnostics={"vphb_status_evidence": status.evidence()},
@@ -81,9 +81,11 @@ class Eybond099EDriver(InverterDriver):
             raw = await self._session(transport, inverter.probe_target).read_status()
             # Preserve even a rejected variant to allow extending the map later.
             evidence["responses_hex"]["status"] = raw.hex()
+            evidence["response_length"] = len(raw)
             evidence["vphb_status_evidence"] = VphbStatus(raw).evidence()
         except _READ_ERRORS as exc:
-            evidence["failures"]["status"] = type(exc).__name__
+            # Keep the archive's failure category stable across decoder subtypes.
+            evidence["failures"]["status"] = "VphbError" if isinstance(exc, VphbError) else type(exc).__name__
         return evidence
 
     async def async_write_capability(self, transport, inverter, capability_key, value, *, runtime_state=None):

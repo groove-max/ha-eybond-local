@@ -539,7 +539,10 @@ voltage and state of charge, load percentage, inverter/controller temperatures
 and PV voltage. It also reports solar controller charging current, operating
 mode, charging/connection flags and fault summaries. Individual alarm bits
 are available as disabled diagnostic entities. Controller charging current
-is not net battery current or PV input current. Each cycle uses one status query. There are no inverter write
+is not net battery current or PV input current. If a status reply is not 78,
+84 or 86 bytes long, normal polling repeats the read once on the same connection.
+The log shows the received length in bytes. A support capture keeps the original
+reply without retrying. There are no inverter write
 controls, even in Full control mode, and no inferred PV power or energy totals.
 The model is displayed as a protocol family, not an automatically identified
 Manyi model. Values need comparison with the device display or corresponding

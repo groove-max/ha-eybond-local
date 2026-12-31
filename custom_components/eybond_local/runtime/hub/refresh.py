@@ -24,6 +24,7 @@ from .common import (
 
 from ...drivers.short_ascii_bms_held import STATE_KEY as _SHORT_ASCII_BMS_HELD_STATE_KEY
 from ...drivers.short_ascii_mppt_optional import ADMIT_OPTION_KEY, HEALTH_KEY as _SHORT_ASCII_MPPT_HEALTH_KEY
+from ...payload import RetryablePayloadError
 
 
 def _is_labelled_held_mirror(key: str) -> bool:
@@ -459,15 +460,12 @@ class HubRefreshMixin:
             runtime_values = await _async_read_driver_values()
             _mark_refresh_phase("driver_read")
         except Exception as exc:
-            if _error_code(exc) == "request_timeout":
-                # This timeout belongs to one inverter/UART payload request.
-                # The collector TCP link and heartbeat may still be perfectly
-                # healthy; tearing that link down turns one missed inverter
-                # reply into a full callback/re-detection outage. Retry once on
-                # the SAME transport, then keep last-known-good values if the
-                # inverter remains silent for this cycle.
+            if _error_code(exc) == "request_timeout" or isinstance(exc, RetryablePayloadError):
+                # One shared retry on the same transport, even when the two
+                # attempts fail differently. Neither a missing nor a malformed
+                # inverter reply proves that the collector has disconnected.
                 logger.warning(
-                    "Inverter payload request timed out; retrying without collector reconnect"
+                    "Inverter poll failed (%s); retrying without collector reconnect", exc,
                 )
                 try:
                     runtime_values = await _async_read_driver_values()
