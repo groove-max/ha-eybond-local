@@ -82,6 +82,9 @@ the GitHub release body should be rendered from the matching version section her
 
 ### Fixed
 
+- Bundle EyeBond Local Card 0.3.1. With an external battery power override,
+  live flows use the BMS measurement and show it below the battery. Existing
+  standalone resources and daily energy totals are not changed.
 - On MUST PV1800, show load in whole percent and grid import as positive
   power (#124). The short PV18 marker and the battery direction convention
   are unchanged.
