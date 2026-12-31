@@ -56,6 +56,148 @@ def pi30_stream(**kwargs):
 
 
 class Pi30WireTests(unittest.IsolatedAsyncioTestCase):
+    async def test_qpiri_max_explicit_preview_requires_crc_and_matching_tail(self):
+        for wire in ("raw_pi30", "fc4"):
+            async with pi30_stream() as (transport, _, peer):
+                peer.mode = wire
+                script = (f"driver pi30\nwire {wire}\ndevcode 258\ncollector_addr 255\n"
+                          "device_addr 0\nascii QPIRI")
+                peer.response = (b"(230.0 31.3 230.0 60.0 31.3 7200 7200 48.0 51.0 44.0 56.4 54.0 "
+                                 b"0 10 010 0 0 2 9 01 0 0 54.0 0 1 480 0 000" + bytes.fromhex("a5590d"))
+                result = await run_scenario(script, context(transport, confirm=True))
+                self.assertTrue(result.success, result.output)
+                self.assertIn("max charge AC 10 A / total 10 A", result.output)
+                self.assertIn("CV time 480 min", result.output)
+                self.assertIn("discharge limit disabled", result.output)
+                response = build_shareable_payload(result)["results"][0]["response"]
+                self.assertEqual(response["max_settings_sample"]["cv_stage_limit_min"], 480)
+                for cmd in ("QPI", "QPIRI"):
+                    peer.corrupt = cmd == "QPIRI"
+                    result = await run_scenario(script.replace("QPIRI", cmd), context(transport, confirm=True))
+                    self.assertNotIn("max_settings_sample", result.results[0]["response"])
+                self.assertEqual([p for _, p in peer.requests],
+                                 [build_request(cmd) for cmd in ("QPIRI", "QPI", "QPIRI")])
+
+    async def test_charge_choices_are_per_query_and_crc_checked(self):
+        for wire in ("raw_pi30", "fc4"):
+            async with pi30_stream() as (transport, _, peer):
+                peer.mode = wire
+                prefix = (f"driver pi30\nwire {wire}\ndevcode 258\ncollector_addr 255\n"
+                          "device_addr 0\nascii ")
+                for cmd, label, key, frame, expected in (
+                    ("QMCHGCR", "total", "total_charge_choices_a",
+                     b"(010 020 030 040 050 060" + bytes.fromhex("26ea0d"), [10, 20, 30, 40, 50, 60]),
+                    ("QMUCHGCR", "AC", "ac_charge_choices_a",
+                     b"(010 020" + bytes.fromhex("fdb20d"), [10, 20]),
+                    ("QMUCHGCR", "AC", "ac_charge_choices_a",
+                     build_request("(002 010 020 030 040 050 060 070 080"), [2, 10, 20, 30, 40, 50, 60, 70, 80]),
+                ):
+                    peer.response = frame
+                    result = await run_scenario(prefix + cmd, context(transport, confirm=True))
+                    self.assertTrue(result.success, result.output)
+                    self.assertIn(f"Reported {label} charge choices (A):", result.output)
+                    response = build_shareable_payload(result)["results"][0]["response"]
+                    self.assertEqual({k: v for k, v in response.items() if k.endswith("_choices_a")},
+                                     {key: expected})
+                    self.assertNotIn("defaults_sample", response)
+                for cmd, payload in (
+                    ("QPI", "010 020"), ("QMCHGCR", "NAK"), ("QMUCHGCR", "002 002"),
+                    ("QMCHGCR", "010 02"), ("QMCHGCR", "000 020"), ("QMUCHGCR", "010020030"),
+                ):
+                    peer.response = build_request("(" + payload)
+                    result = await run_scenario(prefix + cmd, context(transport, confirm=True))
+                    self.assertFalse(any(k.endswith("_choices_a") for k in result.results[0]["response"]))
+                self.assertEqual(len(peer.requests), 9)
+            # A corrupt raw reply intentionally closes that connection.
+            for cmd in ("QMCHGCR", "QMUCHGCR"):
+                async with pi30_stream() as (transport, _, peer):
+                    peer.mode = wire
+                    peer.corrupt = True
+                    peer.response = build_request("(002 010")
+                    result = await run_scenario(prefix + cmd, context(transport, confirm=True))
+                    response = result.results[0]["response"]
+                    if wire == "raw_pi30":
+                        self.assertFalse(result.success)
+                        self.assertIn("crc_mismatch", result.context["wire_events"][0]["reason"])
+                    else:
+                        self.assertEqual(response["decode_error"], "crc_mismatch")
+                    self.assertFalse(any(k.endswith("_choices_a") for k in response))
+
+    async def test_qdi_defaults_only_with_explicit_query_and_valid_crc(self):
+        for wire in ("raw_pi30", "fc4"):
+            async with pi30_stream() as (transport, _, peer):
+                peer.mode = wire
+                script = (f"driver pi30\nwire {wire}\ndevcode 258\ncollector_addr 255\n"
+                          "device_addr 0\nascii QDI")
+                peer.response = (b"(230.0 50.0 0030 44.0 54.0 56.4 46.0 60 0 0 2 0 0 0 0 0 1 1 1 0 1 0 54.0 0 1 224"
+                                 + bytes.fromhex("ebbc0d"))
+                result = await run_scenario(script, context(transport, confirm=True))
+                self.assertTrue(result.success, result.output)
+                self.assertIn("not active settings or allowed ranges", result.output)
+                self.assertIn("max charge AC 30 A / total 60 A", result.output)
+                response = build_shareable_payload(result)["results"][0]["response"]
+                self.assertEqual(response["defaults_sample"]["max_ac_charge_current_a"], 30)
+                for cmd in ("QPI", "QDI"):
+                    peer.corrupt = cmd == "QDI"
+                    result = await run_scenario(script.replace("QDI", cmd), context(transport, confirm=True))
+                    self.assertNotIn("defaults_sample", result.results[0]["response"])
+                self.assertEqual([p for _, p in peer.requests],
+                                 [build_request(cmd) for cmd in ("QDI", "QPI", "QDI")])
+
+    async def test_led_preview_never_decodes_unrelated_or_damaged_responses(self):
+        for wire in ("raw_pi30", "fc4"):
+            async with pi30_stream() as (transport, _, peer):
+                peer.mode = wire
+                script = (f"driver pi30\nwire {wire}\ndevcode 258\ncollector_addr 255\n"
+                          "device_addr 0\nascii QLED")
+                peer.response = b"(1 1 2 5 3 148000211255255255000255255" + bytes.fromhex("da6a0d")
+                result = await run_scenario(script, context(transport, confirm=True))
+                self.assertTrue(result.success, result.output)
+                self.assertIn("RGB: #9400D3, #FFFFFF, #00FFFF", result.output)
+                for cmd in ("QPI", "QLED"):
+                    peer.corrupt = cmd == "QLED"
+                    result = await run_scenario(script.replace("QLED", cmd), context(transport, confirm=True))
+                    self.assertNotIn("led_sample", result.results[0]["response"])
+
+    async def test_qbeqi_preview_requires_explicit_query_and_valid_crc(self):
+        for wire in ("raw_pi30", "fc4"):
+            async with pi30_stream() as (transport, _, peer):
+                peer.mode = wire
+                script = (f"driver pi30\nwire {wire}\ndevcode 258\ncollector_addr 255\n"
+                          "device_addr 0\nascii QBEQI")
+                peer.response = b"(0 060 030 010 030 29.20 000 120 0 0000" + bytes.fromhex("7c940d")
+                result = await run_scenario(script, context(transport, confirm=True))
+                self.assertTrue(result.success, result.output)
+                self.assertIn("Equalization (0991/1901)", result.output)
+                response = build_shareable_payload(result)["results"][0]["response"]
+                self.assertEqual(response["equalization_sample"]["max_current_a"], 10)
+                self.assertEqual(response["raw_hex"], peer.response.hex())
+                for other in ("QPI", "QBEQI"):
+                    peer.corrupt = other == "QBEQI"
+                    result = await run_scenario(script.replace("QBEQI", other), context(transport, confirm=True))
+                    self.assertNotIn("equalization_sample", result.results[0]["response"])
+                self.assertEqual([p for _, p in peer.requests],
+                                 [build_request(cmd) for cmd in ("QBEQI", "QPI", "QBEQI")])
+
+    async def test_explicit_qpigs2_preview_is_diagnostic_only(self):
+        async with pi30_stream() as (transport, _, peer):
+            for wire in ("raw_pi30", "fc4"):
+                peer.mode = wire
+                script = (f"driver pi30\nwire {wire}\ndevcode 258\ncollector_addr 255\n"
+                          "device_addr 0\nascii QPIGS2")
+                peer.response = b"(00.0 000.0 00000 " + bytes.fromhex("45930d")
+                result = await run_scenario(script, context(transport, confirm=True))
+                self.assertTrue(result.success, result.output)
+                self.assertIn("PV2 (0991/1901): 0.0 A, 0.0 V, 0 W", result.output)
+                response = result.results[0]["response"]
+                self.assertEqual(response["raw_hex"], peer.response.hex())
+                self.assertEqual(response["pv2_sample"]["power_w"], 0)
+                peer.response = build_request("(NAK")
+                result = await run_scenario(script, context(transport, confirm=True))
+                self.assertNotIn("pv2_sample", result.results[0]["response"])
+                self.assertEqual(result.results[0]["response"]["payload"], "NAK")
+            self.assertEqual(len(peer.requests), 4)
+
     async def test_raw_and_fc4_read_without_route_or_profile_change(self):
         for at in (False, True):
             async with pi30_stream(at=at) as (transport, connection, peer):

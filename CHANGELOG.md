@@ -9,6 +9,10 @@ the GitHub release body should be rendered from the matching version section her
 
 ### Added
 
+- Preview PV2, equalization, LED codes, factory settings, configured limits
+  and supported charge currents in explicit PI30 diagnostic reads and
+  shareable JSON. These previews do not enable controls or extra polling.
+
 - Expose SRNE grid and inverter-inductor currents from the existing read
   block. Neither is a signed measurement of grid power.
 - Use the F2-09 and F2-10 current ranges for the Anenji ANJ-11KW-48V-WIFI-P.
@@ -86,6 +90,10 @@ the GitHub release body should be rendered from the matching version section her
   (#103). Keep inverter and auxiliary charger settings separate.
 
 ### Fixed
+
+- PI30: avoid misreading the extension fields in alternate QPIRI layouts.
+  Decode battery warnings by variant and rating. Keep total counters
+  available but skip dated queries when the inverter clock is invalid.
 
 - Bundle EyeBond Local Card 0.3.1. With an external battery power override,
   live flows use the BMS measurement and show it below the battery. Existing

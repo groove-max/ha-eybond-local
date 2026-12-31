@@ -24,6 +24,10 @@ from datetime import datetime, timezone
 from ..models import ProbeTarget
 from ..collector.transport.diagnostic_pi30 import DiagnosticPi30Session
 from ..payload.pi30 import build_request as build_pi30_request
+from ..payload.pi30 import (
+    parse_charge_choices_sample,
+    parse_qbeqi_sample, parse_qdi_sample, parse_qled_sample, parse_qpigs2_sample, parse_qpiri_max_sample,
+)
 from .diagnostic_commands import (
     AsciiCommand,
     Command,
@@ -46,6 +50,17 @@ from .diagnostic_targets import (
     supported_kinds_for_driver,
 )
 from .diagnostic_wire import DiagnosticTraceTransport
+
+
+_PI30_PREVIEWS = {
+    "QPIRI": ("max_settings_sample", parse_qpiri_max_sample),
+    "QPIGS2": ("pv2_sample", parse_qpigs2_sample),
+    "QBEQI": ("equalization_sample", parse_qbeqi_sample),
+    "QLED": ("led_sample", parse_qled_sample),
+    "QDI": ("defaults_sample", parse_qdi_sample),
+    "QMCHGCR": ("total_charge_choices_a", parse_charge_choices_sample),
+    "QMUCHGCR": ("ac_charge_choices_a", parse_charge_choices_sample),
+}
 
 
 class DiagnosticRunError(Exception):
@@ -505,6 +520,12 @@ async def _execute(
             )
             step["request"] = request
             step["response"] = response
+            if (prepared.driver_key == "pi30" and isinstance(command, AsciiCommand)
+                    and not response["decode_error"]):
+                if preview := _PI30_PREVIEWS.get(command.command):
+                    name, decode = preview
+                    if sample := decode(response["payload"] or ""):
+                        response[name] = sample
             if check_pi30_reply and isinstance(command, AsciiCommand):
                 # A complete FC4 frame can still carry zero inverter bytes.
                 # Keep the wire evidence, but don't report a recovered read.
@@ -588,6 +609,47 @@ def _render_step_body(step: dict, lines: list[str]) -> None:
             lines.append(f"payload: {response['payload']}")
         if response.get("decode_error"):
             lines.append(f"decode_error: {response['decode_error']}")
+        if sample := response.get("pv2_sample"):
+            lines.append(f"PV2 (0991/1901): {sample['current_a']} A, "
+                         f"{sample['voltage_v']} V, {sample['power_w']} W")
+        if eq := response.get("equalization_sample"):
+            lines.append(
+                f"Equalization (0991/1901): enabled={eq['enabled']}, active={eq['active']}, "
+                f"{eq['voltage_v']} V, max {eq['max_current_a']} A, "
+                f"{eq['duration_min']} min every {eq['period_days']} days, "
+                f"timeout {eq['timeout_min']} min, elapsed {eq['elapsed_h']} h"
+            )
+        if settings := response.get("max_settings_sample"):
+            minutes = settings["cv_stage_limit_min"]
+            discharge = settings["discharge_limit_a"]
+            cv = "automatic" if minutes is None else f"{minutes} min"
+            limit = "disabled" if discharge is None else f"{discharge} A"
+            lines.append(
+                f"Configured (48 V MAX layout, not allowed ranges): "
+                f"max charge AC {settings['max_ac_charge_current_a']} A / "
+                f"total {settings['max_charge_current_a']} A, CV time {cv}, "
+                f"operation logic code {settings['operation_logic_code']}, discharge limit {limit}"
+            )
+        if defaults := response.get("defaults_sample"):
+            lines.append(
+                f"Defaults (097C/0991/1901), not active settings or allowed ranges: "
+                f"output {defaults['output_voltage_v']} V / {defaults['output_frequency_hz']} Hz, "
+                f"AC input range code {defaults['ac_input_range_code']}, "
+                f"max charge AC {defaults['max_ac_charge_current_a']} A / "
+                f"total {defaults['max_charge_current_a']} A, "
+                f"battery low {defaults['battery_under_voltage_v']} V, "
+                f"recharge {defaults['recharge_voltage_v']} V, "
+                f"float {defaults['float_voltage_v']} V, bulk {defaults['bulk_voltage_v']} V"
+            )
+        for key, source in (("total_charge_choices_a", "total"), ("ac_charge_choices_a", "AC")):
+            if choices := response.get(key):
+                lines.append(f"Reported {source} charge choices (A): {', '.join(map(str, choices))}")
+        if led := response.get("led_sample"):
+            lines.append(
+                f"LED (0991/1901): enabled={led['enabled']}, codes: speed={led['speed_code']}, "
+                f"effect={led['effect_code']}, brightness={led['brightness_code']}, "
+                f"field5={led['field5_code']}, RGB: {', '.join(led['rgb'])}"
+            )
         lines.append(f"raw_hex: {response['raw_hex']}")
     elif kind == "payload":
         lines.append(f"reply_status: {response['reply_status']}")

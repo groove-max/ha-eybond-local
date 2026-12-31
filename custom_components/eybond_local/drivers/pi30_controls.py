@@ -12,10 +12,9 @@ import asyncio
 from asyncio import CancelledError
 from collections.abc import Callable
 from dataclasses import dataclass
-import re
 
 from ..models import CapabilityChoice, DetectedInverter, WriteCapability
-from ..payload.pi30 import Pi30Error, parse_qpiri
+from ..payload.pi30 import Pi30Error, parse_charge_current_choices, parse_qpiri
 
 
 _CONTROLS = (
@@ -154,17 +153,6 @@ async def async_acquire_charge_current_controls(
         return values
     finally:
         state.in_progress = False
-
-
-def parse_charge_current_choices(payload: str) -> tuple[int, ...]:
-    """Accept a bounded list of distinct three-digit positive ampere values."""
-
-    if not isinstance(payload, str) or not re.fullmatch(r"[0-9]{3}(?: [0-9]{3}){0,63}", payload):
-        raise Pi30Error("invalid_charge_current_choices")
-    values = tuple(int(field) for field in payload.split(" "))
-    if 0 in values or len(set(values)) != len(values):
-        raise Pi30Error("invalid_charge_current_choices")
-    return values
 
 
 async def async_enrich_charge_current_controls(

@@ -558,6 +558,7 @@ class Pi30Driver(InverterDriver):
             _translate_runtime_metadata(
                 values,
                 _schema_for_inverter(inverter, self.register_schema_name),
+                battery_rating_voltage=inverter.details.get("battery_rating_voltage"),
             )
         )
         # Separate bounded metadata acquisition, after the normal telemetry
@@ -651,6 +652,7 @@ class Pi30Driver(InverterDriver):
             _translate_runtime_metadata(
                 values,
                 _schema_for_inverter(inverter, self.register_schema_name),
+                battery_rating_voltage=inverter.details.get("battery_rating_voltage"),
             )
         )
 
@@ -1535,14 +1537,18 @@ def _translate_config_enums(values: dict[str, Any], schema) -> dict[str, Any]:
         code_key="output_mode_code",
         enum_table="output_mode_names",
     )
-    _translate_config_enum(
-        translated,
-        values,
-        schema,
-        value_key="operation_logic",
-        code_key="operation_logic_code",
-        enum_table="operation_logic_names",
-    )
+    if "operation_logic_code" in values and values["operation_logic_code"] is None:
+        # A different QPIRI extension invalidates the previous display label.
+        translated["operation_logic"] = None
+    else:
+        _translate_config_enum(
+            translated,
+            values,
+            schema,
+            value_key="operation_logic",
+            code_key="operation_logic_code",
+            enum_table="operation_logic_names",
+        )
 
     return translated
 
@@ -1563,7 +1569,7 @@ def _translate_config_enum(
     translated[value_key] = schema.enum_map_for(enum_table).get(raw_code, f"Unknown ({raw_code})")
 
 
-def _translate_runtime_metadata(values: dict[str, Any], schema) -> dict[str, Any]:
+def _translate_runtime_metadata(values: dict[str, Any], schema, *, battery_rating_voltage=None) -> dict[str, Any]:
     translated: dict[str, Any] = {}
 
     operating_mode_code = values.get("operating_mode_code")
@@ -1575,7 +1581,7 @@ def _translate_runtime_metadata(values: dict[str, Any], schema) -> dict[str, Any
 
     alarm_bits = values.get("alarm_bits_raw")
     if isinstance(alarm_bits, str):
-        translated["alarm_status"] = _format_alarm_status(alarm_bits, schema)
+        translated["alarm_status"] = _format_alarm_status(alarm_bits, schema, battery_rating_voltage)
 
     charge_state_code = values.get("inverter_charge_state_code")
     if isinstance(charge_state_code, int) and schema is not None:
@@ -1587,24 +1593,23 @@ def _translate_runtime_metadata(values: dict[str, Any], schema) -> dict[str, Any
     return translated
 
 
-def _format_alarm_status(alarm_bits: str, schema) -> str:
+def _format_alarm_status(alarm_bits: str, schema, battery_rating_voltage=None) -> str:
     if not any(bit == "1" for bit in alarm_bits):
         return "Ok"
     if schema is None:
         return "Unknown"
 
     labels = schema.bit_labels_for("alarm_status_names")
-    active_labels = [
-        label
-        for index, label in labels.items()
-        if index < len(alarm_bits) and alarm_bits[index] == "1"
-    ]
-    active_labels.extend(
-        f"Unknown alarm bit {index}"
-        for index, bit in enumerate(alarm_bits)
-        if bit == "1" and index not in labels
+    if schema.key == "pi30_ascii_pi30_max":
+        # MAX §2.13 and 0991/1901: these positions are not the PIP-MK
+        # alarms. Never discard an asserted bit or mutate the cached schema.
+        labels = {i: name for i, name in labels.items()
+                  if not 24 <= i <= 30 and i not in (33, 34)
+                  and (i != 31 or battery_rating_voltage == 48)}
+    return "; ".join(
+        labels.get(index, f"Unknown alarm bit {index}")
+        for index, bit in enumerate(alarm_bits) if bit == "1"
     )
-    return "; ".join(active_labels) if active_labels else "Ok"
 
 
 def _build_pi30_capabilities(

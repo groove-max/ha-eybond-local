@@ -3,5 +3,12 @@
   "schema_key": "pi30_ascii_pi30_pip_gk",
   "title": "PI30 PIP-GK / ASCII Register Schema",
   "driver_key": "pi30",
-  "protocol_family": "pi30"
+  "protocol_family": "pi30",
+  "bit_labels": {
+    "alarm_status_names": {
+      "15": "Battery derating warning",
+      "31": "Fault code bit 31",
+      "32": "Fault code bit 32"
+    }
+  }
 }

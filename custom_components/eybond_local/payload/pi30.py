@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import date
+import re
 from typing import Any
 
 from ..link_models import EybondLinkRoute, LinkRoute
@@ -128,6 +130,15 @@ def parse_qpiri(payload: str) -> dict[str, Any]:
     layout = _QPIRI_LAYOUT_28 if len(fields) >= 28 else _QPIRI_LAYOUT_26 if len(fields) >= 26 else _QPIRI_LAYOUT_25 if len(fields) >= 25 else _QPIRI_LAYOUT_21
     values = _decode_fields(fields, layout)
     values["qpiri_field_count"] = len(fields)
+    # #62/#120: e.g. "50.0 22 51.2" is not the MAX YYY Z CCC extension.
+    # In particular int(float(...)) would invent a 51 A discharge limit.
+    # Preserve the common settings and detection shape, clear stale values
+    # on a periodic read and leave the unknown tokens in the original reply.
+    if (len(fields) == 28 and "." in fields[25] and "." in fields[27]
+            and values["operation_logic_code"] not in (0, 1, 2)):
+        values["max_charging_time_cv_stage"] = None
+        values["operation_logic_code"] = None
+        values["max_discharging_current"] = None
     return values
 
 
@@ -169,6 +180,132 @@ def parse_qpigs(payload: str) -> dict[str, Any]:
         values["status_bits_raw"] = status_bits
 
     return values
+
+
+def parse_qpigs2_sample(payload: str) -> dict[str, float | int] | None:
+    """Preview the PV2 sample layout from 0991/1901, not a capability probe.
+
+    The response CRC covers the trailing space. Call only on a decoded
+    payload. Reject extra fields rather than guessing a different layout.
+    A zero sample does not prove a second tracker is physically present.
+    """
+    match = re.fullmatch(r"([0-9]{2}\.[0-9]) ([0-9]{3}\.[0-9]) ([0-9]{5}) *", payload)
+    if not match:
+        return None
+    current, voltage, power = match.groups()
+    return {"current_a": float(current), "voltage_v": float(voltage), "power_w": int(power)}
+
+
+def parse_qpiri_max_sample(payload: str) -> dict[str, int | None] | None:
+    """Preview the 48 V MAX example layout, never select a driver or a control.
+
+    MAX §§2.7, 3.28, 3.31: 000 means automatic for the timer and disabled
+    for the discharge limit. These are not zero minutes or zero amperes.
+    """
+    match = re.fullmatch(
+        r"[0-9]{3}\.[0-9] [0-9]{2}\.[0-9] [0-9]{3}\.[0-9] (?:[0-9]{2}\.[0-9] ){2}"
+        r"[0-9]{4,5} [0-9]{4,5} 48\.0 (?:[0-9]{2}\.[0-9] ){4}"
+        r"[0-9] ([0-9]{2,3}) ([0-9]{3}) (?:[0-9] ){4}[0-9]{2} [0-9] [0-9] "
+        r"[0-9]{2}\.[0-9] [01] [01] ([0-9]{3}) ([012]) ([0-9]{3})", payload,
+    )
+    if not match:
+        return None
+    ac, total, minutes, logic, discharge = map(int, match.groups())
+    if minutes > 900 or minutes % 5 or (discharge and not 30 <= discharge <= 150):
+        return None
+    return {
+        "max_ac_charge_current_a": ac, "max_charge_current_a": total,
+        "cv_stage_limit_min": minutes or None, "operation_logic_code": logic,
+        "discharge_limit_a": discharge or None,
+    }
+
+
+def parse_charge_current_choices(payload: str) -> tuple[int, ...]:
+    """Accept a bounded list of distinct three-digit positive ampere values."""
+
+    if not isinstance(payload, str) or not re.fullmatch(r"[0-9]{3}(?: [0-9]{3}){0,63}", payload):
+        raise Pi30Error("invalid_charge_current_choices")
+    values = tuple(int(field) for field in payload.split(" "))
+    if 0 in values or len(set(values)) != len(values):
+        raise Pi30Error("invalid_charge_current_choices")
+    return values
+
+
+def parse_charge_choices_sample(payload: str) -> list[int] | None:
+    """QMCHGCR/QMUCHGCR: keep discrete choices in wire order, never infer a range."""
+    try:
+        return list(parse_charge_current_choices(payload))
+    except Pi30Error:
+        return None
+
+
+def parse_qdi_sample(payload: str) -> dict[str, float | int] | None:
+    """Decode defaults, never active settings or the range of a control.
+
+    PI30 MAX §2.14 documents another trailing field. Match only the 26
+    fields shared by 097C, 0991 and 1901. Use the first nine named fields.
+    """
+    match = re.fullmatch(
+        r"([0-9]{3}\.[0-9]) ([0-9]{2}\.[0-9]) (00[0-9]{2}) "
+        r"([0-9]{2}\.[0-9]) ([0-9]{2}\.[0-9]) ([0-9]{2}\.[0-9]) "
+        r"([0-9]{2}\.[0-9]) ([0-9]{2}) ([01])"
+        r"(?: [0-9]){13} [0-9]{2}\.[0-9] [0-9] [0-9] [0-9]{3}",
+        payload,
+    )
+    if not match:
+        return None
+    voltage, freq, ac, low, floating, bulk, recharge, total, input_range = match.groups()
+    return {
+        "output_voltage_v": float(voltage), "output_frequency_hz": float(freq),
+        "max_ac_charge_current_a": int(ac), "battery_under_voltage_v": float(low),
+        "float_voltage_v": float(floating), "bulk_voltage_v": float(bulk),
+        "recharge_voltage_v": float(recharge), "max_charge_current_a": int(total),
+        "ac_input_range_code": int(input_range),
+    }
+
+
+def parse_qbeqi_sample(payload: str) -> dict[str, float | int | bool] | None:
+    """Preview a CRC-checked 0991/1901 example, not a writable EQ profile.
+
+    Both layouts mark fields 5 and 7 as space, even with non-zero data.
+    Validate their positions but do not assign them a meaning.
+    """
+    match = re.fullmatch(
+        r"([01]) ([0-9]{3}) ([0-9]{3}) ([0-9]{3}) [0-9]{3} "
+        r"([0-9]{2}\.[0-9]{2}) [0-9]{3} ([0-9]{3}) ([01]) ([0-9]{4})",
+        payload,
+    )
+    if not match:
+        return None
+    enabled, duration, period, current, voltage, timeout, active, elapsed = match.groups()
+    return {
+        "enabled": enabled == "1", "duration_min": int(duration), "period_days": int(period),
+        "max_current_a": int(current), "voltage_v": float(voltage), "timeout_min": int(timeout),
+        "active": active == "1", "elapsed_h": int(elapsed),
+    }
+
+
+def parse_qled_sample(payload: str) -> dict[str, int | bool | list[str]] | None:
+    """Preview only the packed RGB response used by both MAX XML examples.
+
+    Effect/brightness labels differ between MAX and the XML. Field five
+    has incompatible meanings, so never infer the palette length from it.
+    """
+    match = re.fullmatch(
+        r"([01]) ([0-2]) ([0-3]) ([0-9]) ([0-4]) ([0-9]{9}(?:[0-9]{9}){0,2})",
+        payload,
+    )
+    if not match:
+        return None
+    enabled, speed, effect, brightness, field5, packed = match.groups()
+    channels = [int(packed[i:i + 3]) for i in range(0, len(packed), 3)]
+    if max(channels) > 255:
+        return None
+    colors = ["#" + bytes(channels[i:i + 3]).hex().upper() for i in range(0, len(channels), 3)]
+    return {
+        "enabled": enabled == "1", "speed_code": int(speed), "effect_code": int(effect),
+        "brightness_code": int(brightness), "field5_code": int(field5), "rgb": colors,
+    }
 
 
 def parse_protocol_id(payload: str) -> dict[str, str]:
@@ -319,10 +456,15 @@ def parse_energy_counter(payload: str, *, key: str) -> dict[str, int]:
 def parse_qt_clock(payload: str) -> dict[str, str]:
     """Decode the QT clock payload used to construct dated energy queries."""
 
-    clock = payload.strip()
-    if len(clock) < 8 or not clock[:8].isdigit():
+    # Only the YYYYMMDD prefix is used. An unset clock can return all zeroes.
+    token = payload.strip()[:8]
+    if not re.fullmatch(r"[0-9]{8}", token):
         raise Pi30Error("qt_clock_format")
-    return {"clock_token": clock[:8]}
+    try:
+        date(int(token[:4]), int(token[4:6]), int(token[6:]))
+    except ValueError:
+        raise Pi30Error("qt_clock_format") from None
+    return {"clock_token": token}
 
 
 def parse_qmod(payload: str) -> dict[str, str]:

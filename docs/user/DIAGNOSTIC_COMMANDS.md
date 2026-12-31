@@ -388,6 +388,142 @@ remain ambiguous. Redaction may prevent recomputing the checksum from the
 shareable bytes. The report sends no requests, selects no driver and enables
 no sensors or controls. A vendor protocol ID is not an FC4 envelope address.
 
+### Checking saved Proxy Capture traffic for upgrade activity
+
+If you already have an HA Proxy Capture ZIP or its JSONL, run
+`python tools/inspect_collector_upgrade.py path/to/capture.zip` locally.
+It prints counts, frame sizes and classifications, not payloads or identifiers.
+It does not start a capture, change an endpoint or request an update.
+An FC33 request toward the collector is distinct from FC34 (the attached
+device). Transfer blocks alone do not identify the target. Framing errors,
+partial captures and unknown formats limit coverage. Neither a cloud request
+nor an empty report establishes whether a local installation is possible.
+The `dialogue` section distinguishes collector and inverter information
+requests. It pairs only adjacent decoded requests and replies with matching
+connection, transaction, route, function and expected frame sizes. Block
+sizes exclude framing, sequence and checksum. The separate
+`readdressed_collector_info` counters cover the Plug Pro-05 reply shape
+with a changed route: failure, saved digest or malformed digest. A saved
+digest does not confirm an installation or identify the running image.
+The summary does not expose the digest or validate file contents. Keep
+the source capture private.
+
+If available, `dialogue.collector_start` separates replies to FC33 from
+the header counts. `block_mode_ack` means the collector acknowledged a
+block-mode start, not that it received the file. `adjacent_block_acks`
+counts starts immediately followed by a matching full-size FC38 request
+and a positive response with the same block number. Missing, redacted
+or interleaved traffic can leave that count at zero. Neither counter
+proves that an image was installed. **Do not send FC33 as a diagnostic**:
+the Plug Pro-05 can erase staging data before replying, even on failure.
+
+When present, `dialogue.completion` counts adjacent pairs independently:
+
+- **FC39**: the receipt bitmap covers all requested blocks, has gaps or
+  is unavailable. It is not a checksum. An inconsistent or redacted bitmap
+  is not counted as complete.
+- **FC40**: the peer reports a file check result. The inspector does not
+  recalculate the checksum or extract firmware.
+- **FC41**: the peer acknowledged a **report** of success, failure or
+  cancellation. The same acknowledgment can follow all three reports.
+
+These counts include the known changed route as well as exact matches.
+They can come from different transfers. They do not identify the target,
+prove a new version booted or establish a rollback path.
+
+### Previewing PI30 and SRNE responses
+
+For a **known PI30** inverter, an explicitly requested `ascii QPIGS2` can
+show a PV2 sample (A, V, W) in the 0991 / 1901 layout. This is a single
+diagnostic, not a new periodic query. It still needs the ordinary ASCII
+confirmation, is not allowed after `reconnect_tcp` and does not bypass
+Read only mode. The checksum includes any final space. An unsupported or
+unrecognised reply stays in the report without invented measurements;
+three zeros do not establish that a second tracker is fitted.
+
+For the 26-field 097C/0991/1901 examples, `ascii QDI` reports **factory
+defaults**, not the active settings or the range of a control. The
+`defaults_sample` preview distinguishes the AC charge current from the
+total charge current, and shows output voltage and frequency, battery
+undervoltage, float, bulk and recharge voltages, and the AC input range
+code. Only the first nine fields have matching labels. A longer MAX
+layout stays raw. Do not use this reply to choose a charging limit.
+
+To compare replies from a known PI30, keep three questions separate:
+
+| Question | Explicit diagnostic | AC current in the 0991/1901 examples |
+|---|---|---|
+| What is the default? | `ascii QDI` | 30 A |
+| What is configured now? | `ascii QPIRI` | 10 A |
+| What choices does the device report? | `ascii QMUCHGCR` | 10 and 20 A |
+
+`ascii QMCHGCR` lists **total** charge choices, not the AC-only list.
+For these two list commands the report shows `total_charge_choices_a`
+and `ac_charge_choices_a` separately. Values are discrete: a reply of
+`002 010 020` means 2, 10 and 20 A, not every value from 2 to 20 A.
+Only valid replies to the explicit query get a preview. This does not
+add controls, change write limits or issue any additional commands.
+
+These are separate XML examples, not one physical inverter. Even a
+default may be absent from the list. Read the actual device's replies;
+the table is neither a suggested setting nor a Modbus register map.
+
+For an explicit `ascii QPIRI` matching the 28-field 48 V MAX example,
+`max_settings_sample` shows the configured AC and total charge limits,
+constant-voltage time limit, operation logic code and discharge limit.
+In this layout `000` means **automatic** for the timer and **disabled**
+for the discharge limit (both are `null` in the preview). The preview
+does not identify a model. Other 28-field responses, such as those ending
+in `46.0 10 44.0`, stay raw in diagnostics: do not infer a 44 A limit.
+
+For the 0991/1901 PI30 layouts, `ascii QBEQI` **reads** the equalization
+settings and status. The diagnostic report shows enable and active flags,
+duration, period, maximum current, voltage, timeout and elapsed hours only
+for the exact ten-field response with a valid checksum. Fields 5 and 7
+remain uninterpreted. The maximum current here is for equalization, **not**
+the inverter's general charge limit. The same ASCII restrictions apply;
+this query does not start equalization or add any controls.
+
+An explicit `ascii QLED` on a PI30 MAX can show the LED enable flag and
+one to three packed RGB values. Speed, effect, brightness and the fifth
+field stay numeric: MAX documentation and the 0991/1901 maps disagree on
+some labels and even on whether field five is a count. This is a preview,
+not a capability probe. Unknown layouts remain raw.
+
+For a detected **PI30 MAX**, the eight-digit energy replies in the
+[MAX protocol, §§2.23–2.30](https://jblance.github.io/powermon/protocol_docs/pi30max/)
+are in Wh. HA displays them in kWh (for example, `00012345` means
+12.345 kWh). `QET` and the dated `QE` counters are solar production;
+`QLT` and the dated `QL` counters measure output load, not grid import.
+For compatibility the latter keep their original `ac_in_generation_*`
+identifiers. If previously enabled, check historical statistics for
+incorrectly scaled readings. No historical samples are rewritten.
+If totals update but dated counters do not, check the date in `ascii QT`.
+An invalid date (for example, `00000000`) skips day, month and year
+queries without suppressing the totals. HA does not set the inverter clock.
+
+For **SRNE / Shuori three-phase 09F4 v1.7**, an offline tool can preview a
+saved diagnostic. Use only with the verified Modbus target and route for
+that inverter. It expects one run with exactly these FC03 reads:
+
+```text
+read 256 18
+read 516 25
+read 542 26
+```
+
+Optionally append `read 61485 29` to the same run for 12 daily and lifetime
+charge, discharge and energy counters (Ah and kWh). Two-register counters
+use the low word first. If this block is unsupported, use the three reads
+above on their own: the tool rejects incomplete or corrupt captures.
+
+Run `python tools/decode_srne_09f4.py path/to/diagnostic_share.json` from
+the repository root. The tool reads the actual RTU request/response pairs
+and checks their CRCs, unit and lengths. Register 541 is outside both AC
+windows. Register 267 is reserved here; 269 and 270 remain raw because the
+unit and multiplier are unclear. Never use this preview to identify a model
+or select settings. It does not change the SRNE or SMX-II driver.
+
 ### Experimental Manyi / 099E polling
 
 For the investigated VPHB variant, the driver selector now offers

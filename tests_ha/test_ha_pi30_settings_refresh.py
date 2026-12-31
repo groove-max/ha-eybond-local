@@ -103,6 +103,8 @@ async def test_external_settings_refresh_without_writes(hass, fake_runtime, monk
     entry.add_to_hass(hass)
     registry = er.async_get(hass)
     keys = ("output_source_priority", "charger_source_priority", "battery_bulk_voltage")
+    if firmware_scoped:
+        keys += ("max_discharging_current", "operation_logic")
     # Seed user-enabled diagnostic sensors before setup. Enabling them afterward
     # schedules an HA platform reload; don't race that with an explicit reload.
     for key in keys:
@@ -124,6 +126,8 @@ async def test_external_settings_refresh_without_writes(hass, fake_runtime, monk
     fields = replies["QPIRI"].split()
     if firmware_scoped:
         assert hass.states.get(entity_id("sensor", "charger_source_priority")).state == "Solar + Utility"
+        for key in ("max_discharging_current", "operation_logic"):
+            assert hass.states.get(entity_id("sensor", key)).state in ("unknown", "unavailable")
         if control_mode == "full":
             control = hass.states.get(entity_id("select", "charger_source_priority"))
             assert control.state == "Solar + Utility"
@@ -146,6 +150,19 @@ async def test_external_settings_refresh_without_writes(hass, fake_runtime, monk
         if control_mode == "full":
             assert hass.states.get(entity_id("select", key)).state == label
     assert float(hass.states.get(entity_id("sensor", "battery_bulk_voltage")).state) == 56.4
+    if firmware_scoped:
+        limit = entity_id("sensor", "max_discharging_current")
+        logic = entity_id("sensor", "operation_logic")
+        # A fresh alternate tail must invalidate older delta values too.
+        for now, tail in ((230.0, "120 1 080"), (240.0, "120 1 080"), (300.0, "46.0 10 44.0")):
+            transport._command_responses[(target.devcode, 1, "QPIRI")] = " ".join(fields[:25] + [tail])
+            await entry.runtime_data.async_refresh()
+            await hass.async_block_till_done()
+            if now == 230.0:
+                assert float(hass.states.get(limit).state) == 80
+                assert hass.states.get(logic).state == "On-line mode"
+        assert hass.states.get(limit).state in ("unknown", "unavailable")
+        assert hass.states.get(logic).state in ("unknown", "unavailable")
     if control_mode == "full":
         assert hass.states.get(entity_id("switch", "buzzer_enabled")).state == "on"
         assert hass.states.get(entity_id("switch", "lcd_backlight_enabled")).state == "off"

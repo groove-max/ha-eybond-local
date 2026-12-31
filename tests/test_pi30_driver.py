@@ -688,6 +688,80 @@ class Pi30DriverTests(unittest.IsolatedAsyncioTestCase):
             ["pi30.qmn"],
         )
 
+    async def test_warning_bit_meaning_depends_on_bound_schema_and_nominal_battery(self) -> None:
+        driver = Pi30Driver()
+        target = ProbeTarget(0x0994, 1, 0)
+        replies = {
+            "QPI": "PI30", "QID": "NAK", "QFLAG": "EakuxyzlDbjvgd",
+            "QPIRI": ("230.0 31.3 230.0 60.0 31.3 7200 7200 48.0 51.0 44.0 56.4 54.0 "
+                      "0 10 010 0 0 2 9 01 0 0 54.0 0 1 480 0 000"),
+            "QMOD": "L", "QPIWS": "00000100000000000000000000000000",
+            "QPIGS": ("239.5 49.9 239.5 49.9 0927 0924 015 396 52.60 000 100 0028 "
+                      "002.2 315.9 00.00 00000 00010000 00 00 00665 000"),
+        }
+        transport = _FakeTransport({(0x0994, 1, k): v for k, v in replies.items()})
+        inverter = await driver.async_probe(transport, target)
+        self.assertEqual(inverter.variant_key, "pi30_max")
+        for profile, nominal, index, expected in (
+            ("pi30_max", 48, 5, "Line fail warning"),
+            ("pi30_max", 48, 15, "Battery derating warning"),
+            ("pi30_max", 24, 16, "Overload"),
+            ("pi30_max", 24, 31, "Unknown alarm bit 31"),
+            ("pi30_max", None, 31, "Unknown alarm bit 31"),
+            ("pi30_max", 48, 31, "Battery weak warning"),
+            ("pi30_max", 48, 35, "Battery equalization warning"),
+            ("pi30_pip_gk", 48, 15, "Battery derating warning"),
+            ("pi30_pip_gk", 48, 24, "Battery short fault"),
+            ("pi30_pip_gk", 48, 31, "Fault code bit 31"),
+            ("default", 48, 15, "Unknown alarm bit 15"),
+            ("default", 48, 27, "MPPT overload fault"),
+            *(("pi30_max", 48, i, f"Unknown alarm bit {i}") for i in (*range(24, 31), 33, 34)),
+        ):
+            with self.subTest(profile=profile, nominal=nominal, index=index):
+                bound = replace(
+                    inverter, variant_key=profile, register_schema_name=f"pi30_ascii/models/{profile}.json",
+                    details={**inverter.details, "battery_rating_voltage": nominal},
+                )
+                bits = ("0" * index + "1").ljust(32 if index < 32 and profile != "pi30_pip_gk" else 36, "0")
+                transport._responses[(0x0994, 1, "QPIWS")] = bits
+                transport.commands.clear()
+                values = await _read_values(driver, transport, bound, runtime_state={})
+                self.assertTrue(values["alarm_active"])
+                self.assertEqual(values["alarm_bits_raw"], bits)
+                self.assertEqual(values["alarm_status"], expected)
+                self.assertEqual(transport.commands.count("QPIWS"), 1)
+                self.assertTrue(all(cmd.startswith("Q") for cmd in transport.commands))
+
+    async def test_invalid_clock_keeps_totals_without_dated_queries(self) -> None:
+        driver = Pi30Driver()
+        target = ProbeTarget(devcode=0x0994, collector_addr=1, device_addr=0)
+        replies = {
+            "QPI": "PI30", "QID": "NAK", "QFLAG": "EakuxyzlDbjvgd",
+            "QPIRI": ("230.0 31.3 230.0 60.0 31.3 7200 7200 48.0 51.0 44.0 56.4 54.0 "
+                      "0 10 010 0 0 2 9 01 0 0 54.0 0 1 480 0 000"),
+            "QMOD": "L", "QPIWS": "00000000000000000000000000000000",
+            "QPIGS": ("239.5 49.9 239.5 49.9 0927 0924 015 396 52.60 000 100 0028 "
+                      "002.2 315.9 00.00 00000 00010000 00 00 00665 000"),
+            "QT": "20260407113059", "QET": "01234567", "QLT": "00123000",
+            "QEY2026": "00010000", "QEM202604": "00009000", "QED20260407": "00000001",
+            "QLY2026": "00015000", "QLM202604": "00003000", "QLD20260407": "00000000",
+        }
+        transport = _FakeTransport({(0x0994, 1, k): v for k, v in replies.items()})
+        inverter = await driver.async_probe(transport, target)
+        self.assertEqual(inverter.variant_key, "pi30_max")
+        values = await _read_values(driver, transport, inverter)
+        self.assertIn("pv_generation_day", values)
+
+        # An unset inverter clock must not turn into six queries for year zero.
+        replies["QT"] = "00000000000000"
+        bad_clock = _FakeTransport({(0x0994, 1, k): v for k, v in replies.items()})
+        totals = await _read_values(driver, bad_clock, inverter)
+        self.assertIn("QT", bad_clock.commands)
+        self.assertEqual(totals["pv_generation_sum"], values["pv_generation_sum"])
+        self.assertEqual(totals["ac_in_generation_sum"], values["ac_in_generation_sum"])
+        self.assertFalse(any(q.startswith(("QEY", "QEM", "QED", "QLY", "QLM", "QLD"))
+                             for q in bad_clock.commands))
+
     async def test_read_values_decodes_live_metrics(self) -> None:
         driver = Pi30Driver()
         target = ProbeTarget(devcode=0x0994, collector_addr=0x01, device_addr=0)
