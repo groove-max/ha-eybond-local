@@ -226,6 +226,8 @@ _EXACT_TESTS: dict[str, tuple[str, ...]] = {
         "test_short_ascii_mppt.py",
     ),
     "tools/decode_short_ascii_mppt.py": ("test_short_ascii_mppt.py",),
+    **{f"tools/map_{module}.py": ("test_map_audit.py", "test_map_inventory.py")
+       for module in ("agreement", "audit", "batch", "capture", "compare", "inventory")},
     "custom_components/eybond_local/payload/short_ascii.py": (
         "test_eybond_short_ascii.py", "test_short_ascii_optional.py",
     ),

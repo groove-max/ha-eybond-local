@@ -106,6 +106,13 @@ class AffectedValidationSelectionTests(unittest.TestCase):
             "test_shadow_learning_support_package.py",
         }.issubset(selected))
 
+    def test_map_tools_select_both_offline_suites(self) -> None:
+        for path in (Path(__file__).resolve().parents[1] / "tools").glob("map_*.py"):
+            with self.subTest(path=path.name):
+                self.assertTrue({"test_map_audit.py", "test_map_inventory.py"}.issubset(
+                    self._selected(f"tools/{path.name}")
+                ))
+
     def test_mppt_decoder_tool_and_wire_codec_select_offline_semantics_tests(self) -> None:
         for path in (
             "custom_components/eybond_local/payload/short_ascii_mppt.py",

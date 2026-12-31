@@ -131,6 +131,21 @@ protocol or enable polling. Settings replies (`0202`), trailing bytes and
 invalid checksums are rejected. Nothing is sent to a device or saved to HA;
 keep real captures and reports in ignored `.local/` storage.
 
+## Compare an inverter map with a support archive
+
+Use [map-audit](../docs/maintainer/MAP_AUDIT.md) to inventory local
+`mixed`, `rw` and `urtu` XMLs, compare revisions and replay live Modbus
+captures offline. The default inventory is a Markdown report; add `--json`
+for field details. Keep inputs and reports private. An address match does
+not identify a device or verify a control.
+
+```bash
+python3 tools/map_audit.py .local/maps --inventory
+python3 tools/map_audit.py .local/maps --inventory --batch .local/review/*.zip
+python3 tools/map_audit.py .local/maps --archive .local/review.zip
+python3 tools/map_audit.py .local/maps --archive .local/review.zip --code 1916 --json
+```
+
 ## What stays local
 
 Low-level hardware probing, local fixture replay, raw cloud probing, and
