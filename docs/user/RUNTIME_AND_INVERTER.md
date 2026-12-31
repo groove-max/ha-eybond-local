@@ -308,6 +308,26 @@ include the Load Power and Estimated Load Energy Today history around that time
 with a fresh Support Archive. Do not change scaling or delete the integration
 just to clear the old total.
 
+### Battery direction on the PV18-2012 ECO and Manyi 12 kW
+
+On the confirmed **PV18-2012 ECO (2 kW, 12 V)** and **Manyi PV3900
+(12 kW, 48 V)** revisions, **Battery Power** and **Battery Current** show
+positive values while charging and negative values while discharging.
+For example, a charging reading of −62 W in the inverter register appears
+as +62 W in Home Assistant. **BMS Battery Current** is a separate reading
+and keeps the sign reported by the BMS.
+
+The PV1800 or PV3900 name alone is not enough. The integration checks the hardware,
+firmware and ratings with read-only requests. A missing or different signature
+keeps the existing interpretation. If you already reversed the two battery
+signs in a local map, the integration won't reverse them again. Keep your
+entry and restart HA after updating. Earlier energy estimates aren't rewritten.
+
+On PV1800, **Battery Charge Energy Total** and **Grid Charge Energy Total** are separate
+inverter counters. The first can stay at zero even when the second is counting
+energy from the grid. Don't add them together or treat that zero as proof
+that the battery isn't charging.
+
 ### PV3300 direction and load percentage
 
 For a device identified as **MUST PV3300**, the map corrects **Load
@@ -376,10 +396,14 @@ The optional BMS request has a three-second limit. Missing or invalid readings
 become unavailable, not zero or a frozen last value. Other inverter telemetry
 continues; after a failure or an empty BMS response the integration retries after
 one minute, or five minutes if the device explicitly rejects the command/address.
-A genuine 0% SOC with valid BMS data remains 0%. PV3900 adds only the BMS
-readings; unlike PV3300, it keeps the common load-percentage and direction
-conventions. Other MUST models keep their existing map. On PV3300, [optional live diagnostics](SUPPORT_ARCHIVE.md#optional-live-device-checks)
-can also read the raw BMS block for troubleshooting.
+A genuine 0% SOC with valid BMS data remains 0%.
+
+On **PV3900** with a second solar charger, **PV Power** includes both inputs
+when both readings are available. To check the second input in a live
+[Support Archive](SUPPORT_ARCHIVE.md#optional-live-device-checks), look in
+`raw_capture.json` under `pv2_read_diagnostics.captured_ranges`, not the
+main register list. A saved manual diagnostic run may be older. The BMS
+readings on PV3300 and PV3900 have their own `bms_read_diagnostics` section.
 
 ## SRNE partial battery / PV readings
 

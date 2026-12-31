@@ -100,6 +100,16 @@ class MapAuditTests(unittest.TestCase):
         self.assertNotIn("grid_max_charge_current", detail["controls_outside_xml"])
         self.assertIn("battery_type", detail["controls_outside_xml"])
 
+    def test_pv1800_eco_direction_and_independent_charge_counters(self):
+        self.archive([(20000, [0x5056, 1800, 0, 0, 10101, 23516]), (25203, [2000]),
+                      (15215, [12]), (25273, [(-62) & 65535, (-4) & 65535]),
+                      (25245, [0, 0, 0, 1246] + [0] * 11 + [2258])])
+        result = audit(self.xml, archive=self.zip)["replay"]["numeric_values"]
+        self.assertEqual((result["battery_power"], result["battery_current"]), (62, 4))
+        self.assertEqual(result["battery_charge_energy_total"], 0)
+        self.assertEqual(result["battery_discharge_energy_total"], 124.6)
+        self.assertEqual(result["grid_charge_energy_total"], 225.8)
+
     def test_supplemental_archive_is_separate_from_bms_and_core(self):
         raw = {"capture_kind": "must_pv_ph18_modbus_register_dump", "driver_key": "must_pv_ph18",
                "captured_ranges": [{"start": 20000, "count": 2, "words": [0x5056, 3900]},

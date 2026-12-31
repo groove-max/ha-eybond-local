@@ -16,6 +16,7 @@ if str(REPO_ROOT) not in sys.path:
 
 
 from custom_components.eybond_local.drivers.must import MustPvPh18Driver  # noqa: E402
+from custom_components.eybond_local.canonical_telemetry import apply_canonical_measurements
 from custom_components.eybond_local.drivers.must import _support_capture_ranges  # noqa: E402
 from custom_components.eybond_local.drivers.read_result import (  # noqa: E402
     DriverReadMode,
@@ -82,6 +83,12 @@ def _must_registers() -> dict[int, int]:
         25274: 0xFF9C,
     }
     return registers
+
+
+# Only the identification and measurement words needed to replay issue #124.
+_ECO = {20001: 1800, 20004: 10101, 20005: 23516, 25203: 2000, 15215: 12,
+        25201: 4, 25214: (-333) & 65535, 25215: 337, 25216: 19, 15208: 0,
+        25273: (-62) & 65535, 25274: (-4) & 65535}
 
 
 class MustPvPh18DriverTests(unittest.IsolatedAsyncioTestCase):
@@ -203,6 +210,57 @@ class MustPvPh18DriverTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(values["battery_power"], 16)
             self.assertEqual(values["inverter_power"], 450)
 
+    async def test_eco_corrects_battery_flows_only_for_the_confirmed_revision(self):
+        driver, target = MustPvPh18Driver(), ProbeTarget(1, 255, 4)
+        state = {}
+        for changes in ({}, {20004: 10102}, {20005: 22534}, {25203: 3200}, {15215: 24},
+                        {20001: 18}, {20000: 0x5048}, {20005: 0}, {15215: 65535}):
+            with self.subTest(changes=changes):
+                link = FixtureTransport(registers=_must_registers() | _ECO | changes,
+                                        command_responses=None, probe_target=target)
+                inverter = await driver.async_probe(link, target)
+                values = (await driver.async_read_values(link, inverter, runtime_state=state)).values
+                self.assertEqual((values["battery_power"], values["battery_current"]),
+                                 (-62, -4) if changes else (62, 4))
+                if changes:
+                    continue
+                self.assertEqual((values["grid_power"], values["load_percent"]), (333, 19))
+                apply_canonical_measurements(driver.key, values)
+                self.assertEqual(values["battery_to_home_power"], 0)
+                link._registers.update({25201: 2, 25214: 0, 25273: 104, 25274: 8})
+                values = (await driver.async_read_values(link, inverter, runtime_state=state)).values
+                apply_canonical_measurements(driver.key, values)
+                self.assertEqual((values["battery_power"], values["battery_current"]), (-104, -8))
+                self.assertEqual(values["battery_to_home_power"], 104)
+
+    async def test_eco_identity_is_optional_paced_and_scoped_to_the_binding(self):
+        driver, target = MustPvPh18Driver(), ProbeTarget(1, 255, 4)
+        link = FixtureTransport(registers=_must_registers() | _ECO, command_responses=None, probe_target=target)
+        inverter = await driver.async_probe(link, target)
+        state, events = {}, []
+        original = link.async_send_forward
+
+        async def read(payload, **kwargs):
+            address = int.from_bytes(payload[2:4], "big")
+            self.assertEqual(payload[1], 3)
+            if address in (20004, 15215, 25203):
+                events.append((address, int.from_bytes(payload[4:6], "big")))
+                if address == 20004 and events.count((20004, 2)) == 1:
+                    raise TimeoutError()
+            return await original(payload, **kwargs)
+
+        link.async_send_forward = read
+        for now, power in ((0, -62), (10, -62), (61, 62), (71, 62)):
+            values = (await driver.async_read_values(
+                link, inverter, runtime_state=state, now_monotonic=now)).values
+            self.assertEqual(values["battery_power"], power)
+            self.assertEqual(values["ac_output_power"], 337)
+        self.assertEqual(events, [(25203, 1), (20004, 2), (20004, 2), (15215, 1)])
+        link._registers[20005] = 22534
+        rebound = await driver.async_probe(link, target)
+        values = (await driver.async_read_values(link, rebound, runtime_state=state)).values
+        self.assertEqual(values["battery_power"], -62)
+
     async def test_pv1800_preserves_external_base_battery_overrides(self):
         with tempfile.TemporaryDirectory() as folder:
             base = Path(folder) / "must_pv_ph18/base.json"
@@ -217,7 +275,7 @@ class MustPvPh18DriverTests(unittest.IsolatedAsyncioTestCase):
                 driver = MustPvPh18Driver()
                 target = ProbeTarget(1, 255, 4)
                 link = FixtureTransport(
-                    registers=_must_registers() | {20001: 1800, 25214: (-221) & 65535},
+                    registers=_must_registers() | _ECO | {25214: (-221) & 65535, 25273: 16, 25274: (-100) & 65535},
                     command_responses=None, probe_target=target,
                 )
                 inverter = await driver.async_probe(link, target)

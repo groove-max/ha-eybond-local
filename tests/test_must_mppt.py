@@ -6,6 +6,7 @@ from dataclasses import replace
 import unittest
 from unittest.mock import AsyncMock, patch
 
+from custom_components.eybond_local.canonical_telemetry import apply_canonical_measurements
 from custom_components.eybond_local.drivers.must import MustPvPh18Driver
 from custom_components.eybond_local.drivers.must_optional import PV_CHANNEL_KEYS
 from custom_components.eybond_local.fixtures.transport import FixtureTransport
@@ -44,6 +45,39 @@ class MustMpptTests(unittest.IsolatedAsyncioTestCase):
             return await self.driver.async_read_values(
                 self.link, inverter or self.inverter, runtime_state=self.state, now_monotonic=now,
             )
+
+    async def test_manyi_12kw_battery_polarity_does_not_invert_bms_or_change_pv(self):
+        # #125 live capture. The inverter and the BMS use opposite polarity.
+        self.link._registers.update({20004: 10005, 20005: 10005, 25203: 12000, 15215: 48,
+                                     25205: 534, 15208: 1095, 25214: 0, 25215: 1789, 25216: 14,
+                                     25273: (-485) & 65535, 25274: (-9) & 65535, 110: 90})
+        words = [1411, 538, 228, 1237]
+        values = (await self.sample(0, words)).values
+        apply_canonical_measurements(self.driver.key, values)
+        self.assertEqual((values["battery_power"], values["battery_current"]), (485, 9))
+        self.assertEqual(values["bms_battery_current"], 9)
+        self.assertEqual(values["load_percent"], 0.14)  # Independent scaling question.
+        self.assertEqual(values["pv_power"], 2332)
+        self.assertEqual((values["pv_to_battery_power"], values["battery_to_home_power"]), (485, 0))
+
+        # A subsequent discharge must not become a fictitious PV charge.
+        self.link._registers.update({25273: 104, 25274: 2, 110: (-20) & 65535, 15208: 1570, 25215: 1634})
+        values = (await self.sample(10, [0, 530, 0, 0])).values
+        apply_canonical_measurements(self.driver.key, values)
+        self.assertEqual((values["battery_power"], values["battery_current"]), (-104, -2))
+        self.assertEqual(values["bms_battery_current"], -2)
+        self.assertEqual(values["pv_to_battery_power"], 0)
+        self.assertGreater(values["battery_to_home_power"], 0)
+
+        # Other ratings, firmware or battery grades under the same model marker
+        # keep their old interpretation, even if the BMS sign disagrees.
+        for reg, other in ((25203, 8000), (20004, 10006), (20005, 10006), (15215, 24)):
+            with self.subTest(reg=reg):
+                original = self.link._registers[reg]
+                self.link._registers[reg] = other
+                binding = await self.driver.async_probe(self.link, self.target)
+                self.assertEqual((await self.sample(20, words, binding)).values["battery_power"], 104)
+                self.link._registers[reg] = original
 
     async def test_night_before_and_after_detection_then_missing_pv1(self):
         night = [0, 530, 0, 0]

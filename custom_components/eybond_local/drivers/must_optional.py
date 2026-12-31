@@ -1,4 +1,4 @@
-"""Optional MUST windows: cache only the nameplate rating, never live measurements."""
+"""Optional MUST windows: cache device identity, never live measurements."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import asyncio
 from dataclasses import dataclass
 
 from ..metadata.register_schema_models import RegisterBlockLayout, RegisterSchemaMetadata
+from ..models import RegisterValueSpec
 from ..payload.modbus import ModbusError
 from ..payload.register_decode import decode_block
 
@@ -57,6 +58,78 @@ class _Window:
     rated_watts: int | None = None
 
 
+def _window(state, key, transport, inverter, now):
+    window = state.get(key)
+    if (not isinstance(window, _Window) or window.transport is not transport
+            or window.inverter is not inverter or now < window.last_clock):
+        window = state[key] = _Window(transport, inverter, now)
+    window.last_clock = now
+    return window
+
+
+# Only these complete signatures have owner-confirmed discharge-positive
+# readings. A PV1800/3900 marker, XML family or power rating alone is ambiguous.
+# Schema -> model, (HW, SW), rated watts, battery grade.
+_DISCHARGE_POSITIVE = {
+    "must_pv18": ("PV1800", (10101, 23516), 2000, 12),   # #124 PV18-2012 ECO
+    "must_pv3900": ("PV3900", (10005, 10005), 12000, 48),  # #125 Manyi
+}
+_BATTERY_WORDS = (
+    RegisterValueSpec("battery_power", 25273, signed=True),
+    RegisterValueSpec("battery_current", 25274, signed=True),
+)
+
+
+async def normalize_battery(session, transport, inverter, schema, state, now, values, *, allow_read):
+    """Qualify the direction by static identity, not charge mode or instantaneous watts."""
+    revision = _DISCHARGE_POSITIVE.get(schema.key)
+    if revision is None:
+        return {}
+    expected_model, version, watts, grade = revision
+    model = values.get("model_number")
+    if model is not None and model != expected_model:
+        return {}
+    window = _window(state, "must_battery_direction", transport, inverter, now)
+    # PV1800 already has a cached nameplate read. On PV3900 check version
+    # first, before requesting either of the two extra identification words.
+    reuse_rating = schema.key == "must_pv18"
+    if (allow_read and model == expected_model and now >= window.retry_at
+            and window.status not in ("matched", "different_revision")
+            and (not reuse_rating or values.get("inverter_rated_power") == watts)):
+        try:
+            async with asyncio.timeout(3):
+                window.detected = (
+                    await _identity_words(session, 20004, 2) == version
+                    and (reuse_rating or await _identity_words(session, 25203, 1) == (watts,))
+                    and await _identity_words(session, 15215, 1) == (grade,)
+                )
+        except ConnectionError:
+            raise
+        except Exception as exc:
+            if getattr(transport, "connected", True) is False:
+                raise ConnectionError("must_battery_direction_connection_lost") from exc
+            unsupported = isinstance(exc, ModbusError) and str(exc) in ("exception_code:1", "exception_code:2")
+            window.status = "unsupported" if unsupported else "unconfirmed"
+            window.retry_at = now + (300 if unsupported else 60)
+        else:
+            window.status = "matched" if window.detected else "different_revision"
+    if window.detected:
+        # The base.json overlay in #124 already inverts these fields. Only
+        # normalize unchanged wire specs, independently for each measurement.
+        runtime = schema.spec_set("runtime")
+        for spec in _BATTERY_WORDS:
+            if spec in runtime and values.get(spec.key) is not None:
+                values[spec.key] = -values[spec.key]
+    return {"must_battery_direction_status": window.status}
+
+
+async def _identity_words(session, start, count):
+    words = await session.read_registers(start, count, function=3)
+    if len(words) != count or any(type(w) is not int or not 0 < w < 65535 for w in words):
+        raise ModbusError("invalid_must_identity")
+    return tuple(words)
+
+
 def _counters(words):
     # 09C4 / 1916 energy_mustsolar: kilo-kWh plus tenths, not uint32.
     # Never substitute zero for an invalid pair: HA would infer a reset.
@@ -103,11 +176,7 @@ def _measurements(block, words, schema, detected):
 async def read_optional(session, transport, inverter, schema, block, state, now, values):
     """Refresh live data. The fixed rating is scoped to this connection and identity."""
     key = f"must_{block.key}"
-    window = state.get(key)
-    if (not isinstance(window, _Window) or window.transport is not transport
-            or window.inverter is not inverter or now < window.last_clock):
-        window = state[key] = _Window(transport, inverter, now)
-    window.last_clock = now
+    window = _window(state, key, transport, inverter, now)
     decoded = {}
     timed_out = False
     if window.rated_watts is not None:

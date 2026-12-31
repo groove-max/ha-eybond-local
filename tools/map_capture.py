@@ -166,7 +166,8 @@ async def replay(sample: Capture):
         TypedTelemetryFrame.empty(), driver_key=driver.key, values=reading.values, replace=True,
     ))
     keys = ("grid_power", "load_percent", "output_power", "battery_power", "battery_current",
-            "pv1_input_power", "pv2_input_power", "pv_power", "grid_import_energy_total")
+            "pv1_input_power", "pv2_input_power", "pv_power", "grid_import_energy_total",
+            "battery_charge_energy_total", "battery_discharge_energy_total", "grid_charge_energy_total")
     # Only built-in keys and numeric observations. Never serialize a device name,
     # serial, arbitrary error, trace, network or support-bundle metadata.
     identity = {}

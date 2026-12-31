@@ -25,7 +25,7 @@ from .local_register_evidence import (
 from .read_result import DriverReadMode, DriverReadResult
 from .modbus_write_error import ModbusWriteErrorMixin
 from .must_bms import async_read_bms
-from .must_optional import optional_blocks, read_optional
+from .must_optional import normalize_battery, optional_blocks, read_optional
 from .capability_codec import (
     decode_capability_value,
     encode_capability_words,
@@ -175,21 +175,26 @@ class MustPvPh18Driver(ModbusWriteErrorMixin, InverterDriver):
             values["model_number"] = f"{values['model_prefix']}{values['model_suffix']}"
         diagnostics = {}
         optional_session = self._session(transport, inverter.probe_target, retry_reads=False) if optional else None
+        state = runtime_state if runtime_state is not None else {}
+        timed_out = False
         for block in optional:
             result, timed_out = await read_optional(
-                optional_session, transport, inverter, schema, block,
-                runtime_state if runtime_state is not None else {}, now, values,
+                optional_session, transport, inverter, schema, block, state, now, values,
             )
             diagnostics.update(result)
             if timed_out:
                 # One timeout per poll. During backoff, try the other windows.
                 break
+        if optional_session is not None:
+            diagnostics.update(await normalize_battery(
+                optional_session, transport, inverter, schema, state, now, values, allow_read=not timed_out,
+            ))
         # The optional BMS read is declared by the schema (PV3300, PV3900), not
         # by the model name, so other MUST models never send the extra read.
         if _supports_bms_read(schema):
             bms_values, bms_diagnostics = await async_read_bms(
                 session, transport, inverter, schema,
-                runtime_state if runtime_state is not None else {},
+                state,
                 lambda: now + max(0, time.monotonic() - started),
             )
             diagnostics.update(bms_diagnostics)

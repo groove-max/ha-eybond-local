@@ -21,8 +21,11 @@ from custom_components.eybond_local.telemetry import TypedTelemetryFrame, fold_d
 from synthetic import SYNTHETIC_COLLECTOR_IP, SYNTHETIC_COLLECTOR_PN, SYNTHETIC_SERVER_IP
 
 
-@pytest.mark.parametrize(("upgrade", "suffix"), [(False, 3300), (True, 3300), (True, 1800), (True, 3900)])
-async def test_must_power_and_energy_setup_upgrade_reload(hass, fake_runtime, monkeypatch, upgrade, suffix):
+@pytest.mark.parametrize(("upgrade", "suffix", "manyi"), [
+    (False, 3300, False), (True, 3300, False), (True, 1800, False),
+    (True, 3900, False), (True, 3900, True),
+])
+async def test_must_power_and_energy_setup_upgrade_reload(hass, fake_runtime, monkeypatch, upgrade, suffix, manyi):
     from conftest import FakeRuntimeManager
     from custom_components.eybond_local import sensor as sensor_platform
 
@@ -43,8 +46,14 @@ async def test_must_power_and_energy_setup_upgrade_reload(hass, fake_runtime, mo
          25213: 65049, 25215: 0, 15217: 0, 15218: 1, 15219: 39,
          25210: 12, 25211: 13, 25212: 14}
 
+    if suffix == 1800:
+        registers.update({20004: 10101, 20005: 23516, 25203: 2000, 15215: 12,
+                          25205: 136, 25215: 337, 25216: 19, 25214: (-333) & 65535,
+                          25273: (-62) & 65535, 25274: (-4) & 65535, 25260: 2258})
     if suffix == 3900:
         registers.update({15208: 1950, 16205: 0, 16206: 530, 16207: 0, 16208: 0})
+        if manyi:
+            registers.update({20004: 10005, 20005: 10005, 25203: 12000, 15215: 48})
 
     class ReadOnlyTransport(FixtureTransport):
         async def async_send_payload(self, payload, *, route):
@@ -176,7 +185,8 @@ async def test_must_power_and_energy_setup_upgrade_reload(hass, fake_runtime, mo
         assert sensor_id("pv2_input_power") is None
         assert float(hass.states.get(sensor_id("pv_power")).state) == 1950
         now += timedelta(days=1)
-        transport._registers.update({16205: 3681, 16207: 357, 16208: 1890, 25215: 3000, 25273: 840})
+        transport._registers.update({16205: 3681, 16207: 357, 16208: 1890, 25215: 3000,
+                                     25273: (-840) & 65535 if manyi else 840})
         await entry.runtime_data.async_refresh()
         await hass.async_block_till_done()
         for key, value in {
@@ -191,6 +201,8 @@ async def test_must_power_and_energy_setup_upgrade_reload(hass, fake_runtime, mo
         await entry.runtime_data.async_refresh()
         await hass.async_block_till_done()
         assert float(hass.states.get(sensor_id("estimated_pv_energy_daily")).state) == 3.84
+        assert float(hass.states.get(sensor_id("estimated_battery_charge_energy_daily")).state) == 0.84
+        assert float(hass.states.get(sensor_id("estimated_battery_discharge_energy_daily")).state) == 0
         del transport._registers[16208]
         await entry.runtime_data.async_refresh()
         await hass.async_block_till_done()
@@ -219,6 +231,20 @@ async def test_must_power_and_energy_setup_upgrade_reload(hass, fake_runtime, mo
             assert energy is not None and float(energy.state) == 1002.3
             assert energy.attributes["unit_of_measurement"] == "kWh"
             assert energy.attributes["state_class"] == "total_increasing"
+            for key, value in {"battery_power": 62, "battery_current": 4,
+                               "battery_to_home_power": 0, "grid_power": 333, "load_percent": 19,
+                               "battery_charge_energy_total": 0, "grid_charge_energy_total": 225.8}.items():
+                assert float(hass.states.get(sensor_id(key)).state) == value, key
+        for power, current, charge, discharge in ((-62, -4, 0.062, 0), (104, 8, 0, 0.104)):
+            now += timedelta(days=1)
+            transport._registers.update({25273: power & 65535, 25274: current & 65535})
+            await entry.runtime_data.async_refresh()
+            await hass.async_block_till_done()
+            now += timedelta(hours=1)
+            await entry.runtime_data.async_refresh()
+            await hass.async_block_till_done()
+            assert float(hass.states.get(sensor_id("estimated_battery_charge_energy_daily")).state) == charge
+            assert float(hass.states.get(sensor_id("estimated_battery_discharge_energy_daily")).state) == discharge
         assert await hass.config_entries.async_unload(entry.entry_id)
         await hass.async_block_till_done()
         return
