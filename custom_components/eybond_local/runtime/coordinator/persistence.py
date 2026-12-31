@@ -36,6 +36,7 @@ from ...const import (
 )
 from ...drivers.registry import serial_is_stable
 from ...metadata.effective_metadata_snapshot import effective_metadata_snapshot_from_dict
+from ..must_pv2 import remember_pv2
 from ...models import RuntimeSnapshot
 from ...naming import installation_title, legacy_installation_titles
 from ...support.collector_registry import (
@@ -525,6 +526,7 @@ class CoordinatorPersistenceMixin:
                 detected_serial,
             )
         if inverter is not None and not inverter_identity_conflict:
+            remember_pv2(updated_data, snapshot)
             detected_model = str(inverter.model_name or "").strip()
             driver_key = str(getattr(inverter, "driver_key", "") or "").strip()
             variant_key = str(getattr(inverter, "variant_key", "") or "").strip()

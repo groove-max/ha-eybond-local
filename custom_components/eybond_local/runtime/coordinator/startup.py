@@ -35,6 +35,7 @@ from ...metadata.effective_metadata_snapshot import effective_metadata_snapshot_
 from ...metadata.profile_loader import load_driver_profile
 from ...metadata.register_schema_loader import load_register_schema
 from ...models import DetectedInverter, ProbeTarget, RuntimeSnapshot
+from ..must_pv2 import restored_pv2
 from .poll_projection import (
     COLLECTOR_POLL_CONTEXT_DETECTION as _COLLECTOR_POLL_CONTEXT_DETECTION,
     RUNTIME_DRIVER_STATE_DRIVER_BOUND as _RUNTIME_DRIVER_STATE_DRIVER_BOUND,
@@ -448,6 +449,7 @@ class CoordinatorStartupIdentityMixin:
             probe_target=probe_target,
             variant_key=variant_key or "default",
             details={
+                **restored_pv2(data, register_schema_name, probe_target),
                 **({"probe_on_manual_startup": True} if require_probe else {}),
                 "runtime_detection_status": (
                     "persisted_model_probe_degraded"

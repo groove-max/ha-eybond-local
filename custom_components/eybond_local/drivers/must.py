@@ -25,7 +25,7 @@ from .local_register_evidence import (
 from .read_result import DriverReadMode, DriverReadResult
 from .modbus_write_error import ModbusWriteErrorMixin
 from .must_bms import async_read_bms
-from .must_optional import normalize_battery, optional_blocks, read_optional
+from .must_optional import apply_revision, finish_pv2, optional_blocks, read_optional
 from .capability_codec import (
     decode_capability_value,
     encode_capability_words,
@@ -186,9 +186,11 @@ class MustPvPh18Driver(ModbusWriteErrorMixin, InverterDriver):
                 # One timeout per poll. During backoff, try the other windows.
                 break
         if optional_session is not None:
-            diagnostics.update(await normalize_battery(
+            diagnostics.update(await apply_revision(
                 optional_session, transport, inverter, schema, state, now, values, allow_read=not timed_out,
             ))
+            if "must_pv2_status" in diagnostics:
+                finish_pv2(state, inverter, now, values, diagnostics)
         # The optional BMS read is declared by the schema (PV3300, PV3900), not
         # by the model name, so other MUST models never send the extra read.
         if _supports_bms_read(schema):

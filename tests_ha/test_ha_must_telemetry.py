@@ -53,7 +53,8 @@ async def test_must_power_and_energy_setup_upgrade_reload(hass, fake_runtime, mo
     if suffix == 3900:
         registers.update({15208: 1950, 16205: 0, 16206: 530, 16207: 0, 16208: 0})
         if manyi:
-            registers.update({20004: 10005, 20005: 10005, 25203: 12000, 15215: 48})
+            registers.update({20004: 10005, 20005: 10005, 25203: 12000, 15215: 48,
+                              25216: 13, 25215: 1598})
 
     class ReadOnlyTransport(FixtureTransport):
         async def async_send_payload(self, payload, *, route):
@@ -83,7 +84,7 @@ async def test_must_power_and_energy_setup_upgrade_reload(hass, fake_runtime, mo
             TypedTelemetryFrame.empty(), driver_key=driver.key, values=read.values, replace=True,
         ))
         return RuntimeSnapshot(
-            connected=True, inverter=binding, telemetry=frame,
+            connected=True, inverter=binding, telemetry=frame, values=dict(read.diagnostics),
             collector=CollectorInfo(remote_ip=SYNTHETIC_COLLECTOR_IP, collector_pn=SYNTHETIC_COLLECTOR_PN),
         )
 
@@ -183,6 +184,9 @@ async def test_must_power_and_energy_setup_upgrade_reload(hass, fake_runtime, mo
 
     if suffix == 3900:
         assert sensor_id("pv2_input_power") is None
+        assert "must_pv2_binding" not in entry.data
+        if manyi:
+            assert float(hass.states.get(sensor_id("load_percent")).state) == 13
         assert float(hass.states.get(sensor_id("pv_power")).state) == 1950
         now += timedelta(days=1)
         transport._registers.update({16205: 3681, 16207: 357, 16208: 1890, 25215: 3000,
@@ -197,6 +201,7 @@ async def test_must_power_and_energy_setup_upgrade_reload(hass, fake_runtime, mo
             assert sensor_id(key) is not None, key
             assert float(hass.states.get(sensor_id(key)).state) == value, key
         channel = sensor_id("pv2_input_power")
+        assert ("must_pv2_binding" in entry.data) == manyi
         now += timedelta(hours=1)
         await entry.runtime_data.async_refresh()
         await hass.async_block_till_done()
@@ -215,6 +220,18 @@ async def test_must_power_and_energy_setup_upgrade_reload(hass, fake_runtime, mo
         await hass.async_block_till_done()
         assert sensor_id("pv2_input_power") == channel
         assert float(hass.states.get(channel).state) == 1890
+        if manyi:
+            # Recreate the coordinator with an empty runtime cache after dark.
+            # No daytime watts may survive, but a fresh zero is a valid reading.
+            transport._registers.update({15208: 0, 16205: 0, 16207: 0, 16208: 0})
+            assert await hass.config_entries.async_reload(entry.entry_id)
+            await hass.async_block_till_done()
+            await entry.runtime_data.async_refresh()
+            await hass.async_block_till_done()
+            assert sensor_id("pv2_input_power") == channel
+            for key in ("pv1_input_power", "pv2_input_power", "pv2_input_voltage", "pv_power"):
+                assert float(hass.states.get(sensor_id(key)).state) == 0, key
+            assert "must_pv2_binding" in entry.data
         assert await hass.config_entries.async_unload(entry.entry_id)
         await hass.async_block_till_done()
         return

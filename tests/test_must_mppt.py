@@ -11,8 +11,9 @@ from custom_components.eybond_local.drivers.must import MustPvPh18Driver
 from custom_components.eybond_local.drivers.must_optional import PV_CHANNEL_KEYS
 from custom_components.eybond_local.fixtures.transport import FixtureTransport
 from custom_components.eybond_local.metadata.register_schema_loader import load_register_schema
-from custom_components.eybond_local.models import ProbeTarget
+from custom_components.eybond_local.models import ProbeTarget, RuntimeSnapshot
 from custom_components.eybond_local.payload.modbus import ModbusError
+from custom_components.eybond_local.runtime.must_pv2 import remember_pv2, restored_pv2
 from test_must_driver import _must_registers
 
 
@@ -56,7 +57,7 @@ class MustMpptTests(unittest.IsolatedAsyncioTestCase):
         apply_canonical_measurements(self.driver.key, values)
         self.assertEqual((values["battery_power"], values["battery_current"]), (485, 9))
         self.assertEqual(values["bms_battery_current"], 9)
-        self.assertEqual(values["load_percent"], 0.14)  # Independent scaling question.
+        self.assertEqual(values["load_percent"], 14)
         self.assertEqual(values["pv_power"], 2332)
         self.assertEqual((values["pv_to_battery_power"], values["battery_to_home_power"]), (485, 0))
 
@@ -76,8 +77,60 @@ class MustMpptTests(unittest.IsolatedAsyncioTestCase):
                 original = self.link._registers[reg]
                 self.link._registers[reg] = other
                 binding = await self.driver.async_probe(self.link, self.target)
-                self.assertEqual((await self.sample(20, words, binding)).values["battery_power"], 104)
+                other_values = (await self.sample(20, words, binding)).values
+                self.assertEqual(other_values["battery_power"], 104)
+                self.assertEqual(other_values["load_percent"], 0.14)
                 self.link._registers[reg] = original
+
+    async def test_manyi_retains_custom_load_scale_and_checks_revision_before_night_restore(self):
+        self.link._registers.update({20004: 10005, 20005: 10005, 25203: 12000, 15215: 48,
+                                     25215: 1598, 25216: 13})
+        schema = load_register_schema(self.inverter.register_schema_name)
+        night = [0, 530, 0, 0]
+        for divisor in (1, 10):
+            specs = tuple(replace(s, divisor=divisor) if s.key == "load_percent" else s
+                          for s in schema.spec_set("runtime"))
+            custom = replace(schema, spec_sets=dict(schema.spec_sets, runtime=specs))
+            with patch("custom_components.eybond_local.drivers.must.load_register_schema", return_value=custom):
+                result = await self.sample(0, night)
+                self.assertEqual(result.values["load_percent"], 13 / divisor)
+                self.assertNotIn("pv2_input_power", result.values)
+        restored = replace(self.inverter, details={"must_pv2_confirmed": True})
+        result = await self.sample(10, night, restored)
+        self.assertEqual(result.values["load_percent"], 13)
+        self.assertEqual(result.values["pv2_input_power"], 0)
+        self.assertEqual(result.values["pv_charging_power"], 1950)
+        self.state.clear()
+        result = await self.sample(20, [0, 530, 1, 0], restored)
+        self.assertNotIn("pv2_input_power", result.values)
+        self.assertNotIn("pv_charging_power", result.values)
+        self.assertEqual(result.diagnostics["must_pv2_status"], "invalid_response")
+        self.state.clear()
+        self.link._registers[20005] = 10006
+        result = await self.sample(30, night, restored)
+        self.assertEqual(result.values["load_percent"], 0.13)
+        self.assertNotIn("pv2_input_power", result.values)
+
+    async def test_pv2_evidence_is_scoped_and_never_saved_on_a_dark_or_stale_reply(self):
+        data = {"collector_pn": "V0000000000001"}
+        snapshot = RuntimeSnapshot(connected=True, inverter=self.inverter, values={
+            "must_battery_direction_status": "matched", "must_pv2_status": "ok", "pv2_input_voltage": 0,
+        })
+        schema = self.inverter.register_schema_name
+        remember_pv2(data, snapshot)
+        self.assertFalse(restored_pv2(data, schema, self.target))
+        snapshot.values.update(pv2_input_voltage=368.1, must_pv2_status="timeout")
+        remember_pv2(data, snapshot)
+        self.assertFalse(restored_pv2(data, schema, self.target))
+        snapshot.values["must_pv2_status"] = "ok"
+        remember_pv2(data, snapshot)
+        self.assertTrue(restored_pv2(data, schema, self.target))
+        self.assertFalse(restored_pv2(dict(data, collector_pn="other"), schema, self.target))
+        self.assertFalse(restored_pv2(data, schema, replace(self.target, device_addr=5)))
+        self.assertFalse(restored_pv2(data, "must_pv_ph18/base.json", self.target))
+        snapshot.values["must_battery_direction_status"] = "different_revision"
+        remember_pv2(data, snapshot)
+        self.assertFalse(restored_pv2(data, schema, self.target))
 
     async def test_night_before_and_after_detection_then_missing_pv1(self):
         night = [0, 530, 0, 0]

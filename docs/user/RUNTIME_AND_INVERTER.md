@@ -323,6 +323,13 @@ keeps the existing interpretation. If you already reversed the two battery
 signs in a local map, the integration won't reverse them again. Keep your
 entry and restart HA after updating. Earlier energy estimates aren't rewritten.
 
+On this **Manyi 12 kW** revision, **Load Percent** uses whole percentages:
+a reading of 13 means 13%, not 0.13%. A custom scale stays in effect.
+After updating, let HA see the second solar input once in daylight.
+If you restart at night, HA checks the same collector, inverter address
+and revision before accepting fresh zero readings. A missing reply still
+means unavailable. No daytime power reading is carried over.
+
 On PV1800, **Battery Charge Energy Total** and **Grid Charge Energy Total** are separate
 inverter counters. The first can stay at zero even when the second is counting
 energy from the grid. Don't add them together or treat that zero as proof

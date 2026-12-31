@@ -94,6 +94,9 @@ the GitHub release body should be rendered from the matching version section her
 - Correct battery power, current and derived flows for the confirmed MUST
   PV18-2012 ECO 2 kW and Manyi PV3900 12 kW revisions. Preserve the BMS
   sign and existing custom sign overrides (#124, #125).
+- Show 13% rather than 0.13% on the confirmed Manyi PV3900 12 kW
+  revision. Once the second solar input has been seen in daylight, keep
+  both channels available after a night restart with valid zero readings.
 - EyeBond 099E / VPHB: report the received byte count and retry one
   unexpected-length status reply on the same connection during polling (#121).
 - SmartESS 0925: confirm a changed setting from a fresh register read even

@@ -78,10 +78,11 @@ _BATTERY_WORDS = (
     RegisterValueSpec("battery_power", 25273, signed=True),
     RegisterValueSpec("battery_current", 25274, signed=True),
 )
+_DEFAULT_PERCENT = RegisterValueSpec("load_percent", 25216, divisor=100, decimals=2)
 
 
-async def normalize_battery(session, transport, inverter, schema, state, now, values, *, allow_read):
-    """Qualify the direction by static identity, not charge mode or instantaneous watts."""
+async def apply_revision(session, transport, inverter, schema, state, now, values, *, allow_read):
+    """Qualify corrections by static identity, never by instantaneous watts."""
     revision = _DISCHARGE_POSITIVE.get(schema.key)
     if revision is None:
         return {}
@@ -120,6 +121,11 @@ async def normalize_battery(session, transport, inverter, schema, state, now, va
         for spec in _BATTERY_WORDS:
             if spec in runtime and values.get(spec.key) is not None:
                 values[spec.key] = -values[spec.key]
+        # #125: 13 at 1598 W on the 12 kW Manyi means 13%, not 0.13%.
+        # Undo only the built-in decoding; a local map may already use %.
+        if (schema.key == "must_pv3900" and _DEFAULT_PERCENT in runtime
+                and values.get("load_percent") is not None):
+            values["load_percent"] = round(values["load_percent"] * 100)
     return {"must_battery_direction_status": window.status}
 
 
@@ -143,25 +149,22 @@ def _counters(words):
     return result
 
 
-def _pv2(words, schema, detected):
+def _pv2(words, schema):
     voltage, _, current, power = words
     # 16206 is battery voltage, not evidence for a second input. An unused
     # slot may return only zeros; after detection these are real night zeros.
     if any(word >= 0x7FFF for word in (voltage, current, power)):
         raise ModbusError("invalid_pv2_measurement")
-    if not voltage:
-        if current or power:
-            raise ModbusError("pv2_without_voltage")
-        if not detected:
-            return {}
+    if not voltage and (current or power):
+        raise ModbusError("pv2_without_voltage")
     return decode_block(16205, words, schema.spec_set("pv2"))
 
 
-def _measurements(block, words, schema, detected):
+def _measurements(block, words, schema):
     if block.key == "energy_counters":
         return _counters(words)
     if block.key == "pv2":
-        return _pv2(words, schema, detected)
+        return _pv2(words, schema)
     if block.key == "charger_clock" and (words[0] >= 24 or words[1] >= 60):
         # 15219 is read separately. Never synthesize a running total across
         # two polls, especially at the day boundary.
@@ -188,7 +191,7 @@ async def read_optional(session, transport, inverter, schema, block, state, now,
                 words = await session.read_registers(block.start, block.count, function=3)
             if len(words) != block.count or any(type(w) is not int or not 0 <= w <= 65535 for w in words):
                 raise ModbusError("invalid_optional_block")
-            decoded = _measurements(block, words, schema, window.detected)
+            decoded = _measurements(block, words, schema)
         except ConnectionError:
             raise
         except Exception as exc:
@@ -202,19 +205,40 @@ async def read_optional(session, transport, inverter, schema, block, state, now,
         else:
             window.status = "ok" if decoded else "no_data"
             if decoded:
-                window.detected, delay = True, 0
+                delay = 0
+                if block.key != "pv2" or words[0] > 0:
+                    window.detected = True
                 if block.key == "nameplate":
                     window.rated_watts = decoded["inverter_rated_power"]
         window.retry_at = now + delay
 
     values.update(decoded)
-    if block.key == "pv2" and window.detected:
-        # Preserve the existing aggregate key consumed by both the canonical
-        # PV source and the charging flow. No V * charger current estimate.
-        first = values.pop("pv_charging_power", None)
-        if first is not None:
-            values["pv1_input_power"] = first
-            if decoded.get("pv2_input_power") is not None:
-                values["pv_charging_power"] = first + decoded["pv2_input_power"]
     diagnostics = {f"{key}_status": window.status, f"{key}_retry_after_seconds": max(0, window.retry_at - now)}
     return diagnostics, timed_out
+
+
+def finish_pv2(state, inverter, now, values, diagnostics):
+    """Separate the channels only after checking live identity and this poll's reply."""
+    window = state["must_pv2"]
+    revision = diagnostics.get("must_battery_direction_status")
+    remembered = inverter.details.get("must_pv2_confirmed") is True
+    if remembered and revision == "matched":
+        window.detected = True
+    if not window.detected:
+        if window.status == "ok":
+            # The second slot answered with zeros. Without prior evidence
+            # it may be unused, so retry after sunrise rather than invent PV2.
+            for key in PV_CHANNEL_KEYS:
+                values.pop(key, None)
+            window.status, window.retry_at = "no_data", now + 60
+            diagnostics.update(must_pv2_status="no_data", must_pv2_retry_after_seconds=60)
+        if remembered and revision != "different_revision":
+            values.pop("pv_charging_power", None)
+        return
+    # Preserve the existing aggregate key consumed by the canonical PV
+    # source and the charging flow. Never report half of a known total.
+    first = values.pop("pv_charging_power", None)
+    if first is not None:
+        values["pv1_input_power"] = first
+        if window.status == "ok" and values.get("pv2_input_power") is not None:
+            values["pv_charging_power"] = first + values["pv2_input_power"]
