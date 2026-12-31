@@ -748,6 +748,7 @@ Runtime descriptors with no specific commercial model record. These are generic 
 - Coverage: runtime read_only, cloud not_applicable, vendor map partial
   - Coverage notes:
     - Runtime support is read-only and based on a private third-party SRNE-compatible Modbus map.
+    - Grid current and inverter-inductor current are unsigned 0.1 A fields within the existing live block; the SRNE V2.07 table and public SMX-II implementation corroborate these two addresses without establishing complete SMX-II model support.
 - Summary: SRNE-compatible Modbus support is based on a private third-party register map. The runtime adds a read-only surface using slave address 1, product-info detection at registers 53-72, and telemetry ranges for controller, fault, inverter, and optional phase data.
 - Variants:
   - `srne_family` — SRNE-compatible Modbus read-only family
@@ -756,13 +757,14 @@ Runtime descriptors with no specific commercial model record. These are generic 
     - `srne_modbus_family` → surface `srne_modbus_read_only` (driver srne_modbus, variant srne_family)
       - Protocol: srne_modbus | Detection: anchors (protocol.protocol_id=SRNE_MODBUS; identity.product_info=)
       - Tier: partial | Read-only: yes | Profile: — | Schema: srne_modbus/base.json
-      - Capabilities: no model-specific profile | Telemetry: 37 measurements, 0 binary sensors
+      - Capabilities: no model-specific profile | Telemetry: 39 measurements, 0 binary sensors
 - Known limitations:
   - Read-only first implementation; no write controls are exposed.
   - Requires collector serial settings compatible with Modbus RTU 9600 8N1 and inverter slave address 1.
   - Telemetry map is based on a third-party SRNE-compatible Modbus register map and still needs owner confirmation through a fresh support archive after integration update.
   - Detection relies on the product-info register block containing an SRNE-like marker; commercial model names may need follow-up catalog entries.
-- Evidence: 1 source(s)
+  - Do not apply a 24 V SMX-II settings profile to the entire family: DC-register meanings and battery-setting scales differ between map revisions.
+- Evidence: 2 source(s)
 
 ### SUN D — SSD P-3-70 (`sun_d_ssd_p_3_70`)
 

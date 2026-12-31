@@ -164,6 +164,36 @@ class WriteRejectionHintTests(unittest.TestCase):
             profile_loader._validate_profile(profile)
 
 
+class AnenjiCurrentLimitsTests(unittest.TestCase):
+    def test_manual_range_and_other_limit_on_value_rejection(self):
+        profile = profile_loader.load_driver_profile("modbus_smg/models/anenji_anj_11kw_48v_wifi_p.json")
+        snap = snapshot()
+        snap.inverter = replace(snap.inverter, capabilities=profile.capabilities)
+        total, ac = "max_charge_current", "max_ac_charge_current"
+        for key, other, request, bounds, title in (
+            (total, ac, 30, (10, 160), "Max AC Charge Current"),
+            (ac, total, 50, (5, 120), "Max Charge Current"),
+        ):
+            cap = snap.inverter.get_capability(key)
+            self.assertEqual((cap.number_minimum, cap.number_maximum), bounds)
+            self.assertEqual(encode_capability_words(cap, request), [request * 10])
+            self.assertEqual(cap.write_rejection_context, (other,))
+            snap.telemetry = TypedTelemetryFrame("modbus_smg", (
+                TelemetryPoint(other, 40, TelemetryFreshness.FRESH, TelemetryOrigin.DRIVER),
+            ))
+            error = ModbusWriteErrorMixin().classify_write_error(
+                cap, ModbusError("exception_code:3")
+            ).user_error
+            advice = str(with_write_rejection_hint(
+                error, cap, requested_value=request, snapshot=snap, observation_age_seconds=1,
+            ))
+            self.assertIn(f"illegal_data_value:{key}:", advice)
+            self.assertIn(f"Requested value: {request}A", advice)
+            self.assertIn(f"'{title}' = 40A", advice)
+            self.assertIn("F2-09", advice)
+            self.assertIn("F2-10", advice)
+
+
 class HubWriteRejectionHintTests(unittest.IsolatedAsyncioTestCase):
     def make_hub(self, failures):
         snap = snapshot()

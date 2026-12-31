@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "source_key": "jsayol_easun_modbus",
+  "kind": "register_map",
+  "title": "EASUN SMX-II reference implementation: AC current fields",
+  "reference": "https://github.com/jsayol/easun-modbus/blob/33c0f4cb75af8eb2ed27ad91ce3267512a3e6f3f/src/index.ts",
+  "captured_at": "2026-11-08",
+  "visibility": "public",
+  "summary": "LineCurrent at decimal 532 and InverterCurrent at 535 are unsigned one-word values scaled by 0.1 A. Corroborates the matching SRNE V2.07 AC-data entries during review of tac2sc's SMX-II fork. Does not qualify model-wide detection, settings, writes or hardware operation of this integration.",
+  "assertions": [
+    "register_map"
+  ]
+}

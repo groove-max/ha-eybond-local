@@ -740,12 +740,20 @@
     {
       "key": "max_charge_current",
       "template": "max_charge_current",
-      "register": 640
+      "register": 640,
+      "minimum": 100,
+      "maximum": 1600,
+      "write_rejection_hint": "F2-09 (total solar + utility, 10–160 A on the 11 kW model) cannot be lower than F2-10 (Max AC Charge Current). Check the AC limit before reducing the total. The integration does not change the other setting.",
+      "write_rejection_context": ["max_ac_charge_current"]
     },
     {
       "key": "max_ac_charge_current",
       "template": "max_ac_charge_current",
-      "register": 641
+      "register": 641,
+      "minimum": 50,
+      "maximum": 1200,
+      "write_rejection_hint": "F2-10 (utility, 5–120 A) must fit within F2-09 (Max Charge Current). The manual specifies a lower AC setting. Check the total limit before increasing the AC limit.",
+      "write_rejection_context": ["max_charge_current"]
     },
     {
       "key": "max_discharge_current_protection",

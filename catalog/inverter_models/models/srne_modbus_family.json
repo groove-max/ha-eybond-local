@@ -28,17 +28,20 @@
     "smartess_control_surface": "not_applicable",
     "vendor_register_map": "partial",
     "notes": [
-      "Runtime support is read-only and based on a private third-party SRNE-compatible Modbus map."
+      "Runtime support is read-only and based on a private third-party SRNE-compatible Modbus map.",
+      "Grid current and inverter-inductor current are unsigned 0.1 A fields within the existing live block; the SRNE V2.07 table and public SMX-II implementation corroborate these two addresses without establishing complete SMX-II model support."
     ]
   },
   "known_limitations": [
     "Read-only first implementation; no write controls are exposed.",
     "Requires collector serial settings compatible with Modbus RTU 9600 8N1 and inverter slave address 1.",
     "Telemetry map is based on a third-party SRNE-compatible Modbus register map and still needs owner confirmation through a fresh support archive after integration update.",
-    "Detection relies on the product-info register block containing an SRNE-like marker; commercial model names may need follow-up catalog entries."
+    "Detection relies on the product-info register block containing an SRNE-like marker; commercial model names may need follow-up catalog entries.",
+    "Do not apply a 24 V SMX-II settings profile to the entire family: DC-register meanings and battery-setting scales differ between map revisions."
   ],
   "knowledge_summary": "SRNE-compatible Modbus support is based on a private third-party register map. The runtime adds a read-only surface using slave address 1, product-info detection at registers 53-72, and telemetry ranges for controller, fault, inverter, and optional phase data.",
   "source_keys": [
-    "private_srne_modbus_register_map"
+    "private_srne_modbus_register_map",
+    "jsayol_easun_modbus"
   ]
 }

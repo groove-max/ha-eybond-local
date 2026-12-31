@@ -74,6 +74,7 @@ If you are extending or maintaining the project, use [../CONTRIBUTING.md](../CON
 ## Architecture and design references
 
 - [SMG Protocol Maps](architecture/SMG_PROTOCOL_MAPS.md) — evidence, independent protocol branches, generic controls, and model-specific overrides.
+- [SRNE Map Boundaries](architecture/SRNE_MODBUS.md) — common read-only telemetry and SMX-II map differences.
 - [Sumry/GES 0x7530 Qualification](architecture/SUMRY_GES_7530.md) — exact-match read-only binding for Anenji GES48120, nine-field subset, and remaining telemetry/control limits.
 - [Collector Connection Architecture](architecture/CONNECTION_ARCHITECTURE.md) — maintainer reference for the connection axes, session/PN ownership, `callback_on_demand`, endpoint ownership rules, and what must not be reintroduced.
 - [Callback Socket Storm](architecture/CALLBACK_SOCKET_STORM.md) — one collector dialing again without closing the previous session, and which sockets the listener resets.

@@ -22,6 +22,7 @@ from custom_components.eybond_local.drivers.read_result import (  # noqa: E402
 )
 from custom_components.eybond_local.fixtures.transport import FixtureTransport  # noqa: E402
 from custom_components.eybond_local.models import ProbeTarget  # noqa: E402
+from custom_components.eybond_local.metadata.register_schema_loader import load_register_schema  # noqa: E402
 from custom_components.eybond_local.payload.modbus import (  # noqa: E402
     ModbusError,
     crc16_modbus,
@@ -69,8 +70,10 @@ def _srne_registers(*, include_phase: bool = True) -> dict[int, int]:
             516: 7,
             528: 5,
             531: 2301,
+            532: 18,
             533: 5002,
             534: 2298,
+            535: 23,
             536: 4998,
             537: 56,
             539: 1200,
@@ -197,8 +200,10 @@ class SrneModbusDriverTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(values["fault_code"], 7)
         self.assertEqual(values["inverter_operation_mode"], "Inverter")
         self.assertEqual(values["grid_voltage"], 230.1)
+        self.assertEqual(values["grid_current"], 1.8)
         self.assertEqual(values["grid_frequency"], 50.02)
         self.assertEqual(values["output_voltage"], 229.8)
+        self.assertEqual(values["inverter_current"], 2.3)
         self.assertEqual(values["output_frequency"], 49.98)
         self.assertEqual(values["output_current"], 5.6)
         self.assertEqual(values["output_power"], 1200)
@@ -281,6 +286,76 @@ class SrneSupportDiagnosticsTests(unittest.IsolatedAsyncioTestCase):
         self.inverter = await self.driver.async_probe(self.transport, target)
         assert self.inverter is not None
         self.transport.requests.clear()
+
+    async def test_common_currents_add_no_requests_or_model_specific_fields(self) -> None:
+        link = _ReadOnlySrneTransport(_srne_registers(), self.inverter.probe_target)
+        result = await self.driver.async_read_values(link, self.inverter)
+        values = _full_values(result)
+        self.assertEqual(link.requests, [(53, 20), (256, 18), (516, 4), (528, 18), (554, 14)])
+        self.assertEqual(len(values), 39)
+        self.assertEqual(values["grid_current"], 1.8)
+        self.assertEqual(values["inverter_current"], 2.3)
+        self.assertEqual(values["output_current"], 5.6)
+        for key in ("controller_output_voltage", "controller_output_current",
+                    "controller_output_power", "battery_soh", "grid_power", "grid_export_power"):
+            self.assertNotIn(key, values)
+        self.assertFalse(self.inverter.profile_name)
+        self.assertFalse(self.inverter.capabilities)
+        before = list(link.requests)
+        with self.assertRaisesRegex(ValueError, "unsupported_capability"):
+            await self.driver.async_write_capability(link, self.inverter, "output_priority", "PV First")
+        self.assertEqual(link.requests, before)
+
+    async def test_common_currents_are_unsigned_not_bidirectional_power(self) -> None:
+        # The high-bit case tests the codec, not a plausible inverter rating.
+        self.transport._registers.update({532: 0x8000, 535: 0x8001})
+        values = _full_values(await self.driver.async_read_values(self.transport, self.inverter))
+        self.assertEqual(values["grid_current"], 3276.8)
+        self.assertEqual(values["inverter_current"], 3276.9)
+        self.assertEqual(values["output_current"], 5.6)
+        self.transport._registers.update({532: 0, 535: 0})
+        values = _full_values(await self.driver.async_read_values(self.transport, self.inverter))
+        self.assertEqual(values["grid_current"], 0.0)
+        self.assertEqual(values["inverter_current"], 0.0)
+        descriptions = {item.key: item for item in load_register_schema(
+            "srne_modbus/base.json"
+        ).measurement_descriptions}
+        self.assertEqual(descriptions["grid_current"].unit, "A")
+        self.assertEqual(descriptions["inverter_current"].unit, "A")
+        self.assertTrue(descriptions["inverter_current"].diagnostic)
+
+    async def test_failed_live_block_drops_currents_without_scanning_or_cached_values(self) -> None:
+        from custom_components.eybond_local.telemetry import TypedTelemetryFrame, fold_driver_telemetry
+
+        first = _full_values(await self.driver.async_read_values(self.transport, self.inverter))
+        previous = fold_driver_telemetry(
+            TypedTelemetryFrame.empty(), driver_key=self.driver.key, values=first, replace=True,
+        )
+        del self.transport._registers[532]
+        self.transport.requests.clear()
+        values = _full_values(await self.driver.async_read_values(self.transport, self.inverter))
+        current = fold_driver_telemetry(previous, driver_key=self.driver.key, values=values, replace=True)
+        self.assertNotIn("grid_current", current.values())
+        self.assertNotIn("inverter_current", current.values())
+        self.assertEqual(values["battery_voltage"], 51.2)
+        self.assertEqual(self.transport.requests.count((528, 18)), 1)
+        self.assertNotIn((532, 1), self.transport.requests)
+        self.assertNotIn((535, 1), self.transport.requests)
+        self.assertEqual(len(self.transport.requests), 10)  # existing DC fallback only
+
+    async def test_support_fixture_replays_common_currents_with_no_extra_capture(self) -> None:
+        evidence = await self.driver.async_capture_support_evidence(self.transport, self.inverter)
+        fixture = build_support_fixture(evidence, inverter=self.inverter, collector_payload=None)
+        registers = {
+            block["start"] + offset: value
+            for block in fixture["ranges"] for offset, value in enumerate(block["values"])
+        }
+        replay = _ReadOnlySrneTransport(registers, self.inverter.probe_target)
+        values = _full_values(await self.driver.async_read_values(replay, self.inverter))
+        self.assertEqual(values["grid_current"], 1.8)
+        self.assertEqual(values["inverter_current"], 2.3)
+        self.assertEqual(len(evidence["planned_ranges"]), 5)
+        self.assertEqual(len(self.transport.requests), 10)  # existing support DC fallback
 
     async def test_rejected_dc_block_gets_only_fixed_support_subranges(self) -> None:
         evidence = await self.driver.async_capture_support_evidence(

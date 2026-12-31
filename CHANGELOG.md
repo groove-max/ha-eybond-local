@@ -9,6 +9,11 @@ the GitHub release body should be rendered from the matching version section her
 
 ### Added
 
+- Expose SRNE grid and inverter-inductor currents from the existing read
+  block. Neither is a signed measurement of grid power.
+- Use the F2-09 and F2-10 current ranges for the Anenji ANJ-11KW-48V-WIFI-P.
+  When the inverter rejects a limit, explain its relationship to the other
+  limit and show the other value if fresh. Never adjust it automatically.
 - Show separate readings for both outputs of the Sandisolar SD 11KP48V
   WIFI and for output 1 of the Anenji 11 kW variants 0x8000 and 0x8401.
   Total power still comes from the inverter, not the sum of sequential polls.

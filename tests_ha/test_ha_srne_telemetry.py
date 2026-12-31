@@ -1,4 +1,4 @@
-"""SRNE short-read fallback reaches real HA entities without filling holes."""
+"""SRNE short reads and common AC currents reach HA without filling holes."""
 from __future__ import annotations
 
 from homeassistant.helpers import entity_registry as er
@@ -26,6 +26,7 @@ async def test_partial_dc_telemetry_survives_reload_and_failed_battery_removes_v
         **{53 + offset: ord(char) for offset, char in enumerate("SR-TEST".ljust(20))},
         256: 93, 257: 287, 258: (-106) & 0xFFFF,
         263: 2500, 264: 15, 265: 375, 267: 2, 270: 300,
+        532: 18, 535: 23, 537: 56,
     }
 
     class ReadOnlyTransport(FixtureTransport):
@@ -81,6 +82,16 @@ async def test_partial_dc_telemetry_survives_reload_and_failed_battery_removes_v
                 collector_entry.runtime_data.data.runtime_value("battery_voltage"),
             )
             assert float(state("battery_current").state) == -10.6
+            assert float(state("grid_current").state) == 1.8
+            assert float(state("inverter_current").state) == 2.3
+            assert float(state("output_current").state) == 5.6
+            for key in ("grid_current", "inverter_current"):
+                assert state(key).attributes["unit_of_measurement"] == "A"
+                assert state(key).attributes["device_class"] == "current"
+                assert state(key).attributes["state_class"] == "measurement"
+            assert registry.async_get(state("inverter_current").entity_id).entity_category.value == "diagnostic"
+            assert "grid_power" not in collector_entry.runtime_data.data.values
+            assert "grid_export_power" not in collector_entry.runtime_data.data.values
             assert "pv2_input_voltage" not in collector_entry.runtime_data.data.values
             assert state("pv2_input_voltage").state in ("unknown", "unavailable")
             assert not collector_entry.runtime_data.data.inverter.capabilities
@@ -92,5 +103,13 @@ async def test_partial_dc_telemetry_survives_reload_and_failed_battery_removes_v
         await hass.async_block_till_done()
         assert state("battery_voltage").state in ("unknown", "unavailable")
         assert state("battery_current").state in ("unknown", "unavailable")
+        # Failed DC reads do not remove the independently successful AC block.
+        assert float(state("grid_current").state) == 1.8
+        del link._registers[532]
+        await collector_entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        assert state("grid_current").state in ("unknown", "unavailable")
+        assert state("inverter_current").state in ("unknown", "unavailable")
+        assert not collector_entry.runtime_data.data.inverter.capabilities
     finally:
         assert await hass.config_entries.async_unload(collector_entry.entry_id)
