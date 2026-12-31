@@ -714,9 +714,17 @@ class RegisterSchemaLoaderTests(unittest.TestCase):
         self.assertTrue(protocol_3_4_only.isdisjoint(protocol_5_sources))
         self.assertTrue(protocol_3_4_only.isdisjoint(protocol_6_sources))
 
-        self.assertEqual(anj.spec_sets, protocol_4.spec_sets)
-        self.assertEqual(sandisolar.spec_sets, protocol_4.spec_sets)
-        self.assertEqual(hhs.spec_sets, protocol_3.spec_sets)
+        for model, parent in ((anj, protocol_4), (sandisolar, protocol_4), (hhs, protocol_3)):
+            for group, specs in parent.spec_sets.items():
+                self.assertEqual(model.spec_set(group)[:len(specs)], specs)
+            self.assertEqual(
+                {s.register for s in model.spec_set("config")} - {s.register for s in parent.spec_set("config")},
+                {603, 604, 605, 634, 635, 636} | (set() if model is hhs else {609, 645}),
+            )
+        self.assertEqual([s.register for s in anj.spec_set("supplemental")], list(range(347, 351)))
+        self.assertEqual([s.register for s in sandisolar.spec_set("supplemental")],
+                         [*range(347, 351), *range(384, 389)])
+        self.assertNotIn("supplemental", hhs.spec_sets)
         for schema in (protocol_3, protocol_4, protocol_5, protocol_6, anj, hhs, sandisolar):
             keys = [spec.key for specs in schema.spec_sets.values() for spec in specs]
             self.assertEqual(len(keys), len(set(keys)))

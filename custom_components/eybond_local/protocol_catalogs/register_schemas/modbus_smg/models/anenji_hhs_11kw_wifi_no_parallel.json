@@ -1,5 +1,23 @@
 {
   "extends": "../protocols/communication_protocol_3.json",
   "schema_key": "modbus_smg_anenji_hhs_11kw_wifi_no_parallel",
-  "title": "Anenji HHS-11kW-WIFI Non-Parallel Register Schema"
+  "title": "Anenji HHS-11kW-WIFI Non-Parallel Register Schema",
+  "spec_sets": {
+    "config": [
+      {"key": "active_output_priority", "register": 605, "enum_map": {"1": "SUB", "2": "SBU", "3": "SUF"}, "unavailable_values": [0, 65535]},
+      {"key": "active_charging_priority", "register": 636, "enum_map": {"1": "SOF", "2": "SNU", "3": "OSO", "4": "SOR"}, "unavailable_values": [0, 65535]},
+      {"key": "secondary_output_priority_start_time", "register": 603, "combine": "hhmm"},
+      {"key": "secondary_output_priority_end_time", "register": 604, "combine": "hhmm"},
+      {"key": "secondary_charging_priority_start_time", "register": 634, "combine": "hhmm"},
+      {"key": "secondary_charging_priority_end_time", "register": 635, "combine": "hhmm"}
+    ]
+  },
+  "measurement_descriptions": [
+    {"key": "active_output_priority", "name": "Active Output Priority", "icon": "mdi:transmission-tower"},
+    {"key": "active_charging_priority", "name": "Active Charging Priority", "icon": "mdi:battery-charging"},
+    {"key": "secondary_output_priority_start_time", "name": "Secondary Output Priority Start Time", "icon": "mdi:clock-start", "diagnostic": true, "live": false, "enabled_default": false},
+    {"key": "secondary_output_priority_end_time", "name": "Secondary Output Priority End Time", "icon": "mdi:clock-end", "diagnostic": true, "live": false, "enabled_default": false},
+    {"key": "secondary_charging_priority_start_time", "name": "Secondary Charging Priority Start Time", "icon": "mdi:clock-start", "diagnostic": true, "live": false, "enabled_default": false},
+    {"key": "secondary_charging_priority_end_time", "name": "Secondary Charging Priority End Time", "icon": "mdi:clock-end", "diagnostic": true, "live": false, "enabled_default": false}
+  ]
 }

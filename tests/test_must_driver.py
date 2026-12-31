@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
+import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -21,7 +23,10 @@ from custom_components.eybond_local.drivers.read_result import (  # noqa: E402
 )
 from custom_components.eybond_local.fixtures.transport import FixtureTransport  # noqa: E402
 from custom_components.eybond_local.models import ProbeTarget  # noqa: E402
-from custom_components.eybond_local.metadata.register_schema_loader import load_register_schema
+from custom_components.eybond_local.metadata.register_schema_loader import (
+    load_register_schema,
+    set_external_register_schema_roots,
+)
 from custom_components.eybond_local.metadata.profile_loader import load_driver_profile
 from custom_components.eybond_local.payload.modbus import ModbusError
 from custom_components.eybond_local.schema import capability_write_exposure_allowed
@@ -80,11 +85,199 @@ def _must_registers() -> dict[int, int]:
 
 
 class MustPvPh18DriverTests(unittest.IsolatedAsyncioTestCase):
+    async def test_map_extensions_preserve_primary_readings_and_do_not_cross_models(self):
+        driver, target = MustPvPh18Driver(), ProbeTarget(1, 255, 4)
+        samples = {
+            1800: {"grid_va": 105, "grid_reactive_power": -87, "pv_charger_battery_voltage": 27.7},
+            3300: {"output_va": 710, "dc_heatsink_temperature": 31,
+                   "pv_operating_hour": 14, "pv_operating_minute": 26},
+            3900: {}, 3500: {},
+        }
+        keys = {key for expected in samples.values() for key in expected}
+        for suffix, expected in samples.items():
+            bank = _must_registers() | {
+                20001: suffix, 15206: 277, 15219: 43, 15220: 14, 15221: 26, 25205: 275,
+                25215: 636, 25218: 105, 25219: 710, 25220: 0, 25221: 0, 25222: 65536 - 87,
+                25233: 29, 25235: 31,
+            }
+            link = FixtureTransport(registers=bank, command_responses=None, probe_target=target)
+            inverter = await driver.async_probe(link, target)
+            result = await driver.async_read_values(link, inverter)
+            values = result.values
+            self.assertEqual({k: values[k] for k in keys & values.keys()}, expected)
+            self.assertEqual((values["battery_voltage"], values["ac_output_power"]), (27.5, 636))
+            self.assertEqual((values["pv_operating_days"], values["inverter_temperature"]), (43, 29))
+            self.assertTrue(keys.isdisjoint(c.key for c in inverter.capabilities))
+            link._registers.update({15206: 0, 15221: 60, 25218: 65535, 25219: 65535,
+                                    25222: 65535, 25235: 32768})
+            invalid = (await driver.async_read_values(link, inverter)).values
+            self.assertTrue(keys.isdisjoint(invalid))
+            self.assertEqual(invalid["ac_output_power"], 636)
+            if suffix == 3300:
+                for hour, minute in ((24, 0), (0, 0), (23, 59)):
+                    link._registers.update({15220: hour, 15221: minute, 25219: 0, 25215: 0})
+                    fresh = (await driver.async_read_values(link, inverter)).values
+                    self.assertEqual(fresh["output_va"], 0)
+                    self.assertEqual(fresh.get("pv_operating_hour"), hour if hour < 24 else None)
+                    self.assertEqual(fresh.get("pv_operating_minute"), minute if hour < 24 else None)
+
+    async def test_rating_is_static_but_grid_relay_is_live_and_model_specific(self):
+        driver, target = MustPvPh18Driver(), ProbeTarget(1, 255, 4)
+        for suffix in (1800, 3300, 3900):
+            registers = _must_registers() | {20001: suffix, 25203: 6000, 25238: 1}
+            link = FixtureTransport(registers=registers, command_responses=None, probe_target=target)
+            inverter = await driver.async_probe(link, target)
+            state = {}
+            calls = []
+            original = link.async_send_forward
+
+            async def read(payload, **kwargs):
+                calls.append(int.from_bytes(payload[2:4], "big"))
+                return await original(payload, **kwargs)
+
+            link.async_send_forward = read
+            for now, raw in enumerate((1, 0, 2)):
+                link._registers.update({25238: raw, 25203: 6000 if not now else 0})
+                values = (await driver.async_read_values(
+                    link, inverter, now_monotonic=now, runtime_state=state,
+                )).values
+                self.assertEqual(values.get("inverter_rated_power"), None if suffix == 3900 else 6000)
+                expected = {0: "Disconnected", 1: "Connected"}.get(raw) if suffix == 3300 else None
+                self.assertEqual(values.get("grid_relay_state"), expected)
+            self.assertEqual(calls.count(25203), int(suffix != 3900))
+            self.assertEqual(calls.count(25238), 3 if suffix == 3300 else 0)
+            new_link = FixtureTransport(registers=registers | {25203: 3200}, command_responses=None,
+                                        probe_target=target)
+            fresh = await driver.async_read_values(new_link, inverter, runtime_state=state, now_monotonic=3)
+            self.assertEqual(fresh.values.get("inverter_rated_power"), None if suffix == 3900 else 3200)
+
+    async def test_optional_timeouts_do_not_fan_out_or_poison_base_reads(self):
+        driver, target = MustPvPh18Driver(), ProbeTarget(1, 255, 4)
+        link = FixtureTransport(registers=_must_registers() | {20001: 3300, 25235: 32, 15220: 1, 15221: 2},
+                                command_responses=None, probe_target=target)
+        inverter = await driver.async_probe(link, target)
+        events, state = [], {}
+        session = driver._session(link, target)
+        original = session.read_registers
+
+        async def read(start, count, *, function):
+            if start in (25219, 25235, 15220):
+                events.append((start, count, function))
+            if start == 25219 and len(events) == 1:
+                raise TimeoutError()
+            return await original(start, count, function=function)
+
+        session.read_registers = read
+        with patch.object(driver, "_session", return_value=session):
+            for now in (0, 10):
+                values = (await driver.async_read_values(
+                    link, inverter, runtime_state=state, now_monotonic=now,
+                )).values
+                self.assertEqual(values["battery_voltage"], 25.6)
+                self.assertNotIn("output_va", values)
+                if now == 0:
+                    self.assertEqual(events, [(25219, 1, 3)])
+                else:
+                    self.assertEqual(values["dc_heatsink_temperature"], 32)
+                    self.assertEqual(events[1:], [(25235, 1, 3), (15220, 2, 3)])
+            link._registers[25219] = 234
+            values = (await driver.async_read_values(
+                link, inverter, runtime_state=state, now_monotonic=61,
+            )).values
+            self.assertEqual((values["output_va"], values["dc_heatsink_temperature"]), (234, 32))
+            self.assertEqual(events[3:], [(25219, 1, 3), (25235, 1, 3), (15220, 2, 3)])
+
+    async def test_pv1800_uses_whole_percent_and_import_positive_only(self):
+        driver = MustPvPh18Driver()
+        target = ProbeTarget(1, 255, 4)
+        for power, load, percent in ((-47, 29, 1), (-51, 36, 2), (-221, 221, 12), (10, 0, 0)):
+            registers = _must_registers() | {
+                20001: 1800, 25201: 4, 25214: power & 65535, 25215: load, 25216: percent,
+            }
+            link = FixtureTransport(registers=registers, command_responses=None, probe_target=target)
+            inverter = await driver.async_probe(link, target)
+            values = _full_values(await driver.async_read_values(link, inverter))
+            self.assertEqual(values["grid_power"], -power)
+            self.assertEqual(values["load_percent"], percent)
+            self.assertEqual(values["battery_current"], -100)
+            self.assertEqual(values["battery_power"], 16)
+            self.assertEqual(values["inverter_power"], 450)
+
+    async def test_pv1800_preserves_external_base_battery_overrides(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder) / "must_pv_ph18/base.json"
+            base.parent.mkdir()
+            base.write_text(json.dumps({
+                "extends": "builtin:must_pv_ph18/base.json",
+                "spec_sets": {"runtime": [{"key": key, "multiplier": -1} for key in
+                                           ("grid_power", "battery_power", "battery_current")]},
+            }), encoding="utf-8")
+            set_external_register_schema_roots((Path(folder),))
+            try:
+                driver = MustPvPh18Driver()
+                target = ProbeTarget(1, 255, 4)
+                link = FixtureTransport(
+                    registers=_must_registers() | {20001: 1800, 25214: (-221) & 65535},
+                    command_responses=None, probe_target=target,
+                )
+                inverter = await driver.async_probe(link, target)
+                values = _full_values(await driver.async_read_values(link, inverter))
+                self.assertEqual(values["grid_power"], 221)
+                self.assertEqual(values["battery_current"], 100)
+                self.assertEqual(values["battery_power"], -16)
+            finally:
+                set_external_register_schema_roots(())
+
+    async def test_pv18_energy_pairs_and_rollover_are_not_unsigned_32_bit(self):
+        driver = MustPvPh18Driver()
+        target = ProbeTarget(1, 255, 4)
+        names = ("battery_charge", "battery_discharge", "grid_import", "grid_export",
+                 "load", "self_use", "pv_export", "grid_charge")
+        words = [1, 9999, 2, 0, 3, 5, 0, 0, 65535, 0, 0, 10000, 1, 65535, 2, 1]
+        link = FixtureTransport(registers=_must_registers() | {20001: 1800} | dict(enumerate(words, 25245)),
+                                command_responses=None, probe_target=target)
+        inverter = await driver.async_probe(link, target)
+        schema = load_register_schema(inverter.register_schema_name)
+        values = _full_values(await driver.async_read_values(link, inverter))
+        for name, expected in zip(names, (1999.9, 2000, 3000.5, 0, None, None, None, 2000.1), strict=True):
+            key = f"{name}_energy_total"
+            self.assertEqual(values.get(key), expected)
+            description = schema.measurement_description(key)
+            self.assertEqual((description.unit, description.state_class), ("kWh", "total_increasing"))
+        self.assertEqual(values["pv_energy_total"], 12034.5)
+        link._registers.update(dict(enumerate([0] * 16, 25245)))
+        empty = _full_values(await driver.async_read_values(link, inverter))
+        self.assertNotIn("grid_import_energy_total", empty)
+
+    async def test_energy_read_is_optional_scoped_and_backs_off(self):
+        driver = MustPvPh18Driver()
+        target = ProbeTarget(1, 255, 4)
+        state, reads = {}, []
+        for suffix in (1800, 3500):
+            link = FixtureTransport(registers=_must_registers() | {20001: suffix},
+                                    command_responses=None, probe_target=target)
+            inverter = await driver.async_probe(link, target)
+            session = driver._session(link, target)
+            original = session.read_registers
+
+            async def read(start, count, *, function):
+                if start == 25245:
+                    reads.append((start, count, function))
+                    raise ModbusError("exception_code:2")
+                return await original(start, count, function=function)
+
+            with patch.object(driver, "_session", return_value=session), patch.object(session, "read_registers", read):
+                for now in (0, 10, 300):
+                    result = await driver.async_read_values(link, inverter, runtime_state=state, now_monotonic=now)
+                    self.assertNotIn("grid_import_energy_total", result.values)
+                    self.assertEqual(result.values["battery_voltage"], 25.6)
+        self.assertEqual(reads, [(25245, 16, 3)] * 2)
+
     async def test_pv3300_identity_selects_override_without_changing_other_must_models(self) -> None:
         for prefix, suffix, schema, percent in (
             ("PV", 3300, "pv3300", 14),
             ("PV", 18, "base", 0.14),
-            ("PV", 1800, "base", 0.14),
+            ("PV", 1800, "base", 14),
             ("PH", 3300, "base", 0.14),
             ("EP", 3300, "base", 0.14),
             ("PV", 3500, "base", 0.14),
@@ -97,7 +290,8 @@ class MustPvPh18DriverTests(unittest.IsolatedAsyncioTestCase):
                     20000: int.from_bytes(prefix.encode(), "big"), 20001: suffix, 25216: 14,
                 }, command_responses=None, probe_target=target)
                 inverter = await driver.async_probe(transport, target)
-                self.assertEqual(inverter.register_schema_name, f"must_pv_ph18/{schema}.json")
+                registers_schema = "pv18" if prefix == "PV" and suffix == 1800 else schema
+                self.assertEqual(inverter.register_schema_name, f"must_pv_ph18/{registers_schema}.json")
                 self.assertEqual(inverter.profile_name, f"must_pv_ph18/{schema}.json")
                 self.assertEqual(inverter.capabilities, load_driver_profile(inverter.profile_name).capabilities)
                 values = _full_values(await driver.async_read_values(transport, inverter))
@@ -323,7 +517,7 @@ class MustPvPh18DriverTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(inverter.protocol_family, "must_pv_ph18")
         self.assertEqual(inverter.model_name, "MUST PV1800")
         self.assertEqual(inverter.variant_key, "pv_ph18")
-        self.assertEqual(inverter.register_schema_name, "must_pv_ph18/base.json")
+        self.assertEqual(inverter.register_schema_name, "must_pv_ph18/pv18.json")
 
     async def test_every_control_reads_back_a_current_value(self) -> None:
         # The control registers are sparse; the read blocks must be gap-free so

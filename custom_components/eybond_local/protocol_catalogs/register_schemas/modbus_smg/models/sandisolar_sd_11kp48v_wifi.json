@@ -1,5 +1,21 @@
 {
-  "extends": "../protocols/communication_protocol_4.json",
+  "extends": "../protocols/communication_protocol_4_outputs.json",
   "schema_key": "modbus_smg_sandisolar_sd_11kp48v_wifi",
-  "title": "Sandisolar SD 11KP48V WIFI Register Schema"
+  "title": "Sandisolar SD 11KP48V WIFI Register Schema",
+  "spec_sets": {
+    "supplemental": [
+      {"key": "output2_voltage", "register": 384, "signed": true, "divisor": 10, "unavailable_values": [-1, -32768]},
+      {"key": "output2_current", "register": 385, "signed": true, "divisor": 10, "unavailable_values": [-1, -32768]},
+      {"key": "output2_power", "register": 386, "signed": true, "unavailable_values": [-1, -32768]},
+      {"key": "output2_va", "register": 387, "signed": true, "unavailable_values": [-1, -32768]},
+      {"key": "output2_load_percent", "register": 388, "signed": true, "unavailable_values": [-1, -32768]}
+    ]
+  },
+  "measurement_descriptions": [
+    {"key": "output2_voltage", "name": "Output 2 Voltage", "unit": "V", "device_class": "voltage", "state_class": "measurement"},
+    {"key": "output2_current", "name": "Output 2 Current", "unit": "A", "device_class": "current", "state_class": "measurement"},
+    {"key": "output2_power", "name": "Output 2 Power", "unit": "W", "device_class": "power", "state_class": "measurement"},
+    {"key": "output2_va", "name": "Output 2 Apparent Power", "unit": "VA", "device_class": "apparent_power", "state_class": "measurement"},
+    {"key": "output2_load_percent", "name": "Output 2 Load Percent", "unit": "%", "state_class": "measurement", "icon": "mdi:gauge"}
+  ]
 }

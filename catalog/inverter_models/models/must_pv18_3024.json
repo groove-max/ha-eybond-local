@@ -17,6 +17,12 @@
         "must_pv18_3024"
       ],
       "known_firmware": []
+    },
+    {
+      "variant_key": "must_pv18_short",
+      "label": "Short PV18 marker (common telemetry)",
+      "device_descriptor_keys": ["must_pv18_short"],
+      "known_firmware": []
     }
   ],
   "validation": {
@@ -29,6 +35,8 @@
     "smartess_control_surface": "cloud_catalog",
     "vendor_register_map": "partial",
     "notes": [
+      "The numeric PV1800 map also reads grid apparent and reactive power. The PV charger's battery voltage is a separate diagnostic reading, not a replacement for battery voltage.",
+      "The numeric PV1800 marker is shared by multiple models. It uses whole-percent load, import-positive grid power and eight optional energy counters (25245–25260, FC03) in kWh. Compare counters with the display before using them for energy accounting. The short PV18 marker retains the common map.",
       "Runtime support uses the MUST PH RS485 map (v1.4.3 and v1.4.15 xlsx, cross-checked against the third-party implementation), with per-control read-back over gap-free register blocks.",
       "All 27 controls are document-backed but locally unverified, available only in Full Control. Presence in the SmartESS cloud settings catalog is not a local hardware write test; the former tested flags for 20 cloud-visible fields were withdrawn.",
       "The register map is documentary; hardware write confirmation is still pending a tester report. The inverter validates its own writes, so a register that is absent or locked self-disables via the write-failure block."

@@ -33,7 +33,6 @@
   },
   "spec_sets": {
     "live": [
-      {"key": "pv_temperature", "register": 228, "signed": true, "unavailable_values": [-1]},
       {"key": "lcd_battery_icon", "register": 231, "bitmask": "0x0400", "enum_table": "lcd_icon", "unavailable_values": [65535]},
       {"key": "lcd_pv_icon", "register": 231, "bitmask": "0x0800", "enum_table": "lcd_icon", "unavailable_values": [65535]},
       {"key": "lcd_grid_icon", "register": 231, "bitmask": "0x1000", "enum_table": "lcd_icon", "unavailable_values": [65535]},
@@ -45,9 +44,6 @@
       {"key": "float_charge_wait_time", "register": 330},
       {"key": "automatic_mains_output_enabled", "enum_table": "auto_output_1972"},
       {"key": "lithium_auto_activation", "register": 339, "enum_table": "enabled_disabled"},
-      {"key": "low_dc_protection_soc_ac_mode", "register": 341},
-      {"key": "low_dc_recovery_soc_ac_mode", "register": 342},
-      {"key": "op1_offgrid_soc_protection", "register": 343},
       {"key": "battery_low_cutoff_soc", "register": 344},
       {"key": "max_discharge_current_protection", "register": 351},
       {"key": "op1_offgrid_battery_low_voltage", "register": 352, "divisor": 10},
@@ -63,9 +59,6 @@
     {"key": "pv_temperature", "name": "PV Module Temperature", "unit": "°C", "device_class": "temperature", "state_class": "measurement", "enabled_default": false},
     {"key": "float_charge_wait_time", "name": "Float Charge Wait Time", "unit": "min", "diagnostic": true, "live": false, "enabled_default": false},
     {"key": "lithium_auto_activation", "name": "Lithium Auto Activation", "diagnostic": true, "live": false, "enabled_default": false},
-    {"key": "low_dc_protection_soc_ac_mode", "name": "Low DC Protection SOC in AC Mode", "unit": "%", "diagnostic": true, "live": false, "enabled_default": false},
-    {"key": "low_dc_recovery_soc_ac_mode", "name": "Low DC Recovery SOC in AC Mode", "unit": "%", "diagnostic": true, "live": false, "enabled_default": false},
-    {"key": "op1_offgrid_soc_protection", "name": "OP1 Off-Grid SOC Protection", "unit": "%", "diagnostic": true, "live": false, "enabled_default": false},
     {"key": "battery_low_cutoff_soc", "name": "Battery Low Cut-Off SOC", "unit": "%", "diagnostic": true, "live": false, "enabled_default": false},
     {"key": "max_discharge_current_protection", "name": "Maximum Discharge Current Protection", "unit": "A", "diagnostic": true, "live": false, "enabled_default": false},
     {"key": "op1_offgrid_battery_low_voltage", "name": "OP1 Off-Grid Battery Low Voltage", "unit": "V", "diagnostic": true, "live": false, "enabled_default": false},

@@ -150,7 +150,7 @@ class CatalogIdentityProbeTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(
             probe.match.entry.binding.register_schema_name,
-            "modbus_smg/protocols/communication_protocol_4.json",
+            "modbus_smg/protocols/communication_protocol_4_outputs.json",
         )
         self.assertEqual(probe.layout_code, 4)
         self.assertEqual(probe.model_code, 0x8401)

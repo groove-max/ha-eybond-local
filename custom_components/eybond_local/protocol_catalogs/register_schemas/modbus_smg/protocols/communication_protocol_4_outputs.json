@@ -1,0 +1,37 @@
+{
+  "extends": "./communication_protocol_4.json",
+  "schema_key": "modbus_smg_protocol_4_outputs",
+  "title": "Protocol 4 (1990) — separate primary output and total",
+  "spec_sets": {
+    "supplemental": [
+      {"key": "output1_current", "register": 347, "signed": true, "divisor": 10, "unavailable_values": [-1, -32768]},
+      {"key": "output1_power", "register": 348, "signed": true, "unavailable_values": [-1, -32768]},
+      {"key": "output1_va", "register": 349, "signed": true, "unavailable_values": [-1, -32768]},
+      {"key": "output1_load_percent", "register": 350}
+    ],
+    "config": [
+      {"key": "secondary_output_permission", "register": 609, "enum_map": {"0": "Prohibited", "1": "Allowed"}, "word_range": [0, 1]},
+      {"key": "active_output_priority", "register": 605, "enum_map": {"1": "SUB", "2": "SBU", "3": "SUF"}, "unavailable_values": [0, 65535]},
+      {"key": "active_charging_priority", "register": 636, "enum_map": {"1": "SOF", "2": "SNU", "3": "OSO", "4": "SOR"}, "unavailable_values": [0, 65535]},
+      {"key": "secondary_output_priority_start_time", "register": 603, "combine": "hhmm"},
+      {"key": "secondary_output_priority_end_time", "register": 604, "combine": "hhmm"},
+      {"key": "secondary_charging_priority_start_time", "register": 634, "combine": "hhmm"},
+      {"key": "secondary_charging_priority_end_time", "register": 635, "combine": "hhmm"},
+      {"key": "op1_offgrid_low_voltage_protection", "register": 645, "divisor": 10, "unavailable_values": [0, 65535]}
+    ]
+  },
+  "measurement_descriptions": [
+    {"key": "secondary_output_permission", "name": "Output 2 Permission", "icon": "mdi:power-socket", "diagnostic": true, "live": false, "enabled_default": false},
+    {"key": "output1_current", "name": "Output 1 Current", "unit": "A", "device_class": "current", "state_class": "measurement"},
+    {"key": "output1_power", "name": "Output 1 Power", "unit": "W", "device_class": "power", "state_class": "measurement"},
+    {"key": "output1_va", "name": "Output 1 Apparent Power", "unit": "VA", "device_class": "apparent_power", "state_class": "measurement"},
+    {"key": "output1_load_percent", "name": "Output 1 Load Percent", "unit": "%", "state_class": "measurement", "icon": "mdi:gauge"},
+    {"key": "active_output_priority", "name": "Active Output Priority", "icon": "mdi:transmission-tower"},
+    {"key": "active_charging_priority", "name": "Active Charging Priority", "icon": "mdi:battery-charging"},
+    {"key": "secondary_output_priority_start_time", "name": "Secondary Output Priority Start Time", "icon": "mdi:clock-start", "diagnostic": true, "live": false, "enabled_default": false},
+    {"key": "secondary_output_priority_end_time", "name": "Secondary Output Priority End Time", "icon": "mdi:clock-end", "diagnostic": true, "live": false, "enabled_default": false},
+    {"key": "secondary_charging_priority_start_time", "name": "Secondary Charging Priority Start Time", "icon": "mdi:clock-start", "diagnostic": true, "live": false, "enabled_default": false},
+    {"key": "secondary_charging_priority_end_time", "name": "Secondary Charging Priority End Time", "icon": "mdi:clock-end", "diagnostic": true, "live": false, "enabled_default": false},
+    {"key": "op1_offgrid_low_voltage_protection", "name": "OP1 Off-Grid Low Voltage Protection", "unit": "V", "device_class": "voltage", "diagnostic": true, "live": false, "enabled_default": false}
+  ]
+}

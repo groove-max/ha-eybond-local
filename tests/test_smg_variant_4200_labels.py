@@ -35,7 +35,11 @@ class SmgVariant4200LabelTests(unittest.IsolatedAsyncioTestCase):
         schema = load_register_schema(PROFILE)
         before = {s.key: s for s in base.spec_set("config")}
         after = {s.key: s for s in schema.spec_set("config")}
-        self.assertEqual(before.keys(), after.keys())
+        self.assertEqual(after.keys() - before.keys(), {
+            "low_dc_protection_soc_ac_mode", "low_dc_recovery_soc_ac_mode", "op1_offgrid_soc_protection",
+            "lithium_auto_activation",
+        })
+        self.assertTrue(before.keys() <= after.keys())
         self.assertEqual(len(before), 30)
         # Existing model enum tables already customize some other base specs.
         # Compare against the original config definitions with those tables,

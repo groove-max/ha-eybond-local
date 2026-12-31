@@ -1,5 +1,5 @@
 {
-  "extends": "../base.json",
+  "extends": "../protocols/communication_protocol_11.json",
   "schema_key": "modbus_smg_smg_variant_4200",
   "title": "SMG family 4200 variant register schema",
   "driver_key": "modbus_smg",
@@ -51,6 +51,7 @@
     }
   },
   "blocks": [
+    {"key": "op2_permission", "start": 354, "count": 1},
     {
       "key": "learned_battery_type",
       "start": 322,
@@ -79,6 +80,7 @@
   ],
   "spec_sets": {
     "config": [
+      {"key": "lithium_auto_activation", "register": 339, "enum_table": "lithium_auto_activation", "word_range": [0, 1]},
       {
         "key": "battery_type",
         "register": 322,
@@ -124,7 +126,8 @@
       },
       {
         "key": "battery_low_cutoff_soc",
-        "register": 344
+        "register": 344,
+        "word_range": [0, 100]
       },
       {
         "key": "max_discharge_current_protection",
@@ -145,5 +148,12 @@
         "enum_table": "output2_allow_output"
       }
     ]
-  }
+  },
+  "measurement_descriptions": [
+    {"key": "lithium_auto_activation", "name": "Lithium Auto Activation", "diagnostic": true, "live": false, "enabled_default": false},
+    {"key": "battery_low_cutoff_soc", "name": "Battery Low Cut-Off SOC", "unit": "%", "diagnostic": true, "live": false, "enabled_default": false},
+    {"key": "max_discharge_current_protection", "name": "Maximum Discharge Current Protection", "unit": "A", "diagnostic": true, "live": false, "enabled_default": false},
+    {"key": "op1_offgrid_battery_low_voltage", "name": "OP1 Off-Grid Battery Low Voltage", "unit": "V", "device_class": "voltage", "diagnostic": true, "live": false, "enabled_default": false},
+    {"key": "op2_overload_warning_percent", "name": "OP2 Overload Warning", "unit": "%", "diagnostic": true, "live": false, "enabled_default": false}
+  ]
 }

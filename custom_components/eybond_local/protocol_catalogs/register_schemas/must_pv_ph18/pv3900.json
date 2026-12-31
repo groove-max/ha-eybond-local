@@ -1,11 +1,20 @@
 {
   "extends": "must_pv_ph18/base.json",
   "schema_key": "must_pv3900",
-  "title": "MUST PV3900 telemetry (common map + optional BMS block)",
+  "title": "MUST PV3900 telemetry (optional second MPPT and BMS)",
   "blocks": [
+    {"key": "pv2", "start": 16205, "count": 4},
     {"key": "bms", "start": 109, "count": 5}
   ],
   "spec_sets": {
+    "runtime": [
+      {"key": "pv_charging_power", "word_range": [0, 32766]}
+    ],
+    "pv2": [
+      {"key": "pv2_input_voltage", "register": 16205, "signed": true, "divisor": 10},
+      {"key": "pv2_input_current", "register": 16207, "signed": true, "divisor": 10},
+      {"key": "pv2_input_power", "register": 16208, "signed": true}
+    ],
     "bms": [
       {"key": "bms_battery_voltage", "register": 109, "divisor": 10},
       {"key": "bms_battery_current", "register": 110, "signed": true, "divisor": 10},
@@ -14,6 +23,12 @@
     ]
   },
   "measurement_descriptions": [
+    {"key": "pv_input_voltage", "name": "PV1 Voltage"},
+    {"key": "pv_input_current", "name": "PV1 Charger Current"},
+    {"key": "pv1_input_power", "name": "PV1 Charger Power", "unit": "W", "device_class": "power", "state_class": "measurement"},
+    {"key": "pv2_input_voltage", "name": "PV2 Voltage", "unit": "V", "device_class": "voltage", "state_class": "measurement"},
+    {"key": "pv2_input_current", "name": "PV2 Charger Current", "unit": "A", "device_class": "current", "state_class": "measurement"},
+    {"key": "pv2_input_power", "name": "PV2 Charger Power", "unit": "W", "device_class": "power", "state_class": "measurement"},
     {"key": "battery_soc", "name": "Battery State of Charge", "unit": "%", "device_class": "battery", "state_class": "measurement"},
     {"key": "bms_battery_voltage", "name": "BMS Battery Voltage", "unit": "V", "device_class": "voltage", "state_class": "measurement", "diagnostic": true},
     {"key": "bms_battery_current", "name": "BMS Battery Current", "unit": "A", "device_class": "current", "state_class": "measurement", "diagnostic": true},

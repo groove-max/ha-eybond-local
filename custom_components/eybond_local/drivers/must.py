@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-from ..poll_policy import PollPolicy
-
-
-from typing import Any
+from dataclasses import replace
 import time
+from typing import Any
 
 from ..metadata.compiled_detection_catalog import load_compiled_detection_catalog
 from ..metadata.device_catalog_loader import resolve_support_capture_policy
@@ -14,6 +12,7 @@ from ..metadata.detection_decision_tree import evaluate_detection_decision_tree_
 from ..metadata.profile_loader import load_driver_profile
 from ..metadata.register_schema_loader import load_register_schema
 from ..models import DetectedInverter, ProbeTarget
+from ..poll_policy import PollPolicy
 from ..payload.modbus import ModbusError, ModbusSession
 from ..payload.register_decode import decode_ascii_word, read_spec_set_values
 from .base import InverterDriver
@@ -26,6 +25,7 @@ from .local_register_evidence import (
 from .read_result import DriverReadMode, DriverReadResult
 from .modbus_write_error import ModbusWriteErrorMixin
 from .must_bms import async_read_bms
+from .must_optional import optional_blocks, read_optional
 from .capability_codec import (
     decode_capability_value,
     encode_capability_words,
@@ -35,6 +35,7 @@ from .capability_codec import (
 
 _MODEL_PREFIXES = ("PV", "PH", "EP")
 _BMS_DIAGNOSTIC_TIMEOUT_SECONDS = 3.0
+_PV2_DIAGNOSTIC_TIMEOUT_SECONDS = 3.0
 
 
 class MustPvPh18Driver(ModbusWriteErrorMixin, InverterDriver):
@@ -156,7 +157,11 @@ class MustPvPh18Driver(ModbusWriteErrorMixin, InverterDriver):
             inverter.register_schema_name or self.register_schema_name
         )
         session = self._session(transport, inverter.probe_target)
-        values = await read_spec_set_values(session, schema, ascii_style="model")
+        # A local override may still list PV2 in runtime (#125). Keep a single
+        # bounded read, even when both the overlay and built-in specs exist.
+        optional = optional_blocks(schema)
+        core = replace(schema, blocks=tuple(b for b in schema.blocks if b not in optional)) if optional else schema
+        values = await read_spec_set_values(session, core, ascii_style="model")
 
         if "pv_generation_sum_high" in values and "pv_generation_sum_low" in values:
             # PH/PV Modbus 1.4.15: 15217 is in 1000 kWh, 15218 in 0.1 kWh.
@@ -169,14 +174,25 @@ class MustPvPh18Driver(ModbusWriteErrorMixin, InverterDriver):
         if "model_prefix" in values and "model_suffix" in values:
             values["model_number"] = f"{values['model_prefix']}{values['model_suffix']}"
         diagnostics = {}
+        optional_session = self._session(transport, inverter.probe_target, retry_reads=False) if optional else None
+        for block in optional:
+            result, timed_out = await read_optional(
+                optional_session, transport, inverter, schema, block,
+                runtime_state if runtime_state is not None else {}, now, values,
+            )
+            diagnostics.update(result)
+            if timed_out:
+                # One timeout per poll. During backoff, try the other windows.
+                break
         # The optional BMS read is declared by the schema (PV3300, PV3900), not
         # by the model name, so other MUST models never send the extra read.
         if _supports_bms_read(schema):
-            bms_values, diagnostics = await async_read_bms(
+            bms_values, bms_diagnostics = await async_read_bms(
                 session, transport, inverter, schema,
                 runtime_state if runtime_state is not None else {},
                 lambda: now + max(0, time.monotonic() - started),
             )
+            diagnostics.update(bms_diagnostics)
             values.update(bms_values)
         return DriverReadResult(values=values, mode=DriverReadMode.FULL, diagnostics=diagnostics)
 
@@ -273,12 +289,23 @@ class MustPvPh18Driver(ModbusWriteErrorMixin, InverterDriver):
                     source="PH/PV Modbus 1.4.3 and protocol 1916 current registers",
                     purpose="support_only_zero_bulk_current_single_read_comparison",
                 )
+        if any(block.key == "pv2" for block in optional_blocks(schema)):
+            evidence["pv2_read_diagnostics"] = await capture_support_reads(
+                self._session(transport, inverter.probe_target, retry_reads=False),
+                ((16205, 4, "pv2"),),
+                timeout_seconds=_PV2_DIAGNOSTIC_TIMEOUT_SECONDS,
+                source="Manufacturer protocol 6422 (1916), FC03 second charger",
+                purpose="support_only_second_charger_availability",
+            )
         if _supports_bms_read(schema):
             # The vendor's 6422/1916 map describes a separate optional BMS
             # window (voltage/current/temperature/reserved/SOC). Keep the raw
             # diagnostic read independently bounded, even during runtime backoff.
             current_status = evidence.get("current_read_diagnostics", {}).get("status", "completed")
-            if current_status == "completed":
+            pv2_status = evidence.get("pv2_read_diagnostics", {}).get("status", "completed")
+            if pv2_status != "completed":
+                evidence["bms_read_diagnostics"] = {"status": "skipped_after_pv2_read_failure"}
+            elif current_status == "completed":
                 evidence["bms_read_diagnostics"] = await capture_support_reads(
                     session,
                     ((109, 5, "bms_soc_candidate"),),
@@ -316,11 +343,12 @@ class MustPvPh18Driver(ModbusWriteErrorMixin, InverterDriver):
         )
 
     @staticmethod
-    def _session(transport, target: ProbeTarget) -> ModbusSession:
+    def _session(transport, target: ProbeTarget, *, retry_reads: bool = True) -> ModbusSession:
         return ModbusSession(
             transport,
             route=target.link_route,
             slave_id=target.payload_address,
+            retry_reads=retry_reads,
         )
 
 
@@ -338,9 +366,11 @@ def _must_default_schema_name() -> str:
 
 def _support_capture_ranges(schema_name: str) -> tuple[tuple[int, int], ...]:
     schema = load_register_schema(schema_name)
-    # BMS evidence has its own deadline and failure record below; never merge
-    # it into the mandatory/core capture or read it twice during one export.
-    planned = [(block.start, block.count) for block in schema.blocks if block.key != "bms"]
+    # BMS and the second charger have independent deadlines. Counters are
+    # already part of the existing broad support window and merge into it.
+    extra = optional_blocks(schema)
+    planned = [(block.start, block.count) for block in schema.blocks
+               if block.key != "bms" and not (block.key == "pv2" and block in extra)]
     planned.extend(_support_capture_policy().ranges)
     return _merge_capture_ranges(planned)
 

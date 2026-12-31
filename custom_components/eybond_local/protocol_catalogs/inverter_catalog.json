@@ -2084,7 +2084,7 @@
    "driver_key": "modbus_smg",
    "variant_key": "anenji_anj_11kw_48v_wifi_p_8401",
    "profile_name": "modbus_smg/models/anenji_anj_11kw_48v_wifi_p_8401.json",
-   "register_schema_name": "modbus_smg/protocols/communication_protocol_4.json",
+   "register_schema_name": "modbus_smg/protocols/communication_protocol_4_outputs.json",
    "tier": "full",
    "read_only": false,
    "support_capture_policy": "smg_anenji_11k"
@@ -2234,6 +2234,17 @@
    "tier": "full",
    "read_only": false,
    "default_for_driver": true,
+   "support_capture_policy": "must_pv_ph18"
+  },
+  {
+   "key": "must_pv18_full",
+   "protocol_key": "must_pv_ph18",
+   "driver_key": "must_pv_ph18",
+   "variant_key": "pv_ph18",
+   "profile_name": "must_pv_ph18/base.json",
+   "register_schema_name": "must_pv_ph18/pv18.json",
+   "tier": "full",
+   "read_only": false,
    "support_capture_policy": "must_pv_ph18"
   },
   {
@@ -3669,9 +3680,23 @@
    }
   },
   {
-   "entry_key": "must_pv18_3024",
+   "entry_key": "must_pv18_short",
    "surface_key": "must_pv_ph18_full",
-   "model_name": "MUST PV18-3024",
+   "model_name": "MUST PV18",
+   "priority": 220,
+   "anchors": [
+    {"key": "protocol.protocol_id", "equals": "MUST_PV_PH18"},
+    {"key": "identity.model_number", "equals": "PV18"}
+   ],
+   "provenance": {
+    "sources": ["Keep the short PV18 marker on the original map; only numeric 1800 was captured"],
+    "confidence": "family-compatible"
+   }
+  },
+  {
+   "entry_key": "must_pv18_3024",
+   "surface_key": "must_pv18_full",
+   "model_name": "MUST PV1800",
    "priority": 220,
    "anchors": [
     {
@@ -3680,10 +3705,7 @@
     },
     {
      "key": "identity.model_number",
-     "one_of": [
-      "PV18",
-      "PV1800"
-     ]
+     "equals": "PV1800"
     }
    ],
    "provenance": {
@@ -3691,6 +3713,8 @@
      "github:issue#5 MUST PV18-3024 user report",
      "support archives 2026-06-13/14: SmartESS protocol asset 02FF,0,0, and collector serial baudrate 19200-8-1-0",
      "private follow-up support archive: numeric PV1800 marker and framed EyeBond runtime path",
+     "PV1800 support captures and MUST PH RS485 1.4.15: counters at 25245–25260 (also in 09C4 and 1916)",
+     "github:issue#124 PV18-2012 ECO: whole-percent load and negative grid import, also observed on a 24 V PV1800",
      "third-party MUST PV/PH18 Modbus register map"
     ],
     "confidence": "third-party-map-with-support-archive"
@@ -3737,6 +3761,7 @@
    "provenance": {
     "sources": [
      "manufacturer protocol 6422 / 1916 BMS block",
+     "github:issue#125 Manyi 12 kW and 1916: FC03 16205–16208 second charger and computed total",
      "field capture: PV39-8048 TLV, PACE BMS on CAN, FC03 109-113 vs BMS app and SmartValue"
     ],
     "confidence": "documented-with-register-capture"

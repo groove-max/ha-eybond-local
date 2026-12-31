@@ -3,5 +3,13 @@
   "schema_key": "modbus_smg_anenji_anj_5kw_48v_wifi",
   "title": "ANENJI ANJ-5KW-48V-WIFI Register Schema",
   "driver_key": "modbus_smg",
-  "protocol_family": "modbus_smg"
+  "protocol_family": "modbus_smg",
+  "spec_sets": {
+    "live": [
+      {"key": "pv_temperature", "register": 228, "signed": true, "unavailable_values": [-1, -32768, 32767]}
+    ]
+  },
+  "measurement_descriptions": [
+    {"key": "pv_temperature", "name": "PV Temperature", "unit": "°C", "device_class": "temperature", "state_class": "measurement", "enabled_default": false}
+  ]
 }

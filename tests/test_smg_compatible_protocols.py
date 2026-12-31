@@ -207,6 +207,25 @@ class CompatibleProtocolReplayTests(unittest.IsolatedAsyncioTestCase):
         }
         self.assertEqual(write_starts, {345, 346, 347, 348, 434, 437})
 
+    async def test_1972_readbacks_use_existing_pages_and_do_not_promote_writes(self) -> None:
+        keys = ("pv_temperature", "low_dc_protection_soc_ac_mode",
+                "low_dc_recovery_soc_ac_mode", "op1_offgrid_soc_protection")
+        device = RecordingTransport(_issue_41_registers() | {228: 27, 341: 22, 342: 60, 343: 18})
+        inverter = await self.driver.async_probe(device, self.target)
+        self.assertTrue(set(keys).isdisjoint(c.key for c in inverter.capabilities))
+        device.requests.clear()
+        result = await self.driver.async_read_values(device, inverter)
+        self.assertEqual(tuple(result.values[k] for k in keys), (27, 22, 60, 18))
+        spans = [(int.from_bytes(p[2:4], "big"), int.from_bytes(p[4:6], "big")) for p in device.requests]
+        for address in (228, 341, 342, 343):
+            self.assertEqual(sum(start <= address < start + count for start, count in spans), 1)
+        device._registers.update({228: 65535, 341: 65535, 342: 101, 343: 100})
+        result = await self.driver.async_read_values(device, inverter)
+        self.assertIsNone(result.values["pv_temperature"])
+        self.assertIsNone(result.values["low_dc_protection_soc_ac_mode"])
+        self.assertIsNone(result.values["low_dc_recovery_soc_ac_mode"])
+        self.assertEqual(result.values["op1_offgrid_soc_protection"], 100)
+
     async def test_undocumented_numbers_do_not_reuse_a_lower_protocol_map(self) -> None:
         for protocol in (0, 7, 8, 9, 10, 12, 255, 65535):
             with self.subTest(protocol=protocol):
@@ -239,6 +258,43 @@ class CompatibleProtocolReplayTests(unittest.IsolatedAsyncioTestCase):
                 if expected == "anenji_op2_6200":
                     self.assertEqual(inverter.profile_name, "modbus_smg/models/anenji_op2_6200.json")
                 self.assertTrue(any(c.tested for c in inverter.capabilities))
+
+    async def test_1972_thresholds_and_distinct_op2_permission_capture(self) -> None:
+        for model in (0x7801, 0x7803, 0x7903, 0x7904):
+            with self.subTest(model=model):
+                registers = _w_pro_registers() | {
+                    171: model, 643: 6200 if model >= 0x7900 else 4200,
+                    339: 1, 341: 22, 342: 35, 343: 16, 344: 10, 351: 160, 352: 244, 353: 80, 354: 1,
+                }
+                device = RecordingTransport(registers)
+                inverter = await self.driver.async_probe(device, self.target)
+                device.requests.clear()
+                values = (await self.driver.async_read_values(device, inverter)).values
+                if model in (0x7801, 0x7803):
+                    self.assertEqual(values["lithium_auto_activation"], "Enabled")
+                    self.assertEqual(values["battery_low_cutoff_soc"], 10)
+                    self.assertEqual(values["max_discharge_current_protection"], 160)
+                    self.assertEqual(values["op1_offgrid_battery_low_voltage"], 24.4)
+                    self.assertEqual(values["op2_overload_warning_percent"], 80)
+                    for address in (344, 351, 352, 353):
+                        self.assertEqual(sum(
+                            0 <= address - int.from_bytes(p[2:4], "big") < int.from_bytes(p[4:6], "big")
+                            for p in device.requests
+                        ), 1)
+                    device._registers.update({344: 101, 351: 65535})
+                    missing = (await self.driver.async_read_values(device, inverter)).values
+                    self.assertIsNone(missing["battery_low_cutoff_soc"])
+                    self.assertIsNone(missing["max_discharge_current_protection"])
+                if model == 0x7903:
+                    self.assertEqual(values["low_dc_protection_soc_grid_mode"], 22)
+                    self.assertEqual(values["solar_battery_utility_return_soc_threshold"], 35)
+                    self.assertEqual(values["low_dc_cutoff_soc"], 16)
+                    self.assertNotIn("op1_offgrid_soc_protection", values)
+                evidence = await self.driver.async_capture_support_evidence(device, inverter)
+                windows = [(item["start"], item["count"]) for item in evidence["captured_ranges"]
+                           if item["start"] <= 354 < item["start"] + item["count"]]
+                self.assertEqual(windows, [] if model == 0x7904 else [(354, 1)])
+                self.assertTrue(all(p[1] == 3 for p in device.requests))
 
     async def test_w_pro_30723_independent_outputs_and_read_boundaries(self) -> None:
         # Issue #113: FC03 with OP2 off, then at low and higher load.
@@ -289,7 +345,7 @@ class CompatibleProtocolReplayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tuple(values[k] for k in totals), (235, 5.2, 1061, 1222, 29))
         device.requests.clear()
         await self.driver.async_capture_support_evidence(device, inverter)
-        self.assertEqual(extension_reads(), groups)
+        self.assertEqual(extension_reads(), [*groups, (354, 1)])
 
     async def test_w_pro_program_43_uses_exact_fc16_and_observed_state(self) -> None:
         device = RecordingTransport(_w_pro_registers())

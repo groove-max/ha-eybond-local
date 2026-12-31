@@ -28,13 +28,26 @@
       "8": "LiB"
     }
   },
+  "blocks": [
+    {"key": "op2_permission", "start": 354, "count": 1}
+  ],
   "spec_sets": {
+    "config": [
+      {"key": "lithium_auto_activation", "register": 339, "enum_table": "enabled_disabled", "word_range": [0, 1]}
+    ],
+    "runtime": [
+      {"key": "battery_low_cutoff_soc", "register": 344, "word_range": [0, 100]},
+      {"key": "max_discharge_current_protection", "register": 351}
+    ],
     "supplemental": [
       {"key": "op1_offgrid_battery_low_voltage", "register": 352, "divisor": 10},
       {"key": "op2_overload_warning_percent", "register": 353}
     ]
   },
   "measurement_descriptions": [
+    {"key": "lithium_auto_activation", "name": "Lithium Auto Activation", "diagnostic": true, "live": false, "enabled_default": false},
+    {"key": "battery_low_cutoff_soc", "name": "Battery Low Cut-Off SOC", "unit": "%", "diagnostic": true, "live": false, "enabled_default": false},
+    {"key": "max_discharge_current_protection", "name": "Maximum Discharge Current Protection", "unit": "A", "diagnostic": true, "live": false, "enabled_default": false},
     {"key": "op1_offgrid_battery_low_voltage", "name": "OP1 Off-Grid Battery Low Voltage", "unit": "V", "diagnostic": true, "live": false, "enabled_default": false},
     {"key": "op2_overload_warning_percent", "name": "OP2 Overload Warning", "unit": "%", "diagnostic": true, "live": false, "enabled_default": false}
   ]

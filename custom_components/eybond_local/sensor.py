@@ -32,6 +32,7 @@ from .derived_energy import (
     derived_energy_descriptions_for_keys,
     derived_energy_entity_descriptions_for_keys,
 )
+from .drivers.must_optional import PV_CHANNEL_KEYS
 from .drivers.registry import binary_sensors_for_runtime, measurements_for_runtime
 from .energy import CyclingEnergyAccumulator, EnergyAccumulator
 from .models import MeasurementDescription
@@ -212,7 +213,39 @@ async def async_setup_entry(
 ) -> None:
     """Create all known sensor entities."""
 
-    setup_measurement_entities(entry, async_add_entities, _sensor_entities)
+    def build(current_entry, driver, inverter, has_identity):
+        entities = _sensor_entities(current_entry, driver, inverter, has_identity)
+        if getattr(inverter, "register_schema_name", "") != "must_pv_ph18/pv3900.json":
+            return entities
+        # Some single-MPPT units report the same model. Don't create a bank
+        # of unavailable PV2 entities, even when HA starts before sunrise.
+        coordinator = current_entry.runtime_data
+        pending = [
+            entity for entity in entities if isinstance(entity, EybondValueSensor)
+            and entity._description.key in PV_CHANNEL_KEYS
+        ]
+        if not pending:
+            return entities
+
+        def ready():
+            snapshot = coordinator.data
+            return (snapshot is not None and snapshot.connected
+                    and snapshot.runtime_value("pv2_input_power") is not None)
+
+        if ready():
+            return entities
+
+        @callback
+        def add_channels():
+            if pending and coordinator.can_add_live_entities and ready():
+                additions = pending.copy()
+                pending.clear()
+                async_add_entities(additions)
+
+        current_entry.async_on_unload(coordinator.async_add_listener(add_channels))
+        return [entity for entity in entities if entity not in pending]
+
+    setup_measurement_entities(entry, async_add_entities, build)
 
 
 def _sensor_entities(entry, driver, inverter, has_inverter_identity):

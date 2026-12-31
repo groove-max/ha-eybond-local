@@ -11,7 +11,7 @@
   "variants": [
     {
       "variant_key": "pv3900",
-      "label": "PV3900 common MUST map with optional BMS block",
+      "label": "PV3900 with optional BMS and second MPPT",
       "device_descriptor_keys": [
         "must_pv3900"
       ],
@@ -28,7 +28,7 @@
     "smartess_control_surface": "cloud_catalog",
     "vendor_register_map": "partial",
     "notes": [
-      "Keeps the common MUST PV/PH18 profile, register map and telemetry conventions; only the optional BMS block (109-113) is added.",
+      "The 1916 map and a Manyi 12 kW report (#125) agree on the second charger (16205–16208). Separate channel readings appear after a valid second input is observed. PV power and estimated energy then use both chargers. Both currents are charger currents, not panel currents.",
       "Controls inherit the document-backed MUST surface, all untested, available only in Full Control. The reporting unit runs in Read only mode."
     ]
   },

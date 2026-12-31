@@ -27,6 +27,7 @@
     "smartess_control_surface": "cloud_catalog",
     "vendor_register_map": "documented",
     "notes": [
+      "Protocol 11 exposes PV temperature, the AC-mode protection and recovery SOC thresholds and the off-grid output 1 SOC threshold as readings. This does not enable new writes.",
       "The Anenji W-Pro in #113 uses the same Protocol 11 / 30723 / 4200 W profile. The owner confirmed all nine output readings, OP1 cutoff voltage (31), OP2 state (43) and OP2 cutoff readback (29). OP2 overload warning (47) remains an optional diagnostic.",
       "Binds a model-specific full-control surface over the documented classic SMG RS232 V1 map (no longer the read-only family fallback). Hardware-tested controls are visible in the default control mode; unverified controls stay full-control only.",
       "A tester confirmed earlier controls on hardware (2026-07-05). This does not establish write support for the newer OP1 and OP2 controls."

@@ -21,8 +21,8 @@ from custom_components.eybond_local.telemetry import TypedTelemetryFrame, fold_d
 from synthetic import SYNTHETIC_COLLECTOR_IP, SYNTHETIC_COLLECTOR_PN, SYNTHETIC_SERVER_IP
 
 
-@pytest.mark.parametrize("upgrade", [False, True])
-async def test_must_power_and_energy_setup_upgrade_reload(hass, fake_runtime, monkeypatch, upgrade):
+@pytest.mark.parametrize(("upgrade", "suffix"), [(False, 3300), (True, 3300), (True, 1800), (True, 3900)])
+async def test_must_power_and_energy_setup_upgrade_reload(hass, fake_runtime, monkeypatch, upgrade, suffix):
     from conftest import FakeRuntimeManager
     from custom_components.eybond_local import sensor as sensor_platform
 
@@ -36,9 +36,15 @@ async def test_must_power_and_energy_setup_upgrade_reload(hass, fake_runtime, mo
         register: 0
         for start, count in _support_capture_ranges("must_pv_ph18/base.json")
         for register in range(start, start + count)
-    } | {20000: int.from_bytes(b"PV", "big"), 20001: 3300,
+    } | {20000: int.from_bytes(b"PV", "big"), 20001: suffix,
+         25249: 1, 25250: 23,
+         15206: 273, 15220: 14, 15221: 26,
+         25203: 6000, 25218: 125, 25219: 710, 25222: 65536 - 75, 25235: 31, 25238: 1,
          25213: 65049, 25215: 0, 15217: 0, 15218: 1, 15219: 39,
          25210: 12, 25211: 13, 25212: 14}
+
+    if suffix == 3900:
+        registers.update({15208: 1950, 16205: 0, 16206: 530, 16207: 0, 16208: 0})
 
     class ReadOnlyTransport(FixtureTransport):
         async def async_send_payload(self, payload, *, route):
@@ -51,14 +57,19 @@ async def test_must_power_and_energy_setup_upgrade_reload(hass, fake_runtime, mo
     assert inverter is not None
 
     def seed_binding(self, driver, binding):
-        assert binding.register_schema_name == "must_pv_ph18/pv3300.json"
+        expected_schema = {3300: "pv3300", 1800: "pv18", 3900: "pv3900"}[suffix]
+        assert binding.register_schema_name == f"must_pv_ph18/{expected_schema}.json"
         self.initial_binding = binding
 
     async def refresh(self, *, poll_interval=None):
         # Use the actual persisted startup binding when present, not a fresh
         # test probe that would hide a stale pre-upgrade schema in entry.options.
         binding = getattr(self, "initial_binding", inverter)
-        read = await driver.async_read_values(transport, binding)
+        if not hasattr(self, "must_state"):
+            self.must_state = {}
+        read = await driver.async_read_values(
+            transport, binding, runtime_state=self.must_state, now_monotonic=now.timestamp()
+        )
         frame = project_canonical_telemetry(fold_driver_telemetry(
             TypedTelemetryFrame.empty(), driver_key=driver.key, values=read.values, replace=True,
         ))
@@ -139,6 +150,79 @@ async def test_must_power_and_energy_setup_upgrade_reload(hass, fake_runtime, mo
     def sensor_id(key):
         return registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_{key}")
 
+    model_fields = {
+        1800: {"grid_va": (125, "VA"), "grid_reactive_power": (-75, "var")},
+        3300: {"output_va": (710, "VA")},
+    }
+    for model, fields in model_fields.items():
+        for key, (reading, unit) in fields.items():
+            if suffix != model:
+                assert sensor_id(key) is None
+                continue
+            state = hass.states.get(sensor_id(key))
+            assert float(state.state) == reading
+            assert state.attributes["unit_of_measurement"] == unit
+            assert state.attributes["state_class"] == "measurement"
+    assert bool(sensor_id("inverter_rated_power")) == (suffix in (1800, 3300))
+    assert bool(sensor_id("grid_relay_state")) == (suffix == 3300)
+    if suffix == 3300:
+        assert hass.states.get(sensor_id("grid_relay_state")).state == "Connected"
+        for key in ("dc_heatsink_temperature", "pv_operating_hour", "pv_operating_minute"):
+            assert registry.async_get(sensor_id(key)).disabled
+    if suffix == 1800:
+        assert registry.async_get(sensor_id("pv_charger_battery_voltage")).disabled
+
+    if suffix == 3900:
+        assert sensor_id("pv2_input_power") is None
+        assert float(hass.states.get(sensor_id("pv_power")).state) == 1950
+        now += timedelta(days=1)
+        transport._registers.update({16205: 3681, 16207: 357, 16208: 1890, 25215: 3000, 25273: 840})
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        for key, value in {
+            "pv1_input_power": 1950, "pv2_input_voltage": 368.1, "pv2_input_current": 35.7,
+            "pv2_input_power": 1890, "pv_power": 3840, "pv_charging_power": 3840,
+            "pv_to_home_power": 3000, "pv_to_battery_power": 840,
+        }.items():
+            assert sensor_id(key) is not None, key
+            assert float(hass.states.get(sensor_id(key)).state) == value, key
+        channel = sensor_id("pv2_input_power")
+        now += timedelta(hours=1)
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        assert float(hass.states.get(sensor_id("estimated_pv_energy_daily")).state) == 3.84
+        del transport._registers[16208]
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        assert hass.states.get(channel).state == "unavailable"
+        assert hass.states.get(sensor_id("pv_power")).state == "unavailable"
+        transport._registers[16208] = 1890
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        assert sensor_id("pv2_input_power") == channel
+        assert float(hass.states.get(channel).state) == 1890
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()
+        return
+
+    if suffix == 1800:
+        uid = sensor_id("grid_import_energy_total")
+        assert uid is not None
+        for reload_entry in (False, True):
+            if reload_entry:
+                assert await hass.config_entries.async_reload(entry.entry_id)
+                await hass.async_block_till_done()
+            assert sensor_id("grid_import_energy_total") == uid
+            energy = hass.states.get(uid)
+            assert energy is not None and float(energy.state) == 1002.3
+            assert energy.attributes["unit_of_measurement"] == "kWh"
+            assert energy.attributes["state_class"] == "total_increasing"
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()
+        return
+    assert sensor_id("grid_import_energy_total") is None
     expected = {"output_power": 0, "ac_output_power": 0, "inverter_power": -487, "pv_energy_total": 0.1,
                 "output_current": 1.2, "ac_output_current": 1.3, "inverter_load_current": 1.4}
     identities = {key: sensor_id(key) for key in expected}
@@ -229,7 +313,7 @@ async def test_must_power_and_energy_setup_upgrade_reload(hass, fake_runtime, mo
 
 
 @pytest.mark.parametrize(("section", "key", "value"), [
-    ("data", "detected_model", "MUST PV1800"),
+    ("data", "detected_model", "MUST PV1801"),
     ("data", "detected_driver", "modbus_smg"),
     ("data", "detection_confidence", "medium"),
     ("options", "driver_hint", "pi30"),
@@ -256,6 +340,10 @@ async def test_pv3300_cache_repair_preserves_other_bindings(hass, section, key, 
 
 
 @pytest.mark.parametrize(("model", "schema", "variant", "repaired"), [
+    ("MUST PV18", "must_pv_ph18/base.json", "pv_ph18", False),
+    ("MUST PV1800", "must_pv_ph18/base.json", "pv_ph18", True),
+    ("MUST PV1800", "must_pv_ph18/pv18.json", "pv_ph18", False),
+    ("MUST PH1800", "must_pv_ph18/base.json", "pv_ph18", False),
     ("MUST PV3900", "must_pv_ph18/base.json", "pv_ph18", True),
     ("MUST PV3900", "must_pv_ph18/pv3900.json", "pv3900", False),
     ("MUST PV3900", "must_pv_ph18/pv3300.json", "pv3300", False),

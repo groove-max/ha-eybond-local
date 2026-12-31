@@ -3,9 +3,30 @@
   "schema_key": "must_pv3300",
   "title": "MUST PV3300 telemetry (6422 field-confirmed variant)",
   "blocks": [
-    {"key": "bms", "start": 109, "count": 5}
+    {"key": "bms", "start": 109, "count": 5},
+    {"key": "load_va", "start": 25219, "count": 1},
+    {"key": "dc_heatsink", "start": 25235, "count": 1},
+    {"key": "charger_clock", "start": 15220, "count": 2},
+    {"key": "grid_relay", "start": 25238, "count": 1},
+    {"key": "nameplate", "start": 25203, "count": 1}
   ],
   "spec_sets": {
+    "nameplate": [
+      {"key": "inverter_rated_power", "register": 25203, "signed": true, "word_range": [1, 32766]}
+    ],
+    "grid_relay": [
+      {"key": "grid_relay_state", "register": 25238, "word_range": [0, 1], "enum_map": {"0": "Disconnected", "1": "Connected"}}
+    ],
+    "load_va": [
+      {"key": "output_va", "register": 25219, "signed": true, "unavailable_values": [-1, -32768]}
+    ],
+    "dc_heatsink": [
+      {"key": "dc_heatsink_temperature", "register": 25235, "signed": true, "unavailable_values": [-1, -32768, 32767]}
+    ],
+    "charger_clock": [
+      {"key": "pv_operating_hour", "register": 15220},
+      {"key": "pv_operating_minute", "register": 15221}
+    ],
     "bms": [
       {"key": "bms_battery_voltage", "register": 109, "divisor": 10},
       {"key": "bms_battery_current", "register": 110, "signed": true, "divisor": 10},
@@ -20,6 +41,12 @@
     ]
   },
   "measurement_descriptions": [
+    {"key": "inverter_rated_power", "name": "Inverter Rated Power", "unit": "W", "device_class": "power", "diagnostic": true, "live": false, "enabled_default": false},
+    {"key": "grid_relay_state", "name": "Grid Relay State", "icon": "mdi:electric-switch"},
+    {"key": "output_va", "name": "Load Apparent Power", "unit": "VA", "device_class": "apparent_power", "state_class": "measurement"},
+    {"key": "dc_heatsink_temperature", "name": "DC Heatsink Temperature", "unit": "°C", "device_class": "temperature", "state_class": "measurement", "diagnostic": true, "enabled_default": false},
+    {"key": "pv_operating_hour", "name": "PV Charger Operating Time: Hour Component", "unit": "h", "diagnostic": true, "enabled_default": false},
+    {"key": "pv_operating_minute", "name": "PV Charger Operating Time: Minute Component", "unit": "min", "diagnostic": true, "enabled_default": false},
     {"key": "battery_soc", "name": "Battery State of Charge", "unit": "%", "device_class": "battery", "state_class": "measurement"},
     {"key": "bms_battery_voltage", "name": "BMS Battery Voltage", "unit": "V", "device_class": "voltage", "state_class": "measurement", "diagnostic": true},
     {"key": "bms_battery_current", "name": "BMS Battery Current", "unit": "A", "device_class": "current", "state_class": "measurement", "diagnostic": true},

@@ -28,6 +28,7 @@
     "smartess_control_surface": "cloud_catalog",
     "vendor_register_map": "partial",
     "notes": [
+      "Output apparent power is read directly. Optional diagnostics include the hours and minutes alongside the PV day counter and the DC heatsink reading. The latter matched the inverter temperature in archived samples and may not be a separate probe.",
       "Four controls are tested for PV3300 only following issue #46 owner-reported local writes and HA readback: Grid Max Charge Current, Max Combined Charge Current, Charge Source Priority and Energy Use Mode. The other 23 document-backed controls remain untested and Full Control only.",
       "Control qualification covers the reported firmware writes/readback, not independent physical-behavior validation or every documented range/enum value; other MUST models are not promoted.",
       "Whole-percent load and battery/grid direction normalization are qualified by the PV3300 local marker, not by the retail label or live power magnitude."

@@ -9,6 +9,29 @@ the GitHub release body should be rendered from the matching version section her
 
 ### Added
 
+- Show separate readings for both outputs of the Sandisolar SD 11KP48V
+  WIFI and for output 1 of the Anenji 11 kW variants 0x8000 and 0x8401.
+  Total power still comes from the inverter, not the sum of sequential polls.
+- Show active output and charging priorities and secondary schedules on
+  these models and the Anenji HHS 11 kW. Add output 1 low-voltage readback
+  on the three Protocol 4 variants. On supported SMG Protocol 11 maps,
+  expose PV temperature and SOC protection thresholds as diagnostics.
+  The 0x7801 and 0x7803 variants also show the discharge current limit.
+  Include the separate output 2 permission read in support packages for
+  0x7801, 0x7803 and 0x7903. No new settings are written.
+- Read grid apparent and reactive power and PV charger battery voltage
+  on numeric MUST PV1800 models. On MUST PV3300, read output apparent
+  power, DC heatsink temperature and the hour and minute parts of the PV
+  runtime counter. PV3300 also reports the grid relay state. Read the
+  inverter power rating once per connection on both variants. Unsupported
+  readings do not block the main telemetry.
+- On MUST PV3900, look for a second MPPT (#125). Once seen, show both
+  charger powers plus PV2 voltage and charger current. Combined PV power,
+  estimated energy and flows require both readings from the same poll.
+  The inverter's own energy counter and recorded history are unchanged.
+- Read eight optional lifetime energy counters on numeric MUST PV1800
+  models. Verify readings against the inverter before adding the counters to
+  the Energy dashboard.
 - Offer **Change inverter UART speed** for bound factory collectors with
   framed management (#121), even before inverter identification. The change
   requires confirmation and a matching readback. Optionally restore the
@@ -59,6 +82,9 @@ the GitHub release body should be rendered from the matching version section her
 
 ### Fixed
 
+- On MUST PV1800, show load in whole percent and grid import as positive
+  power (#124). The short PV18 marker and the battery direction convention
+  are unchanged.
 - When retrying a failed Shadow Learning return at startup with no possible
   cloud command and no hold, wait for late connections without blocking
   other collectors' callbacks for the entire recovery timeout.

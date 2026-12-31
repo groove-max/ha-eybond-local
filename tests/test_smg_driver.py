@@ -636,7 +636,7 @@ class SmgAnenjiVariantTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(
             inverter.register_schema_name,
-            "modbus_smg/protocols/communication_protocol_4.json",
+            "modbus_smg/protocols/communication_protocol_4_outputs.json",
         )
         self.assertEqual(inverter.details["device_catalog"]["kind"], "device")
         self.assertEqual(
@@ -930,6 +930,77 @@ class SmgAnenjiVariantTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(values["inverter_frequency"], 50.01)
         self.assertEqual(values["inverter_temperature"], 35)
         self.assertNotEqual(values["inverter_temperature"], 5001)
+
+    async def test_1990_separate_outputs_not_derived_from_total_or_used_for_detection(self):
+        driver, target = SmgModbusDriver(), ProbeTarget(1, 255, 1)
+        for model in (0x8003, 0x8000, 0x8401, 0x9999):
+            with self.subTest(model=model):
+                bank = self._anenji_registers() | {
+                    171: model, 254: 188, 347: 3, 348: 14, 349: 68, 350: 0,
+                    384: 2299, 385: 14, 386: 193, 387: 321, 388: 4,
+                    601: 2, 603: 2303, 604: 658, 605: 1, 632: 3, 634: 2201, 635: 600,
+                    609: 1, 636: 4, 645: 519,
+                }
+                link = FixtureTransport(registers=bank, command_responses=None, probe_target=target)
+                calls = []
+                original = link.async_send_forward
+
+                async def read(payload, **kwargs):
+                    self.assertEqual(payload[1], 3)
+                    calls.append((int.from_bytes(payload[2:4], "big"), int.from_bytes(payload[4:6], "big")))
+                    return await original(payload, **kwargs)
+
+                link.async_send_forward = read
+                inverter = await driver.async_probe(link, target)
+                self.assertIsNotNone(inverter)
+                self.assertFalse({347, 384} & {r for r, _ in calls})
+                calls.clear()
+                values = _full_values(await driver.async_read_values(link, inverter))
+                self.assertEqual(values["output_power"], 188)
+                if model == 0x9999:
+                    self.assertNotIn("output1_power", values)
+                    self.assertNotIn("active_output_priority", values)
+                    self.assertFalse({347, 384} & {r for r, _ in calls})
+                    continue
+                self.assertEqual(calls.count((347, 4)), 1)
+                self.assertEqual(values["secondary_output_permission"], "Allowed")
+                self.assertIs(values["op2_output_enabled"], True)
+                self.assertEqual(calls.count((384, 5)), int(model == 0x8003))
+                self.assertEqual((values["output1_current"], values["output1_power"],
+                                  values["output1_va"], values["output1_load_percent"]), (0.3, 14, 68, 0))
+                self.assertEqual((values["active_output_priority"], values["active_charging_priority"]), ("SUB", "SOR"))
+                self.assertNotEqual(values["output_source_priority"], values["active_output_priority"])
+                self.assertEqual(values["secondary_output_priority_start_time"], "23:03")
+                self.assertEqual(values["secondary_output_priority_end_time"], "06:58")
+                self.assertEqual(values["secondary_charging_priority_start_time"], "22:01")
+                self.assertEqual(values["secondary_charging_priority_end_time"], "06:00")
+                self.assertEqual(values["op1_offgrid_low_voltage_protection"], 51.9)
+                self.assertFalse({"active_output_priority", "active_charging_priority", "output1_power",
+                                  "output2_power"} & {c.key for c in inverter.capabilities})
+                ranges = _support_capture_ranges(inverter.register_schema_name)
+                for reg in (*range(347, 351), *range(384, 389)):
+                    self.assertEqual(sum(start <= reg < start + count for start, count in ranges), 1)
+                if model != 0x8003:
+                    self.assertNotIn("output2_power", values)
+                    continue
+                self.assertEqual((values["output2_voltage"], values["output2_current"], values["output2_power"],
+                                  values["output2_va"], values["output2_load_percent"]), (229.9, 1.4, 193, 321, 4))
+                link._registers.update({386: 65532, 636: 65535, 604: 1260, 645: 65535})
+                values = _full_values(await driver.async_read_values(link, inverter))
+                self.assertEqual(values["output2_power"], 0)  # existing signed idle-noise convention
+                for key in ("active_charging_priority", "secondary_output_priority_end_time",
+                            "op1_offgrid_low_voltage_protection"):
+                    self.assertIsNone(values.get(key))
+                link._registers.update(dict.fromkeys(range(384, 389), 65535))
+                values = _full_values(await driver.async_read_values(link, inverter))
+                self.assertIsNone(values["output2_power"])
+                self.assertIsNone(values["output2_voltage"])
+                del link._registers[384]
+                calls.clear()
+                values = _full_values(await driver.async_read_values(link, inverter))
+                self.assertNotIn("output2_power", values)
+                self.assertEqual((values["output_power"], values["output1_power"]), (188, 14))
+                self.assertEqual([(r, n) for r, n in calls if 384 <= r <= 388], [(384, 5)])
 
     async def test_issue_13_sandisolar_timeout_does_not_fan_out_optional_reads(
         self,

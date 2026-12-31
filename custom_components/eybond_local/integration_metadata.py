@@ -419,7 +419,7 @@ async def _async_self_heal_valuecloud_driver_hint(
 
 
 async def _async_self_heal_must_pv3300_metadata(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Retire PV3300/PV3900 caches using the common MUST map, preserving identity.
+    """Retire model-specific MUST caches using the common map, preserving identity.
 
     The normal startup catalog lookup then rebuilds this exact model's binding.
     Do not invalidate another MUST model, an explicit different driver, learned
@@ -433,6 +433,7 @@ async def _async_self_heal_must_pv3300_metadata(hass: HomeAssistant, entry: Conf
     # Stale (register schema, variant) bindings per documented model override.
     # PV3900 keeps the common profile, so only the generic binding is stale.
     stale_bindings = {
+        "must pv1800": (("must_pv_ph18/base.json", "pv_ph18"),),
         "must pv3300": (
             ("must_pv_ph18/base.json", "pv_ph18"),
             ("must_pv_ph18/pv3300.json", "pv3300"),

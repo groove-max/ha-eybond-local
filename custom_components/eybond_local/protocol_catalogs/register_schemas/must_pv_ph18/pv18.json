@@ -1,0 +1,41 @@
+{
+  "extends": "must_pv_ph18/base.json",
+  "schema_key": "must_pv18",
+  "title": "MUST PV1800 telemetry",
+  "spec_sets": {
+    "runtime": [
+      {"key": "load_percent", "divisor": 1, "decimals": 0},
+      {"key": "grid_power", "multiplier": -1}
+    ],
+    "nameplate": [
+      {"key": "inverter_rated_power", "register": 25203, "signed": true, "word_range": [1, 32766]}
+    ],
+    "charger_battery": [
+      {"key": "pv_charger_battery_voltage", "register": 15206, "divisor": 10, "unavailable_values": [0, 65535]}
+    ],
+    "grid_ac": [
+      {"key": "grid_va", "register": 25218, "signed": true, "unavailable_values": [-1, -32768]},
+      {"key": "grid_reactive_power", "register": 25222, "signed": true, "unavailable_values": [-1, -32768]}
+    ]
+  },
+  "blocks": [
+    {"key": "energy_counters", "start": 25245, "count": 16},
+    {"key": "grid_ac", "start": 25218, "count": 5},
+    {"key": "charger_battery", "start": 15206, "count": 1},
+    {"key": "nameplate", "start": 25203, "count": 1}
+  ],
+  "measurement_descriptions": [
+    {"key": "inverter_rated_power", "name": "Inverter Rated Power", "unit": "W", "device_class": "power", "diagnostic": true, "live": false, "enabled_default": false},
+    {"key": "grid_va", "name": "Grid Apparent Power", "unit": "VA", "device_class": "apparent_power", "state_class": "measurement"},
+    {"key": "grid_reactive_power", "name": "Grid Reactive Power", "unit": "var", "device_class": "reactive_power", "state_class": "measurement"},
+    {"key": "pv_charger_battery_voltage", "name": "PV Charger Battery Voltage", "unit": "V", "device_class": "voltage", "state_class": "measurement", "diagnostic": true, "enabled_default": false},
+    {"key": "battery_charge_energy_total", "name": "Battery Charge Energy Total", "unit": "kWh", "device_class": "energy", "state_class": "total_increasing"},
+    {"key": "battery_discharge_energy_total", "name": "Battery Discharge Energy Total", "unit": "kWh", "device_class": "energy", "state_class": "total_increasing"},
+    {"key": "grid_import_energy_total", "name": "Grid Import Energy Total", "unit": "kWh", "device_class": "energy", "state_class": "total_increasing"},
+    {"key": "grid_export_energy_total", "name": "Grid Export Energy Total", "unit": "kWh", "device_class": "energy", "state_class": "total_increasing"},
+    {"key": "load_energy_total", "name": "Load Energy Total", "unit": "kWh", "device_class": "energy", "state_class": "total_increasing"},
+    {"key": "self_use_energy_total", "name": "Self-use Energy Total", "unit": "kWh", "device_class": "energy", "state_class": "total_increasing"},
+    {"key": "pv_export_energy_total", "name": "PV Export Energy Total", "unit": "kWh", "device_class": "energy", "state_class": "total_increasing"},
+    {"key": "grid_charge_energy_total", "name": "Grid Charge Energy Total", "unit": "kWh", "device_class": "energy", "state_class": "total_increasing"}
+  ]
+}

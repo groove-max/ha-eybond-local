@@ -3,5 +3,21 @@
   "schema_key": "modbus_smg_communication_protocol_11",
   "title": "SMG Protocol 11 Common Registers",
   "driver_key": "modbus_smg",
-  "protocol_family": "modbus_smg"
+  "protocol_family": "modbus_smg",
+  "spec_sets": {
+    "live": [
+      {"key": "pv_temperature", "register": 228, "signed": true, "unavailable_values": [-1, -32768, 32767]}
+    ],
+    "config": [
+      {"key": "low_dc_protection_soc_ac_mode", "register": 341, "word_range": [0, 100]},
+      {"key": "low_dc_recovery_soc_ac_mode", "register": 342, "word_range": [0, 100]},
+      {"key": "op1_offgrid_soc_protection", "register": 343, "word_range": [0, 100]}
+    ]
+  },
+  "measurement_descriptions": [
+    {"key": "pv_temperature", "name": "PV Temperature", "unit": "°C", "device_class": "temperature", "state_class": "measurement", "enabled_default": false},
+    {"key": "low_dc_protection_soc_ac_mode", "name": "Low DC Protection SOC in AC Mode", "unit": "%", "diagnostic": true, "live": false, "enabled_default": false},
+    {"key": "low_dc_recovery_soc_ac_mode", "name": "Low DC Recovery SOC in AC Mode", "unit": "%", "diagnostic": true, "live": false, "enabled_default": false},
+    {"key": "op1_offgrid_soc_protection", "name": "OP1 Off-Grid SOC Protection", "unit": "%", "diagnostic": true, "live": false, "enabled_default": false}
+  ]
 }

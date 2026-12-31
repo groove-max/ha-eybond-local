@@ -1,0 +1,142 @@
+"""Second charger detection and same-cycle PV accounting on MUST PV3900."""
+from __future__ import annotations
+
+import asyncio
+from dataclasses import replace
+import unittest
+from unittest.mock import AsyncMock, patch
+
+from custom_components.eybond_local.drivers.must import MustPvPh18Driver
+from custom_components.eybond_local.drivers.must_optional import PV_CHANNEL_KEYS
+from custom_components.eybond_local.fixtures.transport import FixtureTransport
+from custom_components.eybond_local.metadata.register_schema_loader import load_register_schema
+from custom_components.eybond_local.models import ProbeTarget
+from custom_components.eybond_local.payload.modbus import ModbusError
+from test_must_driver import _must_registers
+
+
+class MustMpptTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.driver = MustPvPh18Driver()
+        self.target = ProbeTarget(1, 255, 4)
+        self.state = {}
+        self.calls = []
+        self.error = None
+        self.bank = _must_registers() | {20001: 3900, 15208: 1950, 109: 537, 110: 97, 111: 30, 112: 0, 113: 83}
+        self.link = FixtureTransport(registers=self.bank, command_responses=None, probe_target=self.target)
+        self.inverter = await self.driver.async_probe(self.link, self.target)
+        self.session = self.driver._session(self.link, self.target)
+        original = self.session.read_registers
+
+        async def read(start, count, *, function):
+            if start == 16205:
+                self.calls.append((count, function))
+                if self.error is not None:
+                    raise self.error
+                return self.reply
+            return await original(start, count, function=function)
+
+        self.session.read_registers = read
+
+    async def sample(self, now, words, inverter=None):
+        self.reply = words
+        with patch.object(self.driver, "_session", return_value=self.session):
+            return await self.driver.async_read_values(
+                self.link, inverter or self.inverter, runtime_state=self.state, now_monotonic=now,
+            )
+
+    async def test_night_before_and_after_detection_then_missing_pv1(self):
+        night = [0, 530, 0, 0]
+        for now in (0, 10):
+            result = await self.sample(now, night)
+            self.assertFalse(PV_CHANNEL_KEYS.intersection(result.values))
+            self.assertEqual(result.values["pv_charging_power"], 1950)
+        self.assertEqual(self.calls, [(4, 3)])
+        result = await self.sample(61, [3681, 530, 357, 1890])
+        self.assertEqual(result.values["pv_charging_power"], 3840)
+        self.assertEqual(result.values["pv1_input_power"], 1950)
+        self.assertEqual(result.values["pv2_input_current"], 35.7)
+        self.assertEqual(result.values["pv2_input_voltage"], 368.1)
+        self.assertEqual(result.values["pv2_input_power"], 1890)
+        self.assertEqual(result.values["battery_soc"], 83)
+        self.assertEqual(result.values["pv_energy_total"], 12034.5)
+        result = await self.sample(70, night)
+        self.assertEqual(result.values["pv2_input_power"], 0)
+        self.assertEqual(result.values["pv_charging_power"], 1950)
+        self.link._registers[15208] = 65535
+        result = await self.sample(80, [3681, 530, 357, 1890])
+        self.assertNotIn("pv_charging_power", result.values)
+        self.assertNotIn("pv1_input_power", result.values)
+        self.assertEqual(result.values["pv2_input_power"], 1890)
+
+    async def test_invalid_replies_and_non_pv3900_never_create_channels(self):
+        for words in ([65535] * 4, [0, 530, 100, 100], [3000, 530, 100, 65535],
+                      [3000, 530, 2], [True, 0, 0, 0], [65534, 0, 0, 0]):
+            self.state.clear()
+            result = await self.sample(0, words)
+            self.assertFalse(PV_CHANNEL_KEYS.intersection(result.values))
+            self.assertEqual(result.diagnostics["must_pv2_status"], "invalid_response")
+        self.calls.clear()
+        for suffix in (18, 1800, 3300, 3901):
+            self.link._registers[20001] = suffix
+            binding = await self.driver.async_probe(self.link, self.target)
+            await self.sample(0, [3681, 530, 357, 1890], binding)
+        self.assertEqual(self.calls, [])
+
+    async def test_missing_response_never_counts_half_or_carries_stale_power(self):
+        valid = [3681, 530, 357, 1890]
+        await self.sample(0, valid)
+        self.error = ModbusError("exception_code:2")
+        for now in (1, 300):
+            result = await self.sample(now, valid)
+            self.assertNotIn("pv_charging_power", result.values)
+            self.assertNotIn("pv2_input_power", result.values)
+            self.assertEqual(result.values["pv1_input_power"], 1950)
+            self.assertEqual(result.values["battery_soc"], 83)
+        self.assertEqual(self.calls, [(4, 3)] * 2)
+        self.error = None
+        self.assertEqual((await self.sample(301, valid)).values["pv_charging_power"], 3840)
+        # Bindings must not share the positive observation or the retry timer.
+        other = await self.driver.async_probe(self.link, self.target)
+        self.error = TimeoutError()
+        self.assertEqual((await self.sample(302, valid, other)).values["pv_charging_power"], 1950)
+        for exc in (ConnectionError(), asyncio.CancelledError()):
+            self.error = exc
+            with self.assertRaises(type(exc)):
+                await self.sample(500, valid)
+
+    async def test_existing_runtime_overlay_cannot_duplicate_optional_read(self):
+        schema = load_register_schema(self.inverter.register_schema_name)
+        overlay = replace(schema, spec_sets=dict(
+            schema.spec_sets, runtime=schema.spec_set("runtime") + schema.spec_set("pv2"),
+        ))
+        with patch("custom_components.eybond_local.drivers.must.load_register_schema", return_value=overlay):
+            result = await self.sample(0, [3681, 530, 357, 1890])
+        self.assertEqual(self.calls, [(4, 3)])
+        self.assertEqual(result.values["pv_charging_power"], 3840)
+
+    async def test_archive_one_contiguous_fc03_and_no_other_model_probe(self):
+        self.link._registers.update(dict(enumerate([3681, 530, 357, 1890], 16205)))
+        captured = await self.driver.async_capture_support_evidence(self.link, self.inverter)
+        self.assertNotIn(16205, [block["start"] for block in captured["planned_ranges"]])
+        self.assertEqual(captured["pv2_read_diagnostics"]["captured_ranges"],
+                         [{"start": 16205, "count": 4, "words": [3681, 530, 357, 1890]}])
+        self.link._registers[20001] = 3300
+        other = await self.driver.async_probe(self.link, self.target)
+        self.assertNotIn("pv2_read_diagnostics", await self.driver.async_capture_support_evidence(self.link, other))
+
+    async def test_archive_retains_core_before_silent_optional_read(self):
+        async def read(start, count):
+            if start == 16205:
+                await asyncio.Event().wait()
+            return [0] * count
+
+        self.session.read_holding = AsyncMock(side_effect=read)
+        with patch.object(self.driver, "_session", return_value=self.session), patch(
+            "custom_components.eybond_local.drivers.must._PV2_DIAGNOSTIC_TIMEOUT_SECONDS", 0.02
+        ):
+            evidence = await asyncio.wait_for(self.driver.async_capture_support_evidence(self.link, self.inverter), 1)
+        self.assertEqual(self.session.read_holding.await_args_list[-1].args, (16205, 4))
+        self.assertTrue(evidence["captured_ranges"])
+        self.assertEqual(evidence["pv2_read_diagnostics"]["status"], "budget_exhausted")
+        self.assertEqual(evidence["bms_read_diagnostics"]["status"], "skipped_after_pv2_read_failure")

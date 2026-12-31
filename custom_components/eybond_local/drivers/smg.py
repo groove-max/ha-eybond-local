@@ -667,6 +667,13 @@ class SmgModbusDriver(ModbusWriteErrorMixin, InverterDriver):
             session, inverter.capabilities, polled_blocks, already_read=attempted_registers
         )
         all_polled_blocks = polled_blocks + extra_blocks
+        # Some model-specific thresholds are returned by the individual
+        # control reads above. Use the same units and missing-word rules as
+        # the main config page, without polling a second time.
+        runtime_specs = schema.spec_sets.get("runtime", ())
+        for start, words in extra_blocks:
+            if specs := _specs_for_block(runtime_specs, start, len(words)):
+                values.update(_decode_block(start, words, specs))
         _apply_capability_read_back(values, inverter.capabilities, all_polled_blocks)
         diagnostics = _observe_capability_write_full_poll(
             runtime_state,
@@ -2126,11 +2133,21 @@ def _support_capture_ranges(schema_name: str | None = None) -> tuple[tuple[int, 
         for register in sorted({value for value in schema.scalar_registers.values() if value > 0})
     )
     planned.extend(_support_capture_policy(schema_name).ranges)
-    # Preserve the same extension boundaries as normal polling. Merging an
-    # unsupported tail into a known-good block would lose the base evidence.
-    return _merge_capture_ranges(planned) + tuple(
+    # The 11 kW diagnostic pages already contain both output windows.
+    # Capturing them twice would mix samples and make replay ambiguous.
+    # Keep disjoint extensions separate: an unsupported tail must not lose
+    # evidence from an otherwise readable page.
+    core = _merge_capture_ranges(planned)
+    extensions = [
         (start, count)
         for start, count, _ in _group_optional_specs(schema.spec_sets.get("supplemental", ()))
+    ]
+    # OP2 permission is normally read as a standalone control, outside
+    # 300–353. Preserve that boundary in exports, even on the W-Pro.
+    extensions.extend((b.start, b.count) for b in schema.blocks if b.key == "op2_permission")
+    return core + tuple(
+        (start, count) for start, count in extensions
+        if not any(base <= start and start + count <= base + size for base, size in core)
     )
 
 

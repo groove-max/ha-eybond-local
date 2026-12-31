@@ -25,6 +25,7 @@
     "smartess_control_surface": "unknown",
     "vendor_register_map": "documented",
     "notes": [
+      "See current, active power, apparent power and load for each output, plus voltage for output 2. The inverter reports total output power separately. The outputs are polled in sequence, so adding them may not match the total.",
       "The exact layout/model fingerprint is captured from the issue #13 beta.4 support archive.",
       "Telemetry uses the documented protocol-4 projection; this prevents generic SMG interpretation of register 227 as temperature.",
       "Canonical Grid and inverter power values use the protocol-4 L1 points. Legacy total fields remain available in support captures instead of acting as value-based fallbacks.",
