@@ -116,7 +116,7 @@ class ExplicitlySelectedStartupTests(unittest.TestCase):
             patch.object(
                 startup,
                 "resolve_explicitly_selected_model_surface",
-                return_value=(types.SimpleNamespace(), _surface()),
+                return_value=(types.SimpleNamespace(probe_on_manual_startup=False), _surface()),
             ) as resolve_selected,
             patch.object(
                 startup,
@@ -131,7 +131,8 @@ class ExplicitlySelectedStartupTests(unittest.TestCase):
                 return_value=register_schema,
             ),
         ):
-            inverter = coordinator._prime_startup_inverter_from_persisted_metadata()
+            entry = coordinator.config_entry
+            inverter = coordinator._resolve_persisted_inverter(entry.data, entry.options)
 
         resolve_selected.assert_called_once_with(ENTRY_KEY)
         resolve_persisted.assert_not_called()
@@ -171,7 +172,8 @@ class ExplicitlySelectedStartupTests(unittest.TestCase):
                 return_value=None,
             ),
         ):
-            inverter = coordinator._prime_startup_inverter_from_persisted_metadata()
+            entry = coordinator.config_entry
+            inverter = coordinator._resolve_persisted_inverter(entry.data, entry.options)
 
         self.assertIsNone(inverter)
         resolve_selected.assert_not_called()
@@ -194,7 +196,8 @@ class ExplicitlySelectedStartupTests(unittest.TestCase):
                 return_value=None,
             ),
         ):
-            inverter = coordinator._prime_startup_inverter_from_persisted_metadata()
+            entry = coordinator.config_entry
+            inverter = coordinator._resolve_persisted_inverter(entry.data, entry.options)
 
         self.assertIsNone(inverter)
 
@@ -252,11 +255,12 @@ class PersistedSurfaceGateTests(unittest.TestCase):
                 register_schema_name="gootu_b5c3/base.json", variant_key="gootu_b5c3",
                 surface_key=key,
             )
-            for polling in (True, False):
-                with self.subTest(key=key, polling=polling):
-                    self.assertIsNone(coordinator._prime_startup_inverter_from_persisted_metadata(
-                        for_polling=polling,
-                    ))
+            with self.subTest(key=key), patch.object(
+                _startup_module(), "effective_metadata_snapshot_from_dict",
+                return_value=coordinator.effective_metadata_snapshot,
+            ):
+                entry = coordinator.config_entry
+                self.assertIsNone(coordinator._resolve_persisted_inverter(entry.data, entry.options))
 
     def test_real_catalog_blocks_opt_in_surfaces_from_automatic_binding(self):
         from custom_components.eybond_local.metadata import (

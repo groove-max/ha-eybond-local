@@ -265,7 +265,7 @@ class CollectorManagementAdapter(ABC):
 
     @abstractmethod
     async def async_write_endpoint(
-        self, endpoint: str, *, apply_changes: bool = True
+        self, endpoint: str, *, apply_changes: bool = True, expected_previous: str | None = None,
     ) -> CollectorEndpointWriteResult:
         ...
 
@@ -525,12 +525,14 @@ class FramedCollectorManagementAdapter(CollectorManagementAdapter):
         )
 
     async def async_write_endpoint(
-        self, endpoint: str, *, apply_changes: bool = True
+        self, endpoint: str, *, apply_changes: bool = True, expected_previous: str | None = None,
     ) -> CollectorEndpointWriteResult:
         session, _ = self._session()
         previous = await _endpoint_step(
             "read_previous", self._query_flag(session, SET_SERVER_ENDPOINT),
         )
+        if expected_previous is not None and not _endpoints_match(previous, expected_previous):
+            raise CollectorManagementError("restore_live_endpoint_changed")
         set_response = await _endpoint_step(
             "write_endpoint", session.set_collector(SET_SERVER_ENDPOINT, endpoint),
             set_parameter=SET_SERVER_ENDPOINT,
@@ -828,12 +830,14 @@ class AtTextCollectorManagementAdapter(CollectorManagementAdapter):
         )
 
     async def async_write_endpoint(
-        self, endpoint: str, *, apply_changes: bool = True
+        self, endpoint: str, *, apply_changes: bool = True, expected_previous: str | None = None,
     ) -> CollectorEndpointWriteResult:
         transport = self._resolve_transport(needs_write=True)
         previous = await _endpoint_step(
             "read_previous", self._query(transport, _AT_ENDPOINT_COMMAND),
         )
+        if expected_previous is not None and not _endpoints_match(previous, expected_previous):
+            raise CollectorManagementError("restore_live_endpoint_changed")
         # CLDSRVHOST1 write ack: a W000 status OR a documented exact endpoint echo.
         # A Wxxx != W000 is NOT an ack (readback must then confirm).
         write_value = await _endpoint_step(
@@ -954,7 +958,7 @@ class UnavailableCollectorManagementAdapter(CollectorManagementAdapter):
         self._fail()
 
     async def async_write_endpoint(
-        self, endpoint: str, *, apply_changes: bool = True
+        self, endpoint: str, *, apply_changes: bool = True, expected_previous: str | None = None,
     ) -> CollectorEndpointWriteResult:
         self._fail()
 

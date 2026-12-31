@@ -21,7 +21,6 @@ from .common import (
     _DEFAULT_LISTENER_BIND_HOST,
     _UnavailablePayloadTransport,
     asyncio,
-    logger,
     resolve_server_ip,
 )
 from .session_projection import LinkSessionProjectionMixin
@@ -104,7 +103,9 @@ class EybondRuntimeLinkManager(
         self._discovery_target = discovery_target
         self._discovery_interval = int(discovery_interval)
         self._heartbeat_interval = int(heartbeat_interval)
-        self._effective_server_ip = resolve_server_ip(server_ip, collector_ip=collector_ip)
+        # A missing IP requires host inventory (subprocess). Defer discovery
+        # until async_start, before opening any transport or sending a callback.
+        self._effective_server_ip = server_ip
         self._listener_bind_host = _DEFAULT_LISTENER_BIND_HOST
         self._listener_status = "stopped"
         self._listener_last_error = ""
@@ -174,12 +175,6 @@ class EybondRuntimeLinkManager(
         self._seed_confirmed_wire_binding_from_evidence(
             confirmed_session_protocol_evidence
         )
-        if server_ip and self._effective_server_ip and self._effective_server_ip != server_ip:
-            logger.warning(
-                "Configured EyeBond server_ip %s is not active on this host; falling back to %s",
-                server_ip,
-                self._effective_server_ip,
-            )
         self._transport: CollectorTransport
         self._at_transport: CollectorAtTransport
         self._unavailable_payload_transport = _UnavailablePayloadTransport()

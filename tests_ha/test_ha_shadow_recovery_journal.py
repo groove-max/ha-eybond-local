@@ -86,7 +86,9 @@ async def test_first_stop_live_route_and_requested_retry_still_verify_return(
     monkeypatch.setattr(coordinator, "_async_verify_restored_collector_endpoint", verify)
     result = await coordinator.async_stop_shadow_learning(reason=reason, request_refresh=False)
     drain.assert_awaited_once_with(owner_id=state.route_owner_id)
-    restore.assert_awaited_once_with(state.original_endpoint)
+    restore.assert_awaited_once_with(
+        state.original_endpoint, **({"expected_temporary": state.proxy_endpoint} if prior_failure else {}),
+    )
     verify.assert_awaited_once_with(state.original_endpoint)
     assert result["restore_confirmed"] is True
     assert await coordinator._async_active_shadow_learning_state(require_process=False) is None

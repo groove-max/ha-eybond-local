@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-import importlib
 import logging
+import sys
 from collections.abc import Callable
 from contextlib import suppress
 from typing import Any
@@ -388,10 +388,9 @@ class BluetoothProvisioningFlowMixin:
         )
 
     def _home_assistant_bluetooth_module(self) -> object | None:
-        try:
-            return importlib.import_module("homeassistant.components.bluetooth")
-        except Exception:
-            return None
+        # HA loads configured Bluetooth before us (after_dependencies).
+        # Importing an inactive integration cannot create a scanner.
+        return sys.modules.get("homeassistant.components.bluetooth")
 
     def _hass_bluetooth_scanner_count(self, bluetooth: object | None = None) -> int:
         bluetooth = bluetooth or self._home_assistant_bluetooth_module()
@@ -764,9 +763,8 @@ class BluetoothProvisioningFlowMixin:
         *,
         timeout: float,
     ) -> tuple[SmartEssBleCandidate, ...]:
-        try:
-            bluetooth = importlib.import_module("homeassistant.components.bluetooth")
-        except Exception:
+        bluetooth = self._home_assistant_bluetooth_module()
+        if bluetooth is None:
             return ()
 
         register_callback = getattr(bluetooth, "async_register_callback", None)
@@ -854,9 +852,8 @@ class BluetoothProvisioningFlowMixin:
     def _async_discovered_smartess_ble_candidates_from_hass(
         self,
     ) -> tuple[SmartEssBleCandidate, ...]:
-        try:
-            bluetooth = importlib.import_module("homeassistant.components.bluetooth")
-        except Exception:
+        bluetooth = self._home_assistant_bluetooth_module()
+        if bluetooth is None:
             return ()
 
         service_infos = self._hass_bluetooth_service_infos(bluetooth)

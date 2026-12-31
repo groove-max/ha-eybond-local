@@ -19,20 +19,13 @@ from ..collector_cloud_proxy import (
     _cancel_and_drain,
     _close_writers,
     handle_proxy_client,
+    open_proxy_trace_output_file,
     parse_restore_target,
 )
 from .trace import proxy_trace_root
 
 AsyncOutputCloser = Callable[[TextIO], Awaitable[None]]
 AsyncOutputOpener = Callable[[Path], Awaitable[TextIO]]
-
-
-def open_proxy_trace_output_file(path: Path) -> TextIO:
-    """Create parent directories and open one proxy trace stream for appending."""
-
-    output_path = Path(path)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    return output_path.open("a", encoding="utf-8")
 
 
 async def _default_async_open_output(path: Path) -> TextIO:

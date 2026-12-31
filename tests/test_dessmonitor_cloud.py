@@ -310,7 +310,7 @@ class DessMonitorSigningTests(unittest.TestCase):
                 return b"x" * (limit + 1)
 
         response = _OversizedResponse()
-        with patch.object(dessmonitor_module, "urlopen", return_value=response):
+        with patch.object(dessmonitor_module, "open_cloud_request", return_value=response):
             with self.assertRaisesRegex(Exception, "response_too_large"):
                 dessmonitor_module.login_with_password(
                     username="account",
@@ -401,7 +401,7 @@ class DessMonitorSigningTests(unittest.TestCase):
         sensitive_reason = "temporary failure for account@example.com"
         with patch.object(
             dessmonitor_module,
-            "urlopen",
+            "open_cloud_request",
             side_effect=URLError(sensitive_reason),
         ):
             with self.assertRaises(dessmonitor_module.DessMonitorCloudError) as raised:

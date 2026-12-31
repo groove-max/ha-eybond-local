@@ -1,8 +1,10 @@
 """#82: a transient host inventory cannot replace explicit callback intent."""
 from __future__ import annotations
 
+import asyncio
 import json
 import subprocess
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -14,6 +16,35 @@ def interface(name, ip, prefix=24):
     return {"ifname": name, "addr_info": [{
         "family": "inet", "scope": "global", "local": ip, "prefixlen": prefix,
     }]}
+
+
+class NetworkDiscoveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_inventory_is_deferred_and_off_loop_only_for_an_empty_address(self):
+        from custom_components.eybond_local.runtime.link import EybondRuntimeLinkManager
+
+        def manager(server_ip):
+            return EybondRuntimeLinkManager(
+                server_ip=server_ip, collector_ip="192.0.2.100",
+                tcp_port=8899, udp_port=58899, discovery_target="192.0.2.255",
+                discovery_interval=30, heartbeat_interval=60,
+            )
+
+        loop_thread = threading.get_ident()
+
+        def inventory(*args, **kwargs):
+            self.assertNotEqual(threading.get_ident(), loop_thread)
+            self.assertGreater(kwargs["timeout"], 0)
+            return json.dumps([interface("eth0", "192.0.2.20")])
+
+        with patch.object(network.subprocess, "check_output", side_effect=inventory) as check:
+            auto = manager("")
+            routed = manager("203.0.113.50")
+            self.assertFalse(await routed.async_reconcile_network())
+            self.assertEqual(routed.effective_server_ip, "203.0.113.50")
+            check.assert_not_called()
+            self.assertTrue(await auto.async_reconcile_network())
+            self.assertEqual(auto.effective_server_ip, "192.0.2.20")
+            check.assert_called_once()
 
 
 class NetworkAddressTests(unittest.TestCase):

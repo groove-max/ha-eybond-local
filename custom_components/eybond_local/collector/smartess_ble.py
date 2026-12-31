@@ -534,6 +534,13 @@ def _capability_reason_from_exception(exc: BaseException) -> str:
     return "probe_failed"
 
 
+def _load_ble_module(name: str):
+    """Find/import optional dependencies in a worker; keep BLE I/O on the loop."""
+    if importlib.util.find_spec(name) is None:
+        return None
+    return importlib.import_module(name)
+
+
 async def async_probe_ble_host_capability(
     *,
     probe: Callable[[], Awaitable[object]] | None = None,
@@ -541,21 +548,24 @@ async def async_probe_ble_host_capability(
     """Return whether the local host can support the planned BLE bootstrap path."""
 
     if probe is None:
-        if importlib.util.find_spec("bleak") is None:
-            return SmartEssBleHostCapability(
-                available=False,
-                backend="bleak",
-                reason="backend_missing",
-                detail="bleak is not importable on this host",
-            )
         try:
-            from bleak import BleakScanner  # type: ignore[import-not-found]
+            backend = await asyncio.to_thread(_load_ble_module, "bleak")
+            if backend is None:
+                return SmartEssBleHostCapability(
+                    available=False,
+                    backend="bleak",
+                    reason="backend_missing",
+                    detail="bleak is not importable on this host",
+                )
+            BleakScanner = backend.BleakScanner
 
             try:
                 await BleakScanner.discover(timeout=0.1, return_adv=True)
             except TypeError:
                 await BleakScanner.discover(timeout=0.1)
-        except BaseException as exc:
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
             return SmartEssBleHostCapability(
                 available=False,
                 backend="bleak",
@@ -645,14 +655,6 @@ class _BleakAdvertisementLike(Protocol):
     manufacturer_data: object
 
 
-def _default_bleak_client_factory(address: str, *, device: object | None = None) -> _BleakClientLike:
-    if importlib.util.find_spec("bleak") is None:
-        raise SmartEssBleError("ble_backend_missing")
-    from bleak import BleakClient  # type: ignore[import-not-found]
-
-    return BleakClient(device if device is not None else address)
-
-
 async def _default_bleak_connect_client(
     address: str,
     *,
@@ -662,12 +664,12 @@ async def _default_bleak_connect_client(
     started_at = loop.time()
     phase = "backend_check"
     try:
-        if importlib.util.find_spec("bleak") is None:
+        backend = await asyncio.to_thread(_load_ble_module, "bleak")
+        if backend is None:
             raise SmartEssBleError("ble_backend_missing")
-
-        from bleak import BleakClient, BleakScanner  # type: ignore[import-not-found]
-
-        retry_connector_available = importlib.util.find_spec("bleak_retry_connector") is not None
+        BleakClient, BleakScanner = backend.BleakClient, backend.BleakScanner
+        retry = await asyncio.to_thread(_load_ble_module, "bleak_retry_connector")
+        retry_connector_available = retry is not None
         logger.info(
             "SmartESS BLE default connect start address=%s retry_connector=%s device=%s",
             address,
@@ -751,10 +753,8 @@ async def _default_bleak_connect_client(
             )
             return client
 
-        from bleak_retry_connector import (  # type: ignore[import-not-found]
-            BleakClientWithServiceCache,
-            establish_connection,
-        )
+        BleakClientWithServiceCache = retry.BleakClientWithServiceCache
+        establish_connection = retry.establish_connection
 
         resolved_device = device
         if resolved_device is None:
@@ -842,9 +842,10 @@ async def _default_bleak_connect_client(
 
 
 async def _default_bleak_discover(timeout: float) -> object:
-    if importlib.util.find_spec("bleak") is None:
+    backend = await asyncio.to_thread(_load_ble_module, "bleak")
+    if backend is None:
         raise SmartEssBleError("ble_backend_missing")
-    from bleak import BleakScanner  # type: ignore[import-not-found]
+    BleakScanner = backend.BleakScanner
 
     try:
         return await BleakScanner.discover(timeout=timeout, return_adv=True)
@@ -1025,12 +1026,8 @@ class BleakSmartEssBleLink:
             raise SmartEssBleError("ble_address_invalid")
         self._address = str(address).strip()
         self._device = device
-        self._client_factory = client_factory or (
-            lambda resolved_address: _default_bleak_client_factory(
-                resolved_address,
-                device=self._device,
-            )
-        )
+        # The default path always supplies _connect_client below.
+        self._client_factory = client_factory
         self._connect_client = connect_client if connect_client is not None else (
             (
                 lambda resolved_address: _default_bleak_connect_client(
@@ -1084,6 +1081,7 @@ class BleakSmartEssBleLink:
                         phase,
                         self._address,
                     )
+                    assert self._client_factory is not None
                     self._client = self._client_factory(self._address)
                     await self._client.connect()
                 logger.info(

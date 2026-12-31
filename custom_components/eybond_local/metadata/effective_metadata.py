@@ -231,7 +231,9 @@ def _resolve_activated_device_overlay_names(
     if _normalized_name(getattr(register_schema_metadata, "source_scope", "")) != "external":
         return "", ""
 
-    manifest = _overlay_manifest_from_activation(activation, profile_name)
+    # Reuse the path already resolved by the typed loader in this generation.
+    profile_path = getattr(profile_metadata, "source_path", "") or profile_name
+    manifest = _overlay_manifest_from_activation(activation, profile_path)
     if not _device_scope_matches_runtime(
         manifest=manifest,
         activation=activation,

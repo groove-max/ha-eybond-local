@@ -2151,10 +2151,8 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(
             config_ble_module,
             "BleakSmartEssBleLink",
-        ) as link_cls, patch.object(
-            config_ble_module.importlib,
-            "import_module",
-            side_effect=ImportError,
+        ) as link_cls, patch.dict(
+            sys.modules, {"homeassistant.components.bluetooth": None},
         ), patch.object(
             config_ble_module,
             "SmartEssBleSession",
@@ -9723,13 +9721,13 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
             exported.update(kwargs)
             return "/config/eybond_local/support/empty.zip"
 
-        def _fake_publish(**kwargs):
+        async def _fake_publish(**kwargs):
             published.append(kwargs)
             values = build_shadow_learning_runtime_values(**kwargs)
             options._config_entry.runtime_data.data.values.update(values)
             return dict(values["shadow_learning_artifacts"])
 
-        options._config_entry.runtime_data.publish_shadow_learning_artifacts = (
+        options._config_entry.runtime_data.async_publish_shadow_learning_artifacts = (
             _fake_publish
         )
         options._config_entry.runtime_data.async_export_support_package_with_cloud_refresh = (
@@ -9964,7 +9962,7 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
 
         published: list[dict[str, Any]] = []
 
-        def _fake_publish(**kwargs):
+        async def _fake_publish(**kwargs):
             published.append(kwargs)
             values = build_shadow_learning_runtime_values(**kwargs)
             options._config_entry.runtime_data.data.values.update(values)
@@ -9973,7 +9971,7 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
         async def _unexpected_activate(**_kwargs):
             raise AssertionError("support export must not activate learned controls")
 
-        options._config_entry.runtime_data.publish_shadow_learning_artifacts = (
+        options._config_entry.runtime_data.async_publish_shadow_learning_artifacts = (
             _fake_publish
         )
         options._config_entry.runtime_data.async_activate_device_scoped_overlay = (
@@ -10181,7 +10179,7 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
             self.local_register_capture_calls += 1
             return self.local_register_snapshot
 
-        def publish_shadow_learning_artifacts(self, **kwargs):
+        async def async_publish_shadow_learning_artifacts(self, **kwargs):
             self.published.append(kwargs)
             return {}
 
@@ -10695,18 +10693,18 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
                 if restore_pending:
                     coordinator.async_shadow_learning_start_blocker = AsyncMock(return_value="shadow_learning_restore_pending")
                     self.assertTrue(await options._async_control_discovery_restore_pending(coordinator))
-                    options._publish_shadow_learning_artifacts(coordinator)
+                    await options._async_publish_shadow_learning_artifacts(coordinator)
                     self.assertEqual(coordinator.published[-1]["orchestration"]["failure"], failure)
                     coordinator.async_stop_shadow_learning = AsyncMock(return_value={"restore_confirmed": True})
                     self.assertTrue(await options._async_control_discovery_retry_restore(coordinator))
-                    options._publish_shadow_learning_artifacts(coordinator)
+                    await options._async_publish_shadow_learning_artifacts(coordinator)
                     self.assertEqual(coordinator.published[-1]["orchestration"]["failure"]["management_failure"],
                                      failure["management_failure"])
                     # A newly opened recovery-only screen has no independent study.
                     previous = list(coordinator.published)
                     fresh = self._runner_options_flow(coordinator)
                     self.assertTrue(await fresh._async_control_discovery_restore_pending(coordinator))
-                    fresh._publish_shadow_learning_artifacts(coordinator)
+                    await fresh._async_publish_shadow_learning_artifacts(coordinator)
                     self.assertEqual(coordinator.published, previous)
 
     async def test_valuecloud_failure_survives_failed_endpoint_recovery(self) -> None:

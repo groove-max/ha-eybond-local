@@ -53,6 +53,17 @@ class RecoveryVerificationModuleBoundaryTests(unittest.TestCase):
 
     def test_original_definition_multiset_is_preserved_exactly_once(self) -> None:
         definitions = [item for path in _FAMILY for item in _definitions(path)]
+        # Keep the original fingerprint; the new compound read (and only
+        # its nested continuity check) belongs on the exact-session channel.
+        channel_class = next(
+            n for n in _tree(_RECOVERY / "verification_channel.py").body
+            if isinstance(n, ast.ClassDef) and n.name == "ObservedSessionRestartChannel"
+        )
+        reader = next(n for n in channel_class.body if isinstance(n, ast.AsyncFunctionDef)
+                      and n.name == "async_read_endpoint_state")
+        self.assertTrue(any(isinstance(n, ast.FunctionDef) and n.name == "check_session" for n in reader.body))
+        definitions.remove(("AsyncFunctionDef", reader.name))
+        definitions.remove(("FunctionDef", "check_session"))
         # Shared freshness filter and read-only restart observers.
         # Keep the original decomposition fingerprint intact.
         engine = next(

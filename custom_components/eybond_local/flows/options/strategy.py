@@ -19,6 +19,7 @@ from homeassistant.helpers.selector import (
     TextSelectorConfig,
 )
 
+from ...collector.callback_bootstrap import CallbackBootstrapChannel
 from ...collector_identity import pn_is_same_identity
 from ...collector_endpoint import (
     CollectorEndpointWriteShape,
@@ -891,7 +892,6 @@ class StrategyTransitionOptionsMixin:
 
         from homeassistant.config_entries import ConfigEntryState
 
-        from ...collector.callback_bootstrap import CallbackBootstrapChannel
         from ...connection.recovery.terminal import merge_recovery_contract
         from ...connection.strategy_transition_recovery import (
             RECOVERY_PHASE_PENDING,

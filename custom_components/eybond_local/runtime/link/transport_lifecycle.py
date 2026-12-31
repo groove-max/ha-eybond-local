@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from .common import (
     CollectorListenerBindError,
     DEFAULT_REQUEST_TIMEOUT,
@@ -116,9 +118,8 @@ class LinkTransportLifecycleMixin:
         return payload_transport, at_transport
 
     async def _rebuild_if_server_ip_changed(self, *, reason: str) -> bool:
-        resolved_server_ip = resolve_server_ip(
-            self._configured_server_ip,
-            collector_ip=self._collector_ip,
+        resolved_server_ip = self._configured_server_ip or await asyncio.to_thread(
+            resolve_server_ip, "", collector_ip=self._collector_ip,
         )
         if resolved_server_ip == self._effective_server_ip:
             return False

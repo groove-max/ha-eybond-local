@@ -79,7 +79,7 @@ class ShadowProtocolOptionsMixin:
             result = {"candidates": [], "attempts": [], "status": "unavailable"}
         self._shadow_learning_state["modbus_profile_check"] = result
         self._cloud_modbus_checked_at = monotonic()
-        self._publish_shadow_learning_artifacts(coordinator)
+        await self._async_publish_shadow_learning_artifacts(coordinator)
 
     @with_translation_bundle
     async def async_step_shadow_modbus_review(self, user_input=None):

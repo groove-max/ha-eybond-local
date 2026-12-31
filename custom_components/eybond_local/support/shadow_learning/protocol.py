@@ -449,14 +449,14 @@ def _decode_g_ascii_command(frame: bytes) -> str:
 def _is_g_ascii_read_command(command: str) -> bool:
     normalized = str(command or "").strip().upper()
     return (
-        normalized in _eybond_g_ascii_read_commands()
+        normalized in eybond_g_ascii_read_commands()
         or (normalized.startswith("GPDAT") and normalized[5:].isdigit())
         or normalized.endswith("?")
     )
 
 
 @lru_cache(maxsize=1)
-def _eybond_g_ascii_read_commands() -> frozenset[str]:
+def eybond_g_ascii_read_commands() -> frozenset[str]:
     """Return read/query commands from the shared G-ASCII command schema.
 
     Shadow learning, runtime support captures, and offline protocol evidence
@@ -523,6 +523,7 @@ __all__ = [
     "ModbusRtuShadowLearningAdapter",
     "EybondGAsciiShadowLearningAdapter",
     "UnsupportedShadowLearningAdapter",
+    "eybond_g_ascii_read_commands",
     "resolve_shadow_learning_protocol_adapter",
     "resolve_shadow_learning_wire_adapter",
 ]

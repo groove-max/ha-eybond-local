@@ -176,7 +176,10 @@ async def test_pending_restore_blocks_learning_and_allows_explicit_recovery(
         write.assert_not_awaited()
         capture.assert_not_awaited()
         actions = result["data_schema"].schema["result_action"].config["options"]
-        assert [item["value"] for item in actions] == ["restore_connection", "create_support_package", "done"]
+        expected = ["restore_connection"]
+        if status == "restore_failed":
+            expected.append("discard_restore")
+        assert [item["value"] for item in actions] == [*expected, "create_support_package", "done"]
         result = await flow.async_step_shadow_learning_result({"result_action": "restore_connection"})
         assert result["errors"] == {}
         assert coordinator.shadow_learning_restore_pending

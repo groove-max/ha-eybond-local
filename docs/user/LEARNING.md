@@ -56,6 +56,17 @@ chosen profile separately from telemetry.
 
 After active learning, HA stops sending test commands and attempts to restore the collector's previous endpoint. If a reply is missing or delivery is unclear, HA keeps filtering briefly (normally 30 seconds; at most 60 seconds of observation if more writes arrive). The command is not retried or marked as confirmed. After an HA restart, recovery uses the saved endpoint without restarting learning.
 
+If an earlier return failed but no cloud command was possible and there is
+no protection hold, HA starts without waiting for the collector. When the
+same collector reconnects, HA checks its address. Only a verified temporary
+learning address is eligible for automatic restoration. HA leaves a different
+destination alone.
+
+If you changed the address yourself and it is correct, choose **Forget the
+pending restore…** and confirm. This only cancels the pending recovery. It
+does not change the collector or prove that the cloud is online. This option
+is not available while protection is active.
+
 Open **Configure → Expand device support**. If recovery is pending, you
 may see the result directly instead of the usual learning menu.
 

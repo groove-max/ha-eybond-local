@@ -1072,9 +1072,14 @@ async def _handle_client(
                 )
                 if done:
                     break
-                if restore_trigger_file is not None and restore_trigger_file.exists():
-                    restore_requested = True
-                    break
+                if restore_trigger_file is not None:
+                    restore_requested = await asyncio.to_thread(restore_trigger_file.exists)
+                    # A pipe may have finished while the filesystem was busy.
+                    # Let asyncio.wait collect its result before any restore.
+                    if any(task.done() for task in pending):
+                        continue
+                    if restore_requested:
+                        break
                 if deadline is not None and asyncio.get_running_loop().time() >= deadline:
                     restore_requested = True
                     break
@@ -1226,18 +1231,32 @@ async def handle_proxy_client(
     )
 
 
-async def _run(args: argparse.Namespace) -> int:
-    output_handle: TextIO
-    close_output = False
-    if args.output:
-        output_path = Path(args.output)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_handle = output_path.open("a", encoding="utf-8")
-        close_output = True
-    else:
-        output_handle = sys.stdout
+def open_proxy_trace_output_file(path: Path) -> TextIO:
+    """Create parent directories and open one proxy trace stream for appending."""
 
-    frame_writer = JsonLineWriter(output_handle)
+    output_path = Path(path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    return output_path.open("a", encoding="utf-8")
+
+
+async def _run(args: argparse.Namespace) -> int:
+    output_handle: TextIO | None = None
+
+    async def open_output() -> None:
+        nonlocal output_handle
+        output_handle = await asyncio.to_thread(open_proxy_trace_output_file, Path(args.output))
+
+    try:
+        if args.output:
+            # Keep ownership even if cancelled while open() is in flight.
+            await _await_completion(open_output())
+        return await _run_capture(args, JsonLineWriter(output_handle if output_handle is not None else sys.stdout))
+    finally:
+        if output_handle is not None:
+            await _await_completion(asyncio.to_thread(output_handle.close))
+
+
+async def _run_capture(args: argparse.Namespace, frame_writer: JsonLineWriter) -> int:
     restore_target = parse_restore_target(args.restore_endpoint) if args.restore_endpoint else None
     no_upstream = bool(args.no_upstream)
     announcer: DiscoveryAnnouncer | None = None
@@ -1319,22 +1338,18 @@ async def _run(args: argparse.Namespace) -> int:
     finally:
         async def finish() -> None:
             server.close()
-            try:
-                await _cancel_and_drain(tuple(clients))
-                await server.wait_closed()
-                if announcer is not None:
-                    await announcer.stop()
-                    await frame_writer.write(
-                        {
-                            "kind": "passive_discovery_stopped",
-                            "timestamp": _utc_timestamp(),
-                            "last_reply": announcer.last_reply,
-                            "last_reply_from": announcer.last_reply_from,
-                        }
-                    )
-            finally:
-                if close_output:
-                    await frame_writer.close()
+            await _cancel_and_drain(tuple(clients))
+            await server.wait_closed()
+            if announcer is not None:
+                await announcer.stop()
+                await frame_writer.write(
+                    {
+                        "kind": "passive_discovery_stopped",
+                        "timestamp": _utc_timestamp(),
+                        "last_reply": announcer.last_reply,
+                        "last_reply_from": announcer.last_reply_from,
+                    }
+                )
 
         await _await_completion(finish())
     return 0

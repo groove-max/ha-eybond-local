@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import sys
+import threading
 
 import pytest
 from homeassistant.helpers import entity_registry as er
@@ -284,6 +285,32 @@ async def test_generated_must_overlay_activation_and_modbus_service_writes(
     )
     previous_coordinator = entry.runtime_data
     previous_runtime = fake_runtime[-1]
+    # A forged read selection on a controls-only draft must be rejected,
+    # after consulting both raw files off-loop and before updating the entry.
+    from custom_components.eybond_local.runtime.coordinator import support
+
+    loop_thread = threading.get_ident()
+    reads = []
+
+    def track(loader):
+        def checked(name):
+            reads.append((loader.__name__, threading.get_ident()))
+            return loader(name)
+        return checked
+
+    with monkeypatch.context() as patch:
+        for name in ("load_driver_profile_raw", "load_register_schema_raw"):
+            patch.setattr(support, name, track(getattr(support, name)))
+        before = dict(entry.options)
+        with pytest.raises((ValueError, TypeError), match="learned_read"):
+            await previous_coordinator.async_activate_device_scoped_overlay(
+                profile_name=draft.manifest["output"]["profile_name"],
+                register_schema_name=draft.manifest["output"]["schema_name"],
+                selection={"selected_read_sensor_keys": ["missing_read"]},
+            )
+        assert entry.options == before and entry.runtime_data is previous_coordinator
+        assert {name for name, _ in reads} == {"load_driver_profile_raw", "load_register_schema_raw"}
+        assert all(thread != loop_thread for _, thread in reads)
     activation = await previous_coordinator.async_activate_device_scoped_overlay(
         profile_name=draft.manifest["output"]["profile_name"],
         register_schema_name=draft.manifest["output"]["schema_name"],

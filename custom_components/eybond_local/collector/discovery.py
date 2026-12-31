@@ -324,14 +324,15 @@ class DiscoveryAnnouncer:
             self._advertised_server_ip,
             self._advertised_server_port,
         )[0]
+        loop = asyncio.get_running_loop()
 
         try:
             while True:
                 try:
                     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-                    sock.settimeout(0.75)
                     try:
+                        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+                        sock.setblocking(False)
                         try:
                             sock.bind((self._bind_ip, 0))
                         except OSError:
@@ -348,26 +349,28 @@ class DiscoveryAnnouncer:
                                 target=self._target_ip,
                                 source="discovery_announcer",
                             )
-                            sock.sendto(message, (self._target_ip, self._udp_port))
-                            logger.debug(
-                                "Discovery TX target=%s:%d payload=%s",
-                                self._target_ip,
-                                self._udp_port,
-                                message.decode("ascii"),
-                            )
-                            try:
-                                data, addr = sock.recvfrom(2048)
-                                self.last_reply = data.decode(
-                                    "ascii", errors="replace"
-                                ).strip()
-                                self.last_reply_from = f"{addr[0]}:{addr[1]}"
-                                logger.debug(
-                                    "Discovery RX from=%s reply=%s",
-                                    self.last_reply_from,
-                                    self.last_reply,
+                            async with asyncio.timeout(0.75):
+                                await loop.sock_sendto(
+                                    sock, message, (self._target_ip, self._udp_port)
                                 )
-                            except OSError:
-                                pass
+                        logger.debug(
+                            "Discovery TX target=%s:%d payload=%s",
+                            self._target_ip, self._udp_port, message.decode("ascii"),
+                        )
+                        # Only the send owns the trigger lease. Never block
+                        # proxy traffic while waiting for the optional reply.
+                        try:
+                            async with asyncio.timeout(0.75):
+                                data, addr = await loop.sock_recvfrom(sock, 2048)
+                        except OSError:
+                            pass
+                        else:
+                            self.last_reply = data.decode("ascii", errors="replace").strip()
+                            self.last_reply_from = f"{addr[0]}:{addr[1]}"
+                            logger.debug(
+                                "Discovery RX from=%s reply=%s",
+                                self.last_reply_from, self.last_reply,
+                            )
                     finally:
                         sock.close()
                 except OSError as exc:

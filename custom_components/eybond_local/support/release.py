@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Any
@@ -14,7 +15,7 @@ MANIFEST_PATH = Path(__file__).resolve().parents[1] / "manifest.json"
 async def build_release_readiness() -> dict[str, Any]:
     """Build one release-readiness payload from manifest metadata and evidence."""
 
-    manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    manifest = json.loads(await asyncio.to_thread(MANIFEST_PATH.read_text, encoding="utf-8"))
     evidence = await build_evidence_index()
     entries = [entry for entry in evidence["entries"] if str(entry.get("evidence_scope", "release")) != "experimental"]
     summary = _build_release_summary(entries)

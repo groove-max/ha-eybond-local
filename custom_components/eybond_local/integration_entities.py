@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import logging
 from typing import TYPE_CHECKING
 
@@ -36,6 +37,18 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _DEFAULT_ENABLED_RUNTIME_SELECT_KEYS: tuple[str, ...] = ()
+
+# Only registry ownership survives a return from the 0.4 preview. These
+# calculations are not measurements or default-enabled entities in 0.3.
+_PREVIEW_BALANCE_KEYS = (
+    "power_balance_status",
+    "power_balance_estimated_loss_w",
+    "power_balance_export_w",
+    "power_balance_export_candidate_w",
+    "power_balance_unallocated_power_w",
+    "power_balance_unexplained_power_w",
+)
+
 
 def _is_integration_disabled(disabled_by: object, integration_disabler: object) -> bool:
     """Return whether one entity-registry disabled_by marker means integration-disabled."""
@@ -492,6 +505,12 @@ async def _async_cleanup_obsolete_entities(
         if not coordinator.can_expose_preset(preset):
             continue
         expected_unique_ids.add(_preset_unique_id(entry.entry_id, preset.key))
+
+    balance = getattr(entry, "options", {}).get("power_balance")
+    if isinstance(balance, Mapping) and balance.get("enabled") is True:
+        expected_unique_ids.update(
+            _entity_unique_id(entry.entry_id, "sensor", key) for key in _PREVIEW_BALANCE_KEYS
+        )
 
     removable = []
     for entity_entry in er.async_entries_for_config_entry(registry, entry.entry_id):

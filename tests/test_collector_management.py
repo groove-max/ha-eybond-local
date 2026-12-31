@@ -166,6 +166,14 @@ class FramedCollectorManagementAdapterTests(unittest.IsolatedAsyncioTestCase):
     def _adapter(self, transport):
         return FramedCollectorManagementAdapter(lambda: transport)
 
+    async def test_framed_restore_checks_last_read_before_set(self) -> None:
+        transport = _FakeFramedTransport()
+        with self.assertRaisesRegex(CollectorManagementError, "restore_live_endpoint_changed"):
+            await self._adapter(transport).async_write_endpoint(
+                "cloud.invalid,18899,TCP", expected_previous="192.0.2.1,8899,TCP",
+            )
+        self.assertEqual(transport.calls, [(FC_QUERY_COLLECTOR, bytes((21,)))])
+
     async def test_write_endpoint_uses_fc3_param_21_and_applies_via_param_29(self) -> None:
         transport = _FakeFramedTransport()
         result = await self._adapter(transport).async_write_endpoint(
@@ -350,6 +358,14 @@ class AtTextCollectorManagementAdapterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(state.reboot_required, "")  # no confirmed AT reboot read
         self.assertIn("CLDSRVHOST1", transport.queries)
         self.assertEqual(state.adapter_id, ADAPTER_COLLECTOR_AT_COMMANDS)
+
+    async def test_at_restore_checks_last_read_before_set(self) -> None:
+        transport = _FakeAtTransport()
+        with self.assertRaisesRegex(CollectorManagementError, "restore_live_endpoint_changed"):
+            await self._adapter(transport).async_write_endpoint(
+                "cloud.invalid,18899,TCP", expected_previous="192.0.2.1,8899,TCP",
+            )
+        self.assertEqual(transport.writes, [])
 
     async def test_write_endpoint_with_apply_uses_cldsrvhost1_and_intpara(self) -> None:
         transport = _FakeAtTransport()

@@ -6,6 +6,7 @@ from contextlib import suppress
 from typing import Any, Callable
 
 from ...collector.management import (
+    CollectorEndpointState,
     CollectorManagementUnsupportedError,
     select_collector_management_adapter,
 )
@@ -278,11 +279,35 @@ class ObservedSessionRestartChannel:
             "management_session_id": self._resolve_session_id(),
         }
 
+    async def async_read_endpoint_state(self) -> CollectorEndpointState:
+        """Read on this exact socket; never trigger callback acquisition."""
+        from ..session_handle import ADAPTER_COLLECTOR_AT_COMMANDS, ADAPTER_COLLECTOR_FRAMED_COMMANDS
+
+        adapter_id = self._resolve_trusted_handle().collector_management_adapter
+        if adapter_id == ADAPTER_COLLECTOR_FRAMED_COMMANDS:
+            transport = await self._async_ensure_framed_transport()
+        elif adapter_id == ADAPTER_COLLECTOR_AT_COMMANDS:
+            transport = await self._async_ensure_at_transport()
+        else:
+            raise CollectorManagementUnsupportedError("collector_endpoint_read_unsupported_on_negotiated_wire")
+        adapter = select_collector_management_adapter(
+            adapter_id,
+            framed_transport_provider=lambda: transport,
+            at_transport_provider=lambda: transport,
+        )
+
+        def check_session() -> None:
+            if self._resolve_trusted_handle().collector_management_adapter != adapter_id:
+                raise SessionUnavailableError(FAILURE_SESSION_UNAVAILABLE)
+
+        return await adapter.async_read_endpoint_state(check_session=check_session)
+
     async def async_write_endpoint(
         self,
         endpoint: str,
         *,
         apply_changes: bool = True,
+        expected_previous: str | None = None,
     ) -> dict[str, object]:
         """Write/apply an endpoint on this exact physical session.
 
@@ -333,6 +358,7 @@ class ObservedSessionRestartChannel:
         result = await adapter.async_write_endpoint(
             endpoint,
             apply_changes=apply_changes,
+            **({"expected_previous": expected_previous} if expected_previous is not None else {}),
         )
         out: dict[str, object] = {
             "status": "applied" if result.apply_performed else "staged",

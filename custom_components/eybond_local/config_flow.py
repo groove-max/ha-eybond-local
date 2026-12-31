@@ -17,6 +17,10 @@ from .flows.config.scan import CollectorScanFlowMixin
 from .const import DOMAIN
 from .flows.common.translation import TranslationBundleMixin
 
+# HA loads this composition root in a worker. Warm both options modules
+# here so the synchronous options factory never needs to read Python files.
+from . import listener_options_flow, options_flow  # noqa: F401
+
 
 class EybondLocalConfigFlow(
     CollectorAdmissionFlowMixin,

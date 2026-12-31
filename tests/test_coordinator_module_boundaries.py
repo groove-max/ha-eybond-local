@@ -58,7 +58,7 @@ EXPECTED_MRO = [
 ]
 
 EXPECTED_METHOD_SET_SHA256 = (
-    "3f46e511663041f93dd0a1c67e577757a3030b75cfd0bda555878c27625face5"
+    "8392e510149764f16dda0576d4bce38518ff527981a4d560737dfce3d0609029"
 )
 
 
@@ -119,12 +119,16 @@ class CoordinatorCompositionBoundaryTests(unittest.TestCase):
 
         duplicates = {name: paths for name, paths in owners.items() if len(paths) != 1}
         self.assertEqual(duplicates, {})
+        self.assertEqual(owners.pop("async_shadow_learning_discard_candidate"), ["cloud_tools.py"])
+        self.assertEqual(owners.pop("async_discard_shadow_learning_return"), ["cloud_tools.py"])
         self.assertEqual(owners.pop("_async_reconnect_diagnostic_tcp"), ["diagnostics.py"])
         self.assertEqual(owners.pop("_uart_restore_target"), ["management_projection.py"])
         self.assertEqual(owners.pop("_reserve_live_uart_write"), ["management.py"])
         digest = hashlib.sha256("\n".join(sorted(owners)).encode()).hexdigest()
         self.assertEqual(len(owners), 318)
         self.assertEqual(owners["_managed_callback_target"], ["runtime_profile.py"])
+        self.assertEqual(owners["_resolve_persisted_inverter"], ["startup.py"])
+        self.assertEqual(owners["async_publish_shadow_learning_artifacts"], ["cloud_tools.py"])
         self.assertEqual(owners["_async_drain_runtime_poll"], ["lifecycle.py"])
         self.assertEqual(owners["async_set_inverter_display_labels"], ["device_registry.py"])
         self.assertEqual(owners["can_add_live_entities"], ["entity_reload.py"])

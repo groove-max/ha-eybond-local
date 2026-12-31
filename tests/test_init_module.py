@@ -1924,7 +1924,8 @@ class InitModuleTests(unittest.TestCase):
             entry = _Entry()
 
             class _FakeCoordinator:
-                def __init__(self, _hass, _entry) -> None:
+                def __init__(self, _hass, _entry, *, prepared_startup) -> None:
+                    assert prepared_startup is sentinel.prepared_startup
                     self.data = types.SimpleNamespace(inverter=None)
                     self.current_driver = None
                     self.platforms_initialized = False
@@ -1964,8 +1965,10 @@ class InitModuleTests(unittest.TestCase):
             runtime_coordinator_module.EybondLocalCoordinator = _FakeCoordinator
 
             with (
-                patch("custom_components.eybond_local._configure_local_metadata_roots"),
-                patch("custom_components.eybond_local._prime_metadata_caches"),
+                patch(
+                    "custom_components.eybond_local._async_prepare_entry_startup",
+                    return_value=sentinel.prepared_startup,
+                ),
                 patch(
                     "custom_components.eybond_local.services.async_setup_services",
                     new=AsyncMock(),
@@ -2044,7 +2047,8 @@ class InitModuleTests(unittest.TestCase):
             entry = _Entry()
 
             class _FakeCoordinator:
-                def __init__(self, _hass, _entry) -> None:
+                def __init__(self, _hass, _entry, *, prepared_startup) -> None:
+                    assert prepared_startup is sentinel.prepared_startup
                     self.shutdown_calls = 0
                     coordinators.append(self)
 
@@ -2066,8 +2070,10 @@ class InitModuleTests(unittest.TestCase):
             runtime_coordinator_module.EybondLocalCoordinator = _FakeCoordinator
 
             with (
-                patch("custom_components.eybond_local._configure_local_metadata_roots"),
-                patch("custom_components.eybond_local._prime_metadata_caches"),
+                patch(
+                    "custom_components.eybond_local._async_prepare_entry_startup",
+                    return_value=sentinel.prepared_startup,
+                ),
                 patch(
                     "custom_components.eybond_local.services.async_setup_services",
                     new=AsyncMock(),
@@ -2139,7 +2145,8 @@ class SetupOwnershipOrderingTests(unittest.TestCase):
             test = self
 
             class _FakeCoordinator:
-                def __init__(self, _hass, _entry) -> None:
+                def __init__(self, _hass, _entry, *, prepared_startup) -> None:
+                    assert prepared_startup is sentinel.prepared_startup
                     self.data = types.SimpleNamespace(inverter=None)
                     self.current_driver = None
                     self.platforms_initialized = False
@@ -2172,8 +2179,10 @@ class SetupOwnershipOrderingTests(unittest.TestCase):
             runtime_coordinator_module.EybondLocalCoordinator = _FakeCoordinator
 
             with (
-                patch("custom_components.eybond_local._configure_local_metadata_roots"),
-                patch("custom_components.eybond_local._prime_metadata_caches"),
+                patch(
+                    "custom_components.eybond_local._async_prepare_entry_startup",
+                    return_value=sentinel.prepared_startup,
+                ),
                 patch("custom_components.eybond_local.services.async_setup_services", new=AsyncMock()),
                 patch("custom_components.eybond_local._async_self_heal_server_ip", new=AsyncMock()),
                 patch("custom_components.eybond_local._async_self_heal_collector_cloud_family", new=AsyncMock()),

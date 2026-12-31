@@ -113,6 +113,55 @@ the GitHub release body should be rendered from the matching version section her
 - A collector reconnecting during an unload can still update its saved
   connection details without starting the unloaded integration again.
 
+## [0.3.0-rc.6] - 2026-12-30
+
+**RC6 is a maintenance update based on RC5.** Update in place and restart
+Home Assistant. Existing entries, dashboards and collector settings are unchanged.
+
+- During Proxy Capture, Home Assistant now checks for a restore request in a
+  worker instead of accessing the filesystem on the event loop every 250 ms.
+  If the connection ends during the check, the relay finishes without sending
+  a restore command on the closed connection.
+- The standalone capture tool also opens its trace file outside the event loop
+  and closes it if startup fails.
+- The integration loads several modules used by Shadow Learning and the options
+  menu during setup instead of importing them on first use in a running task.
+- BLE setup loads optional scanner libraries in a worker. Discovery and device
+  connections still run on the Home Assistant event loop.
+
+## [0.3.0-rc.5] - 2026-12-29
+
+**RC5 is a maintenance update based on RC4.** Update in place, restart Home
+Assistant, then refresh your browser. Keep existing entries and dashboards.
+
+- An old failed Shadow Learning return no longer delays HA startup, reload
+  or shutdown when no cloud command was possible and no protection is active.
+  HA waits for the same collector to reconnect and checks its address before
+  acting. A different destination is left alone. You can retry manually or
+  explicitly forget an unprotected return without changing the collector.
+- Returning from the 0.4 preview preserves registry IDs and user settings
+  for configured power balance sensors. Calculations remain unavailable
+  until you return to 0.4.
+- Entry reloads prepare the saved inverter binding in a worker before the
+  coordinator starts. While you reload, activate or roll back local profiles,
+  other inverters keep polling with their current profiles and register maps
+  until the replacements are ready. A first G-ASCII family match also uses a
+  preloaded profile.
+- Network discovery checks host interfaces in a worker when no listener
+  address is configured. An explicit callback address remains unchanged.
+  The standalone capture tool no longer blocks while waiting for UDP replies.
+- Shadow Learning validates profile and schema files and checks support
+  artifact paths outside the Home Assistant event loop. G-ASCII command
+  definitions load before the first frame arrives.
+- Support, capture and diagnostic downloads check the requested files in a
+  worker. Existing authentication and entry-scoped access rules still apply.
+- Standalone SmartESS and DessMonitor requests require HTTPS and refuse
+  redirects. SmartESS limits response size and no longer includes response
+  bodies or network error details in user-facing exceptions.
+- The bundled card's documentation button opens the integration's
+  [card setup instructions](https://github.com/groove-max/ha-eybond-local/blob/main/docs/user/INSTALLATION.md#card).
+  Separate dashboard resources are not replaced.
+
 ## [0.3.0-rc.4] - 2026-12-29
 
 **RC4 is a security and dashboard update based on RC3.** Update in place

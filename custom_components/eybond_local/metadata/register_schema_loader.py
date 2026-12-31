@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from .reload_cache import cached_metadata
 from ..models import (
     BinarySensorDescription,
     MeasurementDescription,
@@ -23,7 +24,7 @@ COMMAND_SCHEMAS_DIR = PROTOCOL_CATALOGS_DIR / "command_schemas"
 _EXTERNAL_REGISTER_SCHEMA_ROOTS: tuple[Path, ...] = ()
 
 
-@lru_cache(maxsize=None)
+@cached_metadata
 def load_register_schema(schema_name: str) -> RegisterSchemaMetadata:
     """Load one declarative register schema from the register_schemas directory."""
 
@@ -83,7 +84,7 @@ def load_register_schema(schema_name: str) -> RegisterSchemaMetadata:
     return schema
 
 
-@lru_cache(maxsize=None)
+@cached_metadata
 def _load_raw_schema(schema_path: Path) -> dict[str, Any]:
     raw = json.loads(schema_path.read_text(encoding="utf-8"))
     parent_ref = raw.pop("extends", None)
@@ -197,7 +198,7 @@ def load_register_schema_raw(schema_name: str) -> dict[str, Any]:
     return json.loads(schema_path.read_text(encoding="utf-8"))
 
 
-@lru_cache(maxsize=None)
+@cached_metadata
 def builtin_base_schema_name(schema_name: str) -> str:
     """Return the built-in base schema name underlying ``schema_name``.
 

@@ -198,6 +198,7 @@ def save_shadow_learning_session_state(
     config_dir: Path,
     state: ShadowLearningSessionState,
     entry_id: str = "",
+    expected_state: ShadowLearningSessionState | None = None,
 ) -> Path:
     """Persist the active shadow-learning session state."""
 
@@ -206,6 +207,8 @@ def save_shadow_learning_session_state(
             raise RuntimeError("shadow_learning_recovery_record_owned")
         path = _owned_session_path(config_dir, entry_id)
         current = load_shadow_learning_session_state(config_dir, entry_id=entry_id)
+        if expected_state is not None and current != expected_state:
+            raise RuntimeError("shadow_learning_recovery_record_changed")
         legacy = load_shadow_learning_session_state(config_dir)
         if entry_id and path != active_shadow_learning_state_path(config_dir):
             if active_shadow_learning_state_path(config_dir).exists() and (

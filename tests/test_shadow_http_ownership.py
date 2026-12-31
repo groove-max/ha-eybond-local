@@ -100,7 +100,7 @@ class OwnershipTests(unittest.IsolatedAsyncioTestCase):
     async def test_both_real_clients_reuse_and_close_owned_resource(self):
         for source in ("smartess", "dessmonitor"):
             with self.subTest(source=source), patch.object(http, "HTTPSConnection", side_effect=self.connection) as factory, \
-                    patch.object(smart, "urlopen") as old_smart, patch.object(dess, "urlopen") as old_dess:
+                    patch.object(smart, "open_cloud_request") as old_smart, patch.object(dess, "open_cloud_request") as old_dess:
                 result = await self.run_provider(source)
                 self.assertEqual(result.result["captured_not_applied_count"], 2)
                 factory.assert_called_once()

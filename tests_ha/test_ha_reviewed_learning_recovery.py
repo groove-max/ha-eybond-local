@@ -146,7 +146,9 @@ async def test_partial_migration_retries_original_not_local_endpoint(reviewed_co
     assert current.original_endpoint == ctx.history[0].original_endpoint
     assert current.restore_required and not current.cloud_commands_possible
     await c.async_stop_shadow_learning(request_refresh=False)
-    ctx.restore.assert_awaited_once_with(ctx.history[0].original_endpoint)
+    ctx.restore.assert_awaited_once_with(
+        ctx.history[0].original_endpoint, expected_temporary=current.proxy_endpoint,
+    )
     assert not await c._async_cloud_learning_hold_reason()
 
 

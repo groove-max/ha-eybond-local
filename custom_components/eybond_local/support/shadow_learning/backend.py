@@ -30,6 +30,7 @@ from .protocol import resolve_shadow_learning_protocol_adapter
 from .pi30_protocol import Pi30ShadowLearningAdapter
 from .protocol_mismatch import CloudModbusRead
 from .read_evidence import ShadowReadRegisterEvidence, ShadowReadRoute
+from .routes import captured_learning_targets
 
 
 _SHADOW_TRACE_DIR = "shadow_learning_traces"
@@ -240,7 +241,6 @@ def build_shadow_learning_seed(
         observed_cloud_request=observed_cloud_request,
     )
     normalized_mode = "ack" if allow_ack_writes and str(write_response_mode or "").strip().lower() == "ack" else "exception"
-    from .routes import captured_learning_targets
 
     seed = ShadowLearningSeed(
         session_id=str(session_id or "").strip(),

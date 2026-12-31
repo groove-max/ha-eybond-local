@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 import ipaddress
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from homeassistant.components import persistent_notification
 
@@ -108,22 +108,9 @@ from .tooling_projection import (
 )
 from ..shadow_learning_facade import ShadowLearningRuntimeFacade
 from ..endpoint_restore import restore_collector_endpoint
-
-if TYPE_CHECKING:
-    from ...support.shadow_learning.session import ShadowLearningSessionState
+from .learning_return import async_defer_failed_return, is_failed_return, schedule_connected_return
 
 logger = logging.getLogger(__name__)
-
-
-def _is_no_command_restore_retry(state: ShadowLearningSessionState) -> bool:
-    """Distinguish a failed return from the first stop of a live study."""
-    if getattr(state, "protection_version", None) != 1 or state.cloud_commands_possible is not False:
-        return False
-    # A cancelled retry can leave "restoring" on disk. The first stop can
-    # have that status too, but it has no evidence of an earlier failure.
-    return state.status == "restore_failed" or (
-        state.status == "restoring" and state.restore_attempt_count > 0 and bool(state.last_restore_error)
-    )
 
 
 class CoordinatorCloudToolsMixin:
@@ -874,6 +861,18 @@ class CoordinatorCloudToolsMixin:
             "restoring", "restore_failed",
         }
 
+    async def async_shadow_learning_discard_candidate(self):
+        """Return an opaque, entry-bound confirmation token, or None."""
+        from .learning_return import async_discard_candidate
+
+        return await async_discard_candidate(self)
+
+    async def async_discard_shadow_learning_return(self, expected) -> bool:
+        """Forget a confirmed historical return without changing any connection."""
+        from .learning_return import async_discard_failed_return
+
+        return await async_discard_failed_return(self, expected)
+
     async def async_shadow_learning_start_blocker(self) -> str:
         """Read the persisted recovery obligation before any new learning I/O."""
 
@@ -930,7 +929,7 @@ class CoordinatorCloudToolsMixin:
         if callable(add_executor_job):
             available_mib = await add_executor_job(read_available_memory_mib)
         else:
-            available_mib = read_available_memory_mib()
+            available_mib = await asyncio.to_thread(read_available_memory_mib)
         memory_blocker = shadow_learning_memory_blocker(available_mib)
         if memory_blocker:
             raise RuntimeError(f"shadow_learning_preflight_blocked:{memory_blocker}")
@@ -1220,7 +1219,7 @@ class CoordinatorCloudToolsMixin:
                     self.config_entry.entry_id, _op_acquire.token
                 )
 
-    def publish_shadow_learning_artifacts(
+    async def async_publish_shadow_learning_artifacts(
         self,
         *,
         plan: dict[str, Any] | None = None,
@@ -1237,21 +1236,24 @@ class CoordinatorCloudToolsMixin:
 
         from ...support.package import build_shadow_learning_runtime_values
 
-        config_dir = Path(self.hass.config.config_dir).resolve()
-        normalized_trace_path = _bounded_shadow_learning_artifact_path(
-            config_dir=config_dir,
-            value=trace_path,
-            relative_root=Path(LOCAL_METADATA_DIR) / "shadow_learning_traces",
-        )
-        normalized_profile_path = _bounded_shadow_learning_artifact_path(
-            config_dir=config_dir,
-            value=profile_draft_path,
-            relative_root=Path(LOCAL_METADATA_DIR) / "profiles",
-        )
-        normalized_schema_path = _bounded_shadow_learning_artifact_path(
-            config_dir=config_dir,
-            value=schema_draft_path,
-            relative_root=Path(LOCAL_METADATA_DIR) / "register_schemas",
+        config_dir = Path(self.hass.config.config_dir)
+
+        def _checked_paths() -> tuple[str, ...]:
+            return tuple(
+                _bounded_shadow_learning_artifact_path(
+                    config_dir=config_dir,
+                    value=value,
+                    relative_root=Path(LOCAL_METADATA_DIR) / subdir,
+                )
+                for value, subdir in (
+                    (trace_path, "shadow_learning_traces"),
+                    (profile_draft_path, "profiles"),
+                    (schema_draft_path, "register_schemas"),
+                )
+            )
+
+        normalized_trace_path, normalized_profile_path, normalized_schema_path = (
+            await self.hass.async_add_executor_job(_checked_paths)
         )
         published_values = build_shadow_learning_runtime_values(
             plan=plan,
@@ -1274,7 +1276,6 @@ class CoordinatorCloudToolsMixin:
         request_refresh: bool = True,
         raise_when_not_running: bool = True,
         clear_failed_restore: bool = False,
-        _retry_state=None,
     ) -> dict[str, object]:
         """Serialize and stop one in-process shadow-learning session."""
 
@@ -1290,19 +1291,11 @@ class CoordinatorCloudToolsMixin:
             self._collector_endpoint_terminalization_lock = lock
         async with lock:
             async with self._async_cloud_tool_preparation(allow_shutdown=True):
-                # A startup retry waiting behind manual recovery must not
-                # stop a replacement session or retry a newer failure.
-                if _retry_state is not None and (
-                    self._shutdown_complete
-                    or await self._async_active_shadow_learning_state(require_process=False) is not _retry_state
-                ):
-                    return {"status": "superseded"}
                 result = await self._async_stop_shadow_learning_once(
                     reason=reason,
                     request_refresh=False,
                     raise_when_not_running=raise_when_not_running,
                     clear_failed_restore=clear_failed_restore,
-                    background_retry=_retry_state is not None,
                 )
         if request_refresh and result.get("status") != "not_running":
             await self.async_request_refresh()
@@ -1315,7 +1308,6 @@ class CoordinatorCloudToolsMixin:
         request_refresh: bool,
         raise_when_not_running: bool,
         clear_failed_restore: bool,
-        background_retry: bool = False,
     ) -> dict[str, object]:
         """Drain interception and restore the owned endpoint, independent of delivery evidence."""
 
@@ -1356,25 +1348,9 @@ class CoordinatorCloudToolsMixin:
         get_completion = getattr(self._runtime, "shadow_learning_completion", None)
         completion = get_completion() if callable(get_completion) else None
         run = getattr(self, "_protected_learning_run", None)
-        # The journal is rewritten as "restoring" below. Decide from the
-        # original record, including older failures lacking an attempt count.
-        retry_options = (
-            {"background_retry": True}
-            if background_retry and state is not None and _is_no_command_restore_retry(state)
-            and is_callback_on_demand(self.connection_strategy)
-            else {}
-        )
-        if (
-            reason == "shutdown"
-            and not clear_failed_restore
-            and state is not None and state.restore_required
-            and _is_no_command_restore_retry(state)
-            and not hold_reason
-            and run is None and completion is None
-            and not self._shadow_learning_process_running()
-        ):
-            # Teardown has nothing left to drain. Leave the journal and
-            # endpoint owner intact for startup or explicit recovery.
+        retry = is_failed_return(state)
+        if (reason == "shutdown" and not clear_failed_restore and not hold_reason
+                and await async_defer_failed_return(self, state)):
             return {"status": "restore_unconfirmed", "reason": reason,
                     "restored_endpoint": "", "restore_confirmed": False}
         if state is not None:
@@ -1499,11 +1475,12 @@ class CoordinatorCloudToolsMixin:
             restore_attempt_at = shadow_learning_session_timestamp()
             try:
                 restored_endpoint = await self._async_restore_proxy_capture_endpoint(
-                    state.original_endpoint, **retry_options,
+                    state.original_endpoint,
+                    **({"expected_temporary": state.proxy_endpoint} if retry else {}),
                 )
                 verification = (
                     await self._async_verify_restored_collector_endpoint(
-                        state.original_endpoint, **retry_options,
+                        state.original_endpoint
                     )
                 )
                 restore_confirmed = bool(
@@ -1835,17 +1812,11 @@ class CoordinatorCloudToolsMixin:
             and recoverable_status != "restore_failed"
         ):
             return
-        # Keep the cached obligation and enter the endpoint/poll guard before
-        # the first refresh. Never defer a possible cloud write or a hold.
-        if _is_no_command_restore_retry(state) and not await self._async_cloud_learning_hold_reason():
-            self.config_entry.async_create_background_task(
-                self.hass, self._async_restore_interrupted_learning(state, retry=True),
-                f"eybond_restore_{self.config_entry.entry_id}", eager_start=True,
-            )
+        if await async_defer_failed_return(self, state):
             return
         await self._async_restore_interrupted_learning(state)
 
-    async def _async_restore_interrupted_learning(self, state, *, retry=False) -> None:
+    async def _async_restore_interrupted_learning(self, state) -> None:
         logger.warning(
             "Recovering interrupted shadow-learning session for entry %s with state %s",
             self.config_entry.entry_id,
@@ -1861,7 +1832,6 @@ class CoordinatorCloudToolsMixin:
                 reason=stop_reason,
                 request_refresh=False,
                 raise_when_not_running=False,
-                **({"_retry_state": state} if retry else {}),
             )
         except Exception as exc:
             logger.warning(
@@ -1887,7 +1857,7 @@ class CoordinatorCloudToolsMixin:
                 await stop_route()
 
     async def _async_restore_proxy_capture_endpoint(
-        self, endpoint: str, *, background_retry: bool = False,
+        self, endpoint: str, *, expected_temporary: str | None = None,
     ) -> str:
         """Reconcile a saved endpoint through fresh runtime-owned management."""
 
@@ -1896,14 +1866,15 @@ class CoordinatorCloudToolsMixin:
             self._runtime, endpoint,
             timeout=DEFAULT_ONBOARDING_TIMEOUT_POLICY.callback_recovery_session_wait,
             cloud_family=self.collector_cloud_family,
-            background_retry=background_retry,
+            expected_temporary=expected_temporary,
+            # Manual recovery may request a callback. Release the shared
+            # trigger slot quickly if the selected collector is still away.
+            background_retry=expected_temporary is not None and is_callback_on_demand(self.connection_strategy),
         )
 
     async def _async_verify_restored_collector_endpoint(
         self,
         expected_endpoint: str,
-        *,
-        background_retry: bool = False,
     ) -> dict[str, object]:
         """Verify a restored endpoint on a newly usable entry-owned session.
 
@@ -1938,7 +1909,6 @@ class CoordinatorCloudToolsMixin:
                 # fully-silent collector must not be rejected merely because it
                 # emits no unsolicited heartbeat on the restored callback.
                 require_heartbeat=False,
-                **({"background_retry": True} if background_retry else {}),
             )
         except asyncio.CancelledError:
             raise
@@ -2506,6 +2476,10 @@ class CoordinatorCloudToolsMixin:
         """Auto-stop abandoned shadow-learning sessions on lease expiry or route interruption."""
 
         state = await self._async_active_shadow_learning_state(require_process=False)
+        if state is not None and getattr(self, "_deferred_learning_return", None) is state:
+            if snapshot.connected:
+                schedule_connected_return(self, state)
+            return snapshot
         if state is None or not shadow_learning_session_is_active(state):
             return snapshot
 

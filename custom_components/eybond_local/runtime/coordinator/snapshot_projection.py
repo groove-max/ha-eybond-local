@@ -19,7 +19,6 @@ from ...metadata.collector_cloud_profile_catalog_loader import resolve_collector
 from ...models import RuntimeSnapshot
 from ...schema import build_runtime_ui_schema
 from ...support.bundle import build_support_bundle_payload
-from ...support.collector_registry import get_collector_registry_record
 from ...support.proxy_capture import build_proxy_capture_overview, proxy_capture_overview_values
 from ...support.proxy_capture.session import inspect_proxy_capture_trace
 from ...support.runtime_projection import (
@@ -27,7 +26,6 @@ from ...support.runtime_projection import (
     build_inverter_support_payload,
 )
 from ...support.workflow import build_support_workflow_state
-from .tooling_projection import integration_build_runtime_values as _integration_build_runtime_values
 
 
 class CoordinatorSnapshotProjectionMixin:
@@ -140,20 +138,8 @@ class CoordinatorSnapshotProjectionMixin:
             return values
 
         collector_pn = self._preferred_collector_pn(self.data)
-        if registry_lookup is not None:
-            registry_status, record = registry_lookup
-        else:
-            registry_status = "unavailable"
-            record = None
-        if collector_pn and registry_lookup is None:
-            try:
-                record = get_collector_registry_record(
-                    config_dir=Path(self.hass.config.path()),
-                    collector_pn=collector_pn,
-                )
-                registry_status = "found" if record is not None else "missing"
-            except Exception as exc:  # pragma: no cover - defensive diagnostics only
-                registry_status = f"error:{type(exc).__name__}"
+        # Projection is synchronous. Only the async caller may fetch records.
+        registry_status, record = registry_lookup or ("unavailable", None)
         values["collector_registry_record_status"] = registry_status
         values["collector_registry_record_pn_known"] = bool(collector_pn)
         if record is not None:
@@ -322,7 +308,7 @@ class CoordinatorSnapshotProjectionMixin:
         metadata = self.effective_metadata
         smartess_protocol = metadata.smartess_protocol
         values = self.data.runtime_values()
-        values.update(integration_build_values or _integration_build_runtime_values())
+        values.update(integration_build_values or {})
         values.update(shadow_learning_recovery or {})
         values.update(self._collector_transport_profile_runtime_values())
         values.update(

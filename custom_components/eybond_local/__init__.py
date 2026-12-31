@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from functools import partial
+from importlib import import_module
 import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -42,6 +43,7 @@ from .integration_entities import (
 from .integration_metadata import (
     _SETUP_INITIAL_REFRESH_TIMEOUT,
     _async_initial_refresh_for_setup,
+    _async_prepare_entry_startup,
     _async_remove_obsolete_pending_entries,
     _async_self_heal_collector_cloud_family,
     _async_self_heal_entry_title,
@@ -88,10 +90,7 @@ CONFIG_SCHEMA: Any = cv.config_entry_only_config_schema("eybond_local") if cv is
 async def async_setup(hass: HomeAssistant, _config: dict) -> bool:
     """Initialize shared loader state for the integration."""
 
-    from .dashboard import async_setup_dashboard_card
-    from .services import async_setup_services
-    from .support.download import async_register_download_views
-    from .passive_discovery import async_start_passive_callback_discovery
+    runtime = await hass.async_add_executor_job(import_module, ".runtime.ha_bootstrap", __name__)
 
     domain_data = hass.data.setdefault(DOMAIN, {})
     domain_data[_COMPONENT_SETUP_COMPLETE_KEY] = False
@@ -123,14 +122,13 @@ async def async_setup(hass: HomeAssistant, _config: dict) -> bool:
 
     try:
         await _async_remove_obsolete_pending_entries(hass)
-        _configure_local_metadata_roots(hass)
-        await hass.async_add_executor_job(
-            _prime_metadata_caches, _eybond_config_data_root(hass)
-        )
-        await async_setup_services(hass)
-        async_register_download_views(hass)
-        await async_start_passive_callback_discovery(hass)
-        await async_setup_dashboard_card(hass)
+        root = _eybond_config_data_root(hass)
+        await hass.async_add_executor_job(_configure_local_metadata_roots, root)
+        await hass.async_add_executor_job(_prime_metadata_caches, root)
+        await runtime.services.async_setup_services(hass)
+        runtime.download.async_register_download_views(hass)
+        await runtime.passive_discovery.async_start_passive_callback_discovery(hass)
+        await runtime.dashboard.async_setup_dashboard_card(hass)
     except Exception:
         remove_component_listener()
         logger.exception("Failed to initialize EyeBond Local integration bootstrap")
@@ -158,7 +156,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     coordinator = None
     try:
-        _configure_local_metadata_roots(hass)
         await async_setup_services(hass)
         async_register_download_views(hass)
         await _async_self_heal_server_ip(hass, entry)
@@ -166,12 +163,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await _async_self_heal_valuecloud_driver_hint(hass, entry)
         await _async_self_heal_must_pv3300_metadata(hass, entry)
         await _async_self_heal_entry_title(hass, entry)
-        # Establish permanent registry ownership (complete the config-flow handoff
-        # or claim the durable PN) BEFORE the coordinator starts, so the runtime
-        # sees a registry where this entry already owns its PN/session. Also
-        # registers the unload hook that frees the claim if setup fails below.
+        prepared = await _async_prepare_entry_startup(hass, entry)
+        # Claim the PN/session before coordinator startup. The unload hook
+        # releases the claim if setup fails below.
         _register_entry_callback_session_claim(hass, entry)
-        coordinator = EybondLocalCoordinator(hass, entry)
+        coordinator = EybondLocalCoordinator(hass, entry, prepared_startup=prepared)
         await coordinator.async_setup()
         entry.runtime_data = coordinator
         _register_entry_stop_shutdown(hass, entry, coordinator)

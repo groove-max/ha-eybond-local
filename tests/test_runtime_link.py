@@ -858,15 +858,12 @@ class RuntimeLinkManagerTests(unittest.TestCase):
 
     def test_async_reconcile_network_rebuilds_advertised_host_without_specific_tcp_bind(self) -> None:
         with patch(
-            "custom_components.eybond_local.runtime.link.resolve_server_ip",
-            return_value="192.168.1.10",
-        ), patch(
             "custom_components.eybond_local.runtime.link.transport_lifecycle."
             "resolve_server_ip",
             return_value="192.168.1.20",
         ):
             manager = EybondRuntimeLinkManager(
-                server_ip="192.168.1.10",
+                server_ip="",
                 collector_ip="192.168.1.14",
                 tcp_port=8899,
                 udp_port=58899,
@@ -874,6 +871,8 @@ class RuntimeLinkManagerTests(unittest.TestCase):
                 discovery_interval=30,
                 heartbeat_interval=60,
             )
+            # Only an auto-selected address can change on network reconciliation.
+            manager._rebuild_link("192.168.1.10")
             manager._transport = _FakeTransport()  # type: ignore[assignment]
             manager._at_transport = _FakeTransport()  # type: ignore[assignment]
             manager._announcer = _FakeAnnouncer()  # type: ignore[assignment]
