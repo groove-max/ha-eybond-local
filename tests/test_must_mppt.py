@@ -124,6 +124,7 @@ class MustMpptTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(restored_pv2(data, schema, self.target))
         snapshot.values["must_pv2_status"] = "ok"
         remember_pv2(data, snapshot)
+        self.assertIs(self.inverter.details.get("must_pv2_confirmed"), True)
         self.assertTrue(restored_pv2(data, schema, self.target))
         self.assertFalse(restored_pv2(dict(data, collector_pn="other"), schema, self.target))
         self.assertFalse(restored_pv2(data, schema, replace(self.target, device_addr=5)))
@@ -131,6 +132,40 @@ class MustMpptTests(unittest.IsolatedAsyncioTestCase):
         snapshot.values["must_battery_direction_status"] = "different_revision"
         remember_pv2(data, snapshot)
         self.assertFalse(restored_pv2(data, schema, self.target))
+        self.assertNotIn("must_pv2_confirmed", self.inverter.details)
+
+    async def test_night_transport_replacement_needs_live_revision_and_valid_pv2(self):
+        self.link._registers.update({20004: 10005, 20005: 10005, 25203: 12000, 15215: 48, 15208: 440})
+        day = await self.sample(0, [3681, 530, 35, 404])
+        self.assertEqual(day.values["pv_charging_power"], 844)
+        data = {"collector_pn": "V0000000000001"}
+        remember_pv2(data, RuntimeSnapshot(connected=True, inverter=self.inverter,
+                                           values={**day.values, **day.diagnostics}))
+
+        # Change the transport, keeping the driver and live inverter object.
+        link = FixtureTransport(
+            registers={**self.link._registers, **dict.fromkeys((15208, 16205, 16206, 16207, 16208), 0)},
+            command_responses=None, probe_target=self.target,
+        )
+        night = await self.driver.async_read_values(
+            link, self.inverter, runtime_state=self.state, now_monotonic=10,
+        )
+        self.assertEqual(night.diagnostics["must_pv2_status"], "ok")
+        for key in PV_CHANNEL_KEYS | {"pv_charging_power"}:
+            self.assertEqual(night.values[key], 0)
+        del link._registers[16208]
+        missing = await self.driver.async_read_values(
+            link, self.inverter, runtime_state=self.state, now_monotonic=20,
+        )
+        self.assertNotIn("pv2_input_power", missing.values)
+        self.assertNotIn("pv_charging_power", missing.values)
+
+        # A switch to a different route must also revoke the in-memory hint.
+        data["collector_pn"] = "Q0000000000001"
+        remember_pv2(data, RuntimeSnapshot(connected=True, inverter=self.inverter,
+                                           values={**night.values, **night.diagnostics}))
+        self.assertNotIn("must_pv2_confirmed", self.inverter.details)
+        self.assertFalse(restored_pv2(data, self.inverter.register_schema_name, self.target))
 
     async def test_night_before_and_after_detection_then_missing_pv1(self):
         night = [0, 530, 0, 0]

@@ -233,6 +233,11 @@ class CoordinatorStartupIdentityMixin:
         can recreate the entry as collector-only.
         """
 
+        # A live probe replaces the startup binding. Restore the route hint
+        # synchronously, before the hub's first read (which may be at night).
+        inverter.details.update(restored_pv2(
+            self.config_entry.data, inverter.register_schema_name, inverter.probe_target
+        ))
         self.hass.async_create_task(
             self._async_remember_detected_inverter_identity(inverter)
         )

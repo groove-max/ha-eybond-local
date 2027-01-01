@@ -36,6 +36,12 @@ def remember_pv2(data, snapshot):
             and snapshot.values.get("must_pv2_status") == "ok"
             and type(voltage) in (float, int) and voltage > 0):
         data[_KEY] = binding
+    # The transport/poll cache can be replaced without a new probe. Keep
+    # the active binding in sync too, including revocation on a mismatch.
+    if _KEY in data:
+        inverter.details["must_pv2_confirmed"] = True
+    else:
+        inverter.details.pop("must_pv2_confirmed", None)
 
 
 def restored_pv2(data, schema_name, target):

@@ -71,6 +71,9 @@ async def test_must_power_and_energy_setup_upgrade_reload(hass, fake_runtime, mo
         assert binding.register_schema_name == f"must_pv_ph18/{expected_schema}.json"
         self.initial_binding = binding
 
+    def observe_detection(self, callback):
+        self.detection_observer = callback
+
     async def refresh(self, *, poll_interval=None):
         # Use the actual persisted startup binding when present, not a fresh
         # test probe that would hide a stale pre-upgrade schema in entry.options.
@@ -90,6 +93,7 @@ async def test_must_power_and_energy_setup_upgrade_reload(hass, fake_runtime, mo
 
     monkeypatch.setattr(FakeRuntimeManager, "async_refresh", refresh)
     monkeypatch.setattr(FakeRuntimeManager, "set_initial_inverter_binding", seed_binding, raising=False)
+    monkeypatch.setattr(FakeRuntimeManager, "set_inverter_detection_observer", observe_detection, raising=False)
     entry = MockConfigEntry(
         domain=DOMAIN, title=inverter.model_name, version=5,
         unique_id=f"collector:{SYNTHETIC_COLLECTOR_PN}",
@@ -208,6 +212,16 @@ async def test_must_power_and_energy_setup_upgrade_reload(hass, fake_runtime, mo
         assert float(hass.states.get(sensor_id("estimated_pv_energy_daily")).state) == 3.84
         assert float(hass.states.get(sensor_id("estimated_battery_charge_energy_daily")).state) == 0.84
         assert float(hass.states.get(sensor_id("estimated_battery_discharge_energy_daily")).state) == 0
+        if manyi:
+            # #125: the four-word night reply was valid but both channels
+            # disappeared *before* HA restarted. Lose only the poll cache.
+            transport._registers.update({15208: 0, 16205: 0, 16206: 0, 16207: 0, 16208: 0})
+            fake_runtime[-1].must_state.clear()
+            await entry.runtime_data.async_refresh()
+            await hass.async_block_till_done()
+            assert float(hass.states.get(channel).state) == 0
+            assert float(hass.states.get(sensor_id("pv1_input_power")).state) == 0
+            transport._registers.update({15208: 1950, 16205: 3681, 16206: 530, 16207: 357})
         del transport._registers[16208]
         await entry.runtime_data.async_refresh()
         await hass.async_block_till_done()
@@ -223,7 +237,7 @@ async def test_must_power_and_energy_setup_upgrade_reload(hass, fake_runtime, mo
         if manyi:
             # Recreate the coordinator with an empty runtime cache after dark.
             # No daytime watts may survive, but a fresh zero is a valid reading.
-            transport._registers.update({15208: 0, 16205: 0, 16207: 0, 16208: 0})
+            transport._registers.update({15208: 0, 16205: 0, 16206: 0, 16207: 0, 16208: 0})
             assert await hass.config_entries.async_reload(entry.entry_id)
             await hass.async_block_till_done()
             await entry.runtime_data.async_refresh()
@@ -232,6 +246,20 @@ async def test_must_power_and_energy_setup_upgrade_reload(hass, fake_runtime, mo
             for key in ("pv1_input_power", "pv2_input_power", "pv2_input_voltage", "pv_power"):
                 assert float(hass.states.get(sensor_id(key)).state) == 0, key
             assert "must_pv2_binding" in entry.data
+            # Live detection replaces the primed binding. Notify the real
+            # coordinator before the first read, just like the runtime hub.
+            manager = fake_runtime[-1]
+            fresh = await driver.async_probe(transport, ProbeTarget(1, 255, 4))
+            assert not fresh.details.get("must_pv2_confirmed")
+            manager.initial_binding = fresh
+            manager.must_state.clear()
+            manager.detection_observer(driver, fresh)
+            assert fresh.details.get("must_pv2_confirmed")
+            await entry.runtime_data.async_refresh()
+            await hass.async_block_till_done()
+            assert sensor_id("pv2_input_power") == channel
+            for key in ("pv1_input_power", "pv2_input_voltage", "pv2_input_current", "pv2_input_power", "pv_power"):
+                assert float(hass.states.get(sensor_id(key)).state) == 0, key
         assert await hass.config_entries.async_unload(entry.entry_id)
         await hass.async_block_till_done()
         return
