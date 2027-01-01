@@ -303,6 +303,22 @@ class DriverTests(unittest.IsolatedAsyncioTestCase):
             await VphbSession(transport, RawSerialLinkRoute()).read_status()
         self.assertEqual(transport.calls, [])
 
+    async def test_timeout_does_not_retry_probe_or_capture_or_hide_retired_link(self):
+        from custom_components.eybond_local.link_transport import RetiredReadTimeout
+
+        driver, transport = Eybond099EDriver(), Replay()
+        target = driver.probe_targets[0]
+        inverter = await driver.async_probe(transport, target)
+        transport.calls.clear()
+        transport.response = TimeoutError()
+        self.assertIsNone(await driver.async_probe(transport, target))
+        capture = await driver.async_capture_support_evidence(transport, inverter)
+        self.assertEqual(capture["failures"], {"status": "TimeoutError"})
+        self.assertEqual(len(transport.calls), 2)
+        transport.response = RetiredReadTimeout()
+        with self.assertRaises(RetiredReadTimeout):
+            await driver.async_read_values(transport, inverter)
+
     async def test_hung_sender_is_cancelled_without_retry(self):
         cancelled = asyncio.Event()
         calls = []
@@ -315,7 +331,7 @@ class DriverTests(unittest.IsolatedAsyncioTestCase):
                 finally:
                     cancelled.set()
 
-        with self.assertRaises(TimeoutError):
+        with self.assertRaisesRegex(TimeoutError, "^request_timeout$"):
             await VphbSession(Hung(), Eybond099EDriver.probe_targets[0].link_route, timeout=0.01).read_status()
         self.assertTrue(cancelled.is_set())
         self.assertEqual(calls, [STATUS_REQUEST])

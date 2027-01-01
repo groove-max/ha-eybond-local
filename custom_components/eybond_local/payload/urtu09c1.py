@@ -6,12 +6,11 @@ byte or checksum. This is NOT the addressed URTU1920 short-ASCII dialect.
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass
 import re
 
 from ..link_models import EybondLinkRoute
-from ..link_transport import PayloadLinkTransport, async_send_payload
+from ..link_transport import PayloadLinkTransport, async_read_payload
 from .q1 import Q1Error, decode_q1
 
 PV_CHANNEL_COMMANDS = ("PV1", "PV2")
@@ -152,7 +151,6 @@ class Urtu09C1Session:
     async def request(self, command: str) -> bytes:
         if type(self.route) is not EybondLinkRoute:
             raise Urtu09C1Error("09c1_requires_fc4")
-        return await asyncio.wait_for(async_send_payload(
-            self.transport, build_request(command), route=self.route,
-            request_timeout=self.timeout,
-        ), timeout=self.timeout)
+        return await async_read_payload(
+            self.transport, build_request(command), route=self.route, timeout=self.timeout,
+        )

@@ -6,12 +6,11 @@ A valid Q1 packet alone does not identify the rest of the inverter protocol.
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass
 import re
 
 from ..link_models import EybondLinkRoute
-from ..link_transport import PayloadLinkTransport, async_send_payload
+from ..link_transport import PayloadLinkTransport, async_read_payload
 
 STATUS_REQUEST = b"Q1\r"
 
@@ -85,7 +84,6 @@ class Q1Session:
             raise Q1Error("q1_requires_fc4")
         # Owner evidence qualifies FC4 0001/FF only. Do not switch UART, try raw
         # serial, or send other dialects' commands to discover more features.
-        return await asyncio.wait_for(async_send_payload(
-            self.transport, STATUS_REQUEST, route=self.route,
-            request_timeout=self.timeout,
-        ), timeout=self.timeout)
+        return await async_read_payload(
+            self.transport, STATUS_REQUEST, route=self.route, timeout=self.timeout,
+        )

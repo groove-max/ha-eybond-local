@@ -103,8 +103,9 @@ the GitHub release body should be rendered from the matching version section her
   revision. Once the second solar input has been confirmed in daylight,
   keep valid night zeros for both inputs after a reconnect, live detection
   or HA restart. A missing reply is still unavailable (#125).
-- EyeBond 099E / VPHB: report the received byte count and retry one
-  unexpected-length status reply on the same connection during polling (#121).
+- Retry an unanswered status poll once on the same connection for EyeBond
+  099E / VPHB, Q1, 09C1 and Short ASCII. On 099E, unexpected reply lengths
+  report the received byte count and share that same retry (#121).
 - SmartESS 0925: confirm a changed setting from a fresh register read even
   when the configuration block isn't due. Do not resend the write.
 

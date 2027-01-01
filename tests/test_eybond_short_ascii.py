@@ -405,6 +405,12 @@ class ShortAsciiDriverTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(asyncio.CancelledError):
             await self.driver.async_read_values(self.transport, inverter)
 
+    async def test_mandatory_timeout_reports_request_timeout_without_local_retry(self):
+        self.transport.responses["Q1"] = TimeoutError()
+        with self.assertRaisesRegex(TimeoutError, "^request_timeout$"):
+            await ShortAsciiSession(self.transport, self.target.link_route, 1).request("Q1")
+        self.assertEqual(self.transport.requests, [b"Q1\x01\r"])
+
     async def test_raw_uart_route_and_unqualified_query_are_not_selected(self):
         raw = ShortAsciiSession(self.transport, RawSerialLinkRoute(), 1)
         with self.assertRaisesRegex(ShortAsciiError, "requires_fc4"):

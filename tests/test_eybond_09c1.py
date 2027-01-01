@@ -596,7 +596,7 @@ class PvRuntimeTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.Event().wait()
 
         with patch.object(self.transport, "async_send_payload", new=stalled):
-            with self.assertRaises(TimeoutError):
+            with self.assertRaisesRegex(TimeoutError, "^request_timeout$"):
                 await Urtu09C1Session(self.transport, self.inverter.probe_target.link_route, timeout=0.01).request("PV1")
         self.assertTrue(started.is_set())
 

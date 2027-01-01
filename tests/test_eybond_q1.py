@@ -206,7 +206,7 @@ class DriverTests(unittest.IsolatedAsyncioTestCase):
                 finally:
                     cancelled.set()
 
-        with self.assertRaises(TimeoutError):
+        with self.assertRaisesRegex(TimeoutError, "^request_timeout$"):
             await Q1Session(Hung(), EybondQ1Driver().probe_targets[0].link_route, timeout=0.01).read_status()
         self.assertTrue(cancelled.is_set())
         self.assertEqual(calls, [STATUS_REQUEST])

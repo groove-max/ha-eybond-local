@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 from typing import Any, Protocol
 
@@ -61,6 +62,29 @@ async def async_send_payload(
         return await sender(payload, route=route)
 
     raise TypeError(f"unsupported_link_transport:{type(transport).__name__}:{route.family}")
+
+
+async def async_read_payload(
+    transport: PayloadLinkTransport,
+    payload: bytes,
+    *,
+    route: LinkRoute,
+    timeout: float,
+) -> bytes:
+    """Bound a single read, including transports without a request_timeout argument."""
+    try:
+        async with asyncio.timeout(timeout):
+            return await async_send_payload(
+                transport, payload, route=route, request_timeout=timeout,
+            )
+    except TimeoutError as exc:
+        # The transport and our deadline can expire in either order. Only
+        # bare timeouts mean "no reply"; retain retired links and named errors.
+        if type(exc) is not TimeoutError or str(exc).strip():
+            raise
+        # Keep TimeoutError for probes and optional reads. Only the polling
+        # hub uses this code to spend its single retry (#121).
+        raise TimeoutError("request_timeout") from exc
 
 
 def select_payload_route(

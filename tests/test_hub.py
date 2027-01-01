@@ -216,7 +216,7 @@ class HubEvidenceAdmissionAndRecoveryTests(unittest.IsolatedAsyncioTestCase):
                 if phase.startswith("Runtime refresh failed after"):
                     self.assertEqual(hub._last_recovery_reason, detail)
 
-    async def test_vphb_length_retry_uses_existing_poll_budget_and_same_route(self):
+    async def test_vphb_retry_uses_existing_poll_budget_and_same_route(self):
         from custom_components.eybond_local.drivers.eybond_099e import Eybond099EDriver
         from custom_components.eybond_local.payload.vphb import STATUS_REQUEST
 
@@ -232,18 +232,19 @@ class HubEvidenceAdmissionAndRecoveryTests(unittest.IsolatedAsyncioTestCase):
         hub._driver = driver
         hub._inverter = await driver.async_probe(link.transport, target)
         hub._accept_inverter_binding_identity()
-        for first, retry, expected_soc in (
-            (frame[:61], frame, 56),
-            (b"", bytes.fromhex(samples["load_samples"]["higher_hex"]), 44),
+        for first, retry, expected_soc, reason in (
+            (frame[:61], frame, 56, "received=61:"),
+            (b"", bytes.fromhex(samples["load_samples"]["higher_hex"]), 44, "received=0:"),
+            (TimeoutError(), frame, 56, "request_timeout"),
         ):
-            with self.subTest(first_length=len(first)):
+            with self.subTest(reason=reason):
                 send.reset_mock()
                 send.side_effect = [first, retry]
                 with self.assertLogs(level="WARNING") as logs:
                     recovered = await hub.async_refresh(poll_interval=8)
                 self.assertIsNone(recovered.last_error)
                 self.assertEqual(recovered.runtime_value("battery_soc"), expected_soc)
-                self.assertIn(f"received={len(first)}:", " ".join(logs.output))
+                self.assertIn(reason, " ".join(logs.output))
                 self.assertEqual(send.await_count, 2)
                 for call in send.await_args_list:
                     self.assertEqual(call.args, (STATUS_REQUEST,))
@@ -252,8 +253,10 @@ class HubEvidenceAdmissionAndRecoveryTests(unittest.IsolatedAsyncioTestCase):
         # A timeout and a malformed response in either order share one retry.
         for replies, count, reason in (
             ([frame[:-1], frame + b"extra"], 2, "vphb_response_length:received=91"),
-            ([frame[:61], ModbusError("request_timeout")], 2, "request_timeout"),
-            ([ModbusError("request_timeout"), b""], 2, "vphb_response_length:received=0"),
+            ([frame[:61], TimeoutError()], 2, "request_timeout"),
+            ([TimeoutError(), b""], 2, "vphb_response_length:received=0"),
+            ([TimeoutError(), TimeoutError()], 2, "request_timeout"),
+            ([TimeoutError("transport_deadline")], 1, "transport_deadline"),
             ([b"X" + frame[1:]], 1, "vphb_response_prefix"),
             ([frame[:4] + b"\x00" + frame[5:]], 1, "vphb_length_byte"),
             ([frame[:-1] + bytes([frame[-1] ^ 1])], 1, "vphb_checksum"),

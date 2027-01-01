@@ -7,12 +7,11 @@ come from the vendor's 19B4 segment 1; decoding never shifts columns by magnitud
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass
 import re
 
 from ..link_models import EybondLinkRoute
-from ..link_transport import PayloadLinkTransport, async_send_payload
+from ..link_transport import PayloadLinkTransport, async_read_payload
 
 
 BASE_READ_COMMANDS = ("MP", "Q1", "MD")
@@ -312,6 +311,6 @@ class ShortAsciiSession:
         payload = build_short_ascii_request(command, self.device_addr)
         # The qualified dialect uses FC4 even on AT-primary collectors. Never
         # choose AtMixed/raw UART or bootstrap a different mode as a fallback.
-        return await asyncio.wait_for(async_send_payload(
-            self.transport, payload, route=self.route, request_timeout=self.timeout,
-        ), timeout=self.timeout)
+        return await async_read_payload(
+            self.transport, payload, route=self.route, timeout=self.timeout,
+        )

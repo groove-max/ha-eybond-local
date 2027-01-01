@@ -7,11 +7,10 @@ is needed for the mapped fields. See ADDING_DRIVERS.md for provenance.
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass
 
 from ..link_models import EybondLinkRoute
-from ..link_transport import PayloadLinkTransport, async_send_payload
+from ..link_transport import PayloadLinkTransport, async_read_payload
 from . import RetryablePayloadError
 
 PROTOCOL_ID = "EYBOND_099E_VPHB"
@@ -146,7 +145,6 @@ class VphbSession:
             raise VphbError("vphb_requires_fc4")
         # No implicit UART/AT switch, route sweep or retry. The transport owns
         # FC4 transaction correlation and reconnect/cancellation handling.
-        return await asyncio.wait_for(async_send_payload(
-            self.transport, STATUS_REQUEST, route=self.route,
-            request_timeout=self.timeout,
-        ), timeout=self.timeout)
+        return await async_read_payload(
+            self.transport, STATUS_REQUEST, route=self.route, timeout=self.timeout,
+        )
