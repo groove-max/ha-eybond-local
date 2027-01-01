@@ -189,12 +189,40 @@ class HubEvidenceAdmissionAndRecoveryTests(unittest.IsolatedAsyncioTestCase):
                 await hub.async_refresh(managed_callback_target=target)
                 link.async_try_connect.assert_awaited_once_with(timeout=0.75, require_heartbeat=False)
 
+    async def test_refresh_reports_empty_exceptions_without_changing_recovery(self):
+        # A bare TimeoutError is not the driver's explicit request_timeout.
+        for failures, phase, detail, reset_calls in (
+            ([TimeoutError()], "Runtime refresh failed", "TimeoutError", 0),
+            ([OSError("   ")], "Runtime refresh failed", "OSError", 0),
+            ([ValueError("bad_frame")], "Runtime refresh failed", "bad_frame", 0),
+            ([ModbusError("request_timeout"), TimeoutError()],
+             "Inverter payload retry failed without collector link failure", "TimeoutError", 0),
+            ([ConnectionError("collector_disconnected"), TimeoutError()],
+             "Runtime refresh failed after retry", "TimeoutError", 0),
+            ([RuntimeError("collector_write_timeout"), TimeoutError()],
+             "Runtime refresh failed after forced reconnect", "TimeoutError", 1),
+            ([ModbusError("request_timeout"), ConnectionError("collector_disconnected"), OSError()],
+             "Runtime refresh failed after collector reconnect", "OSError", 0),
+        ):
+            with self.subTest(phase=phase, detail=detail):
+                hub = self.make_hub()
+                with patch.object(hub._driver, "async_read_values", side_effect=failures) as read:
+                    with self.assertLogs(level="WARNING") as logs:
+                        snapshot = await hub.async_refresh(poll_interval=8)
+                self.assertIn(f"{phase}: {detail}", "\n".join(logs.output))
+                self.assertEqual(snapshot.last_error, detail)
+                self.assertEqual(read.await_count, len(failures))
+                self.assertEqual(hub._link_manager.reset_calls, reset_calls)
+                if phase.startswith("Runtime refresh failed after"):
+                    self.assertEqual(hub._last_recovery_reason, detail)
+
     async def test_vphb_length_retry_uses_existing_poll_budget_and_same_route(self):
         from custom_components.eybond_local.drivers.eybond_099e import Eybond099EDriver
         from custom_components.eybond_local.payload.vphb import STATUS_REQUEST
 
         fixture = REPO_ROOT / "tests/fixtures/protocol_candidates/issue121_099e_status.json"
-        frame = bytes.fromhex(json.loads(fixture.read_text())["response_hex"])
+        samples = json.loads(fixture.read_text())
+        frame = bytes.fromhex(samples["response_hex"])
         hub = self.make_hub()
         driver = Eybond099EDriver()
         send = AsyncMock(return_value=frame)
@@ -204,17 +232,22 @@ class HubEvidenceAdmissionAndRecoveryTests(unittest.IsolatedAsyncioTestCase):
         hub._driver = driver
         hub._inverter = await driver.async_probe(link.transport, target)
         hub._accept_inverter_binding_identity()
-        send.reset_mock()
-        send.side_effect = [frame[:61], frame]
-        with self.assertLogs(level="WARNING") as logs:
-            recovered = await hub.async_refresh(poll_interval=8)
-        self.assertIsNone(recovered.last_error)
-        self.assertEqual(recovered.runtime_value("battery_soc"), 56)
-        self.assertIn("received=61", " ".join(logs.output))
-        self.assertEqual(send.await_count, 2)
-        for call in send.await_args_list:
-            self.assertEqual(call.args, (STATUS_REQUEST,))
-            self.assertEqual(call.kwargs["route"], target.link_route)
+        for first, retry, expected_soc in (
+            (frame[:61], frame, 56),
+            (b"", bytes.fromhex(samples["load_samples"]["higher_hex"]), 44),
+        ):
+            with self.subTest(first_length=len(first)):
+                send.reset_mock()
+                send.side_effect = [first, retry]
+                with self.assertLogs(level="WARNING") as logs:
+                    recovered = await hub.async_refresh(poll_interval=8)
+                self.assertIsNone(recovered.last_error)
+                self.assertEqual(recovered.runtime_value("battery_soc"), expected_soc)
+                self.assertIn(f"received={len(first)}:", " ".join(logs.output))
+                self.assertEqual(send.await_count, 2)
+                for call in send.await_args_list:
+                    self.assertEqual(call.args, (STATUS_REQUEST,))
+                    self.assertEqual(call.kwargs["route"], target.link_route)
 
         # A timeout and a malformed response in either order share one retry.
         for replies, count, reason in (

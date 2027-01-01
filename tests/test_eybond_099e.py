@@ -19,7 +19,8 @@ from custom_components.eybond_local.derived_energy import derived_energy_descrip
 
 FIXTURES = Path(__file__).parent / "fixtures/protocol_candidates"
 OWNER = bytes.fromhex(json.loads((FIXTURES / "issue82_099e_status.json").read_text())["response_hex"])
-MANYI_8KW = bytes.fromhex(json.loads((FIXTURES / "issue121_099e_status.json").read_text())["response_hex"])
+MANYI_FIXTURE = json.loads((FIXTURES / "issue121_099e_status.json").read_text())
+MANYI_8KW = bytes.fromhex(MANYI_FIXTURE["response_hex"])
 REFERENCE = bytes.fromhex(json.loads((FIXTURES / "fivestar_vphb_status.json").read_text())["response_hex"])
 
 
@@ -177,6 +178,32 @@ class PayloadTests(unittest.TestCase):
 
 
 class DriverTests(unittest.IsolatedAsyncioTestCase):
+    async def test_manyi_load_changes_on_the_same_session(self):
+        driver, transport = Eybond099EDriver(), Replay(MANYI_8KW)
+        inverter = await driver.async_probe(transport, driver.probe_targets[0])
+        for sample, load, voltage, soc, temperature in (
+            ("low_hex", 1, 53.2, 45, 33),
+            ("higher_hex", 26, 52.6, 44, 38),
+        ):
+            with self.subTest(sample=sample):
+                raw = bytes.fromhex(MANYI_FIXTURE["load_samples"][sample])
+                transport.response = raw
+                result = await driver.async_read_values(transport, inverter)
+                values = result.values
+                self.assertEqual(values["load_percent"], load)
+                self.assertEqual(values["battery_voltage"], voltage)
+                self.assertEqual(values["battery_soc"], soc)
+                self.assertEqual(values["temperature"], temperature)
+                self.assertEqual(values["solar_charger_temperature"], 26)
+                self.assertEqual(values["operating_mode"], "Inverter")
+                self.assertEqual((values["grid_voltage"], values["pv_voltage"]), (0, 0))
+                self.assertNotIn("output_power", values)
+                evidence = result.diagnostics["vphb_status_evidence"]
+                self.assertEqual(evidence["response_length"], 86)
+                self.assertEqual(evidence["response_hex"], raw.hex())
+                self.assertEqual(evidence["unparsed_extension"]["payload_hex"], MANYI_8KW[71:-1].hex())
+        self.assertEqual(len(transport.calls), 3)  # One probe, two polls.
+
     async def test_actual_manual_detection_pipeline_never_uses_cloud_code_as_route(self):
         from custom_components.eybond_local.runtime.driver_detection import async_detect_inverter
         transport = Replay()

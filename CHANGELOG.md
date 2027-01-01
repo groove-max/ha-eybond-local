@@ -91,6 +91,8 @@ the GitHub release body should be rendered from the matching version section her
 
 ### Fixed
 
+- Show the exception type in refresh warnings and diagnostics when a poll or
+  reconnect fails without an error message (#121).
 - Correct battery power, current and derived flows for the confirmed MUST
   PV18-2012 ECO 2 kW and Manyi PV3900 12 kW revisions. Preserve the BMS
   sign and existing custom sign overrides (#124, #125).

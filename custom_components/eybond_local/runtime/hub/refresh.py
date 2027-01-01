@@ -295,7 +295,7 @@ class HubRefreshMixin:
                     await self._async_recover_heartbeat_timeout(timeout=5.0, background_poll=True)
                     ok = True
                 except Exception as exc:
-                    logger.warning("Collector heartbeat recovery failed: %s", exc)
+                    logger.warning("Collector heartbeat recovery failed: %s", _error_code(exc))
                     self._record_recovery_failure(reason="collector_heartbeat_timeout")
                     self._clear_collector_value_caches_for_outage()
                     collector_values = await self._async_read_collector_runtime_values(poll_interval=poll_interval)
@@ -460,26 +460,28 @@ class HubRefreshMixin:
             runtime_values = await _async_read_driver_values()
             _mark_refresh_phase("driver_read")
         except Exception as exc:
-            if _error_code(exc) == "request_timeout" or isinstance(exc, RetryablePayloadError):
+            error = _error_code(exc)
+            if error == "request_timeout" or isinstance(exc, RetryablePayloadError):
                 # One shared retry on the same transport, even when the two
                 # attempts fail differently. Neither a missing nor a malformed
                 # inverter reply proves that the collector has disconnected.
                 logger.warning(
-                    "Inverter poll failed (%s); retrying without collector reconnect", exc,
+                    "Inverter poll failed (%s); retrying without collector reconnect", error,
                 )
                 try:
                     runtime_values = await _async_read_driver_values()
                     _mark_refresh_phase("driver_read_retry_same_session")
                 except Exception as retry_exc:
+                    retry_error = _error_code(retry_exc)
                     if _is_retryable_collector_error(retry_exc):
                         # The retry produced positive transport-failure
                         # evidence. Only now may connection recovery run.
                         logger.warning(
                             "Collector transport failed during payload retry: %s; reconnecting",
-                            retry_exc,
+                            retry_error,
                         )
                         try:
-                            self._record_recovery_attempt(reason=_error_code(retry_exc))
+                            self._record_recovery_attempt(reason=retry_error)
                             await self._async_ensure_connected(
                                 timeout=5.0,
                                 require_heartbeat=True,
@@ -488,17 +490,16 @@ class HubRefreshMixin:
                             self._reset_runtime_read_state()
                             runtime_values = await _async_read_driver_values()
                         except Exception as reconnect_exc:
+                            reconnect_error = _error_code(reconnect_exc)
                             logger.warning(
                                 "Runtime refresh failed after collector reconnect: %s",
-                                reconnect_exc,
+                                reconnect_error,
                             )
                             self._reset_runtime_read_state()
-                            self._record_recovery_failure(
-                                reason=_error_code(reconnect_exc)
-                            )
+                            self._record_recovery_failure(reason=reconnect_error)
                             snapshot = self._build_snapshot(
                                 extra_values=collector_values,
-                                last_error=str(reconnect_exc),
+                                last_error=reconnect_error,
                                 connected=(
                                     False
                                     if _should_mark_snapshot_disconnected(
@@ -513,36 +514,37 @@ class HubRefreshMixin:
                     else:
                         logger.warning(
                             "Inverter payload retry failed without collector link failure: %s",
-                            retry_exc,
+                            retry_error,
                         )
                         retained_values = dict(
                             getattr(self._last_snapshot, "values", {}) or {}
                         )
                         retained_values.update(collector_values)
-                        self._runtime_payload_error = _error_code(retry_exc)
+                        self._runtime_payload_error = retry_error
                         snapshot = self._build_snapshot(
                             extra_values=retained_values,
-                            last_error=_error_code(retry_exc),
+                            last_error=retry_error,
                             connected=self._link_manager.connected,
                         )
                         self._last_snapshot = snapshot
                         return snapshot
             elif _is_retryable_collector_error(exc):
-                logger.warning("Runtime refresh failed: %s; retrying after collector reconnect", exc)
+                logger.warning("Runtime refresh failed: %s; retrying after collector reconnect", error)
                 try:
-                    self._record_recovery_attempt(reason=_error_code(exc))
+                    self._record_recovery_attempt(reason=error)
                     await self._async_ensure_connected(
                         timeout=5.0, require_heartbeat=True, background_poll=True,
                     )
                     self._reset_runtime_read_state()
                     runtime_values = await _async_read_driver_values()
                 except Exception as retry_exc:
-                    logger.warning("Runtime refresh failed after retry: %s", retry_exc)
+                    retry_error = _error_code(retry_exc)
+                    logger.warning("Runtime refresh failed after retry: %s", retry_error)
                     self._reset_runtime_read_state()
-                    self._record_recovery_failure(reason=_error_code(retry_exc))
+                    self._record_recovery_failure(reason=retry_error)
                     snapshot = self._build_snapshot(
                         extra_values=collector_values,
-                        last_error=str(retry_exc),
+                        last_error=retry_error,
                         connected=False if _should_mark_snapshot_disconnected(retry_exc) else None,
                     )
                     self._last_snapshot = snapshot
@@ -550,33 +552,34 @@ class HubRefreshMixin:
             elif _should_force_reconnect(exc):
                 logger.warning(
                     "Runtime refresh failed: %s; forcing collector reconnect and retry",
-                    exc,
+                    error,
                 )
                 try:
-                    self._record_recovery_attempt(reason=_error_code(exc))
-                    await self._link_manager.async_reset_connection(reason=str(exc))
+                    self._record_recovery_attempt(reason=error)
+                    await self._link_manager.async_reset_connection(reason=error)
                     await self._async_ensure_connected(
                         timeout=5.0, require_heartbeat=True, background_poll=True,
                     )
                     self._reset_runtime_read_state()
                     runtime_values = await _async_read_driver_values()
                 except Exception as retry_exc:
-                    logger.warning("Runtime refresh failed after forced reconnect: %s", retry_exc)
+                    retry_error = _error_code(retry_exc)
+                    logger.warning("Runtime refresh failed after forced reconnect: %s", retry_error)
                     self._reset_runtime_read_state()
-                    self._record_recovery_failure(reason=_error_code(retry_exc))
+                    self._record_recovery_failure(reason=retry_error)
                     snapshot = self._build_snapshot(
                         extra_values=collector_values,
-                        last_error=str(retry_exc),
+                        last_error=retry_error,
                         connected=False if _should_mark_snapshot_disconnected(retry_exc) else None,
                     )
                     self._last_snapshot = snapshot
                     return snapshot
             else:
-                logger.warning("Runtime refresh failed: %s", exc)
+                logger.warning("Runtime refresh failed: %s", error)
                 self._reset_runtime_read_state()
                 snapshot = self._build_snapshot(
                     extra_values=collector_values,
-                    last_error=str(exc),
+                    last_error=error,
                     connected=False if _should_mark_snapshot_disconnected(exc) else None,
                 )
                 self._last_snapshot = snapshot

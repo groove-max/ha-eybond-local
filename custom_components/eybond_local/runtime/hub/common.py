@@ -323,7 +323,9 @@ def _collector_signal_source_label(source: object) -> str:
 
 
 def _error_code(exc: BaseException) -> str:
-    return str(exc)
+    """Keep driver error codes intact, even when other exceptions have no text."""
+    message = str(exc)
+    return message if message.strip() else type(exc).__name__
 
 
 def _is_retryable_collector_error(exc: BaseException) -> bool:
