@@ -59,6 +59,7 @@ class PayloadTests(unittest.TestCase):
             "output_voltage": 230.3, "output_frequency": 50.0,
             "battery_voltage": 26.3, "battery_soc": 100,
             "load_percent": 18, "temperature": 36,
+            "system_running_time": 1351.3,
             "pv_voltage": 75, "solar_charger_temperature": 31,
             "operating_mode": "Inverter", "controller_charging_current": 3,
             "inverter_version_main": 1, "inverter_version_secondary": 4, "machine_type_code": 30,
@@ -74,6 +75,7 @@ class PayloadTests(unittest.TestCase):
             "output_voltage": 230.2, "output_frequency": 50,
             "battery_voltage": 53.4, "battery_soc": 82,
             "load_percent": 4, "temperature": 22,
+            "system_running_time": 5344.8,
             "pv_voltage": 0, "solar_charger_temperature": 16,
             "operating_mode": "Inverter", "controller_charging_current": 0,
             "inverter_version_main": 1, "inverter_version_secondary": 10, "machine_type_code": 100,
@@ -89,12 +91,33 @@ class PayloadTests(unittest.TestCase):
             "output_voltage": 230.4, "output_frequency": 50,
             "battery_voltage": 53.4, "battery_soc": 56,
             "load_percent": 1, "temperature": 26,
+            "system_running_time": 10196.7,
             "pv_voltage": 0, "solar_charger_temperature": 23,
             "operating_mode": "Inverter", "controller_charging_current": 0,
             "inverter_version_main": 1, "inverter_version_secondary": 12, "machine_type_code": 100,
             "inverter_status_code": 20, "reported_battery_count": 4, "controller_version_main": 1,
             "controller_version_secondary": 1, "controller_status_code": 20,
         }, {"solar_controller_connected"})
+
+    def test_manyi_running_time_hour_rollover(self):
+        # These are three-byte observations, not four new full captures.
+        for reading in MANYI_FIXTURE["running_time_samples"]["readings"]:
+            with self.subTest(time=reading["time"]):
+                raw = bytearray(MANYI_8KW)
+                raw[32:35] = bytes.fromhex(reading["hex"])
+                raw[-1] = sum(raw[5:-1]) & 0xff
+                self.assertEqual(VphbStatus(bytes(raw)).values()["system_running_time"], reading["hours"])
+
+    def test_running_time_zero_and_invalid_fraction_are_distinct(self):
+        for original in (REFERENCE, OWNER, MANYI_8KW):
+            original_values = VphbStatus(original).values()
+            for fraction, expected in ((0, 0.0), (9, 0.9), (10, None), (255, None)):
+                with self.subTest(length=len(original), fraction=fraction):
+                    raw = bytearray(original)
+                    raw[32:35] = bytes((fraction, 0, 0))
+                    raw[-1] = sum(raw[5:-1]) & 0xff
+                    self.assertEqual(VphbStatus(bytes(raw)).values(),
+                                     {**original_values, "system_running_time": expected})
 
     def test_independent_fields_sentinels_and_ambiguous_bits(self):
         for original in (REFERENCE, OWNER, MANYI_8KW):
@@ -181,9 +204,9 @@ class DriverTests(unittest.IsolatedAsyncioTestCase):
     async def test_manyi_load_changes_on_the_same_session(self):
         driver, transport = Eybond099EDriver(), Replay(MANYI_8KW)
         inverter = await driver.async_probe(transport, driver.probe_targets[0])
-        for sample, load, voltage, soc, temperature in (
-            ("low_hex", 1, 53.2, 45, 33),
-            ("higher_hex", 26, 52.6, 44, 38),
+        for sample, load, voltage, soc, temperature, hours in (
+            ("low_hex", 1, 53.2, 45, 33, 10294.4),
+            ("higher_hex", 26, 52.6, 44, 38, 10294.6),
         ):
             with self.subTest(sample=sample):
                 raw = bytes.fromhex(MANYI_FIXTURE["load_samples"][sample])
@@ -194,6 +217,7 @@ class DriverTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(values["battery_voltage"], voltage)
                 self.assertEqual(values["battery_soc"], soc)
                 self.assertEqual(values["temperature"], temperature)
+                self.assertEqual(values["system_running_time"], hours)
                 self.assertEqual(values["solar_charger_temperature"], 26)
                 self.assertEqual(values["operating_mode"], "Inverter")
                 self.assertEqual((values["grid_voltage"], values["pv_voltage"]), (0, 0))

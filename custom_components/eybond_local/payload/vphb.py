@@ -103,8 +103,13 @@ class VphbStatus:
             raise VphbError("vphb_checksum")
 
     def values(self) -> dict[str, object]:
+        # #121: byte 32 rolls from 9 to 0 when the little-endian hour count
+        # increments. An invalid fraction must not invalidate the other readings.
+        tenths = self.raw[32]
+        hours = int.from_bytes(self.raw[33:35], "little")
         return {
             "protocol_id": PROTOCOL_ID,
+            "system_running_time": hours + tenths / 10 if tenths < 10 else None,
             "operating_mode": _OPERATING_MODES.get(self.raw[35]),
             # The vendor's uchar_ff type uses 0xff for "not available".
             "temperature": None if self.raw[30] == 0xff else self.raw[30],

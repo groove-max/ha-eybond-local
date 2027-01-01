@@ -9,6 +9,9 @@ the GitHub release body should be rendered from the matching version section her
 
 ### Added
 
+- Show **System Running Time** in hours on the manual EyeBond 099E / VPHB
+  profile (#121). The inverter reports tenths of an hour in its regular
+  status reply. No extra polling or writes are needed.
 - Preview PV2, equalization, LED codes, factory settings, configured limits
   and supported charge currents in explicit PI30 diagnostic reads and
   shareable JSON. These previews do not enable controls or extra polling.

@@ -5,8 +5,18 @@
   "response_hex": "5650484251080400000000000000010c64000000000009f40116023800011a1407d4270604010100000017147d7d7d7d7d7d02010303145a9090747882e60201010301020201020000737804030205065f1e7400000b",
   "load_samples": {
     "source_url": "https://github.com/groove-max/ha-eybond-local/issues/121#issuecomment-8284318094",
-    "provenance": "Battery mode, no PV or grid. Display photos preceded the captures by 4–5 minutes. No confirmed scale for the running-time fields.",
+    "provenance": "Battery mode, no PV or grid. Display photos preceded the captures by 4–5 minutes.",
     "low_hex": "5650484251080400000000000000010c6400000000fe08f40114022d00012114043628060401010000001a147d7d7d7d7d7d02010303145a9090747882e60201010301020201020000737804030205065f1e74000065",
     "higher_hex": "5650484251080400000000000000010c6400000000fe08f4010e022c001a2614063628060401010000001a147d7d7d7d7d7d02010303145a9090747882e60201010301020201020000737804030205065f1e7400007e"
+  },
+  "running_time_samples": {
+    "source_url": "https://github.com/groove-max/ha-eybond-local/issues/121#issuecomment-8287258342",
+    "provenance": "Only zero-based bytes 32–34 were supplied for these four readings. Times are archive creation times, CET.",
+    "readings": [
+      {"time": "18:35:08", "hex": "083828", "hours": 10296.8},
+      {"time": "18:41:04", "hex": "093828", "hours": 10296.9},
+      {"time": "18:47:05", "hex": "003928", "hours": 10297.0},
+      {"time": "18:53:05", "hex": "013928", "hours": 10297.1}
+    ]
   }
 }

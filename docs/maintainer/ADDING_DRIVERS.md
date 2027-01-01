@@ -69,10 +69,17 @@ produces plausible readings, not yet owner-confirmed field semantics.
 | 25 | U16 little-endian / 10 | Battery voltage |
 | 27 | U8 | Battery state of charge; byte 28 is a separate vendor-specific percentage, not SOC or amperes |
 | 29, 30 | U8 | Load percentage, inverter temperature (0xFF = no temperature) |
-| 31–34 | U8, U8, U16 | Raw inverter status; the two time fields have no documented units and are not exposed |
+| 31 | U8 | Raw inverter status |
+| 32, 33–34 | U8 tenths, U16 little-endian hours | System running time in hours; a fraction outside 0–9 invalidates only this reading |
 | 35–38 | U8 | Operating mode (4 standby, 5 mains, 6 inverter), reported battery count, controller firmware bytes |
 | 39 | U16 little-endian | PV voltage |
 | 41–43 | U8 | Controller charging current (A, not PV input or net battery current), temperature (0xFF = unavailable), raw controller status |
+
+The XML labels both fields “System running time” without units. The
+[MANYI 8 kW readings](https://github.com/groove-max/ha-eybond-local/issues/121#issuecomment-8287258342)
+show byte 32 advancing every six minutes: `09 38 28` → `00 39 28` is
+10296.9 → 10297.0 h. The 78- and 84-byte captures support the same layout
+by replay only. Do not infer lifetime hours or behaviour across power loss.
 
 Accept only the observed 78/84/86-byte envelopes, prefix `VPHB`, byte 4 equal to
 the remaining byte count, and checksum over bytes 5 through the penultimate

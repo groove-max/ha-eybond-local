@@ -82,11 +82,12 @@ async def test_manual_099e_entities_archive_failure_and_reload(hass, fake_runtim
         "output_voltage": 230.2, "output_frequency": 50,
         "battery_voltage": 53.4, "battery_soc": 82,
         "load_percent": 4, "temperature": 22,
+        "system_running_time": 5344.8,
         "pv_voltage": 0, "solar_charger_temperature": 16, "controller_charging_current": 0,
     }
     if issue == 121:
         expected.update(output_voltage=230.4, battery_soc=56, load_percent=1,
-                        temperature=26, solar_charger_temperature=23)
+                        temperature=26, solar_charger_temperature=23, system_running_time=10196.7)
     ids = {key: entity_id(key) for key in expected}
     for key, value in expected.items():
         assert ids[key] is not None
@@ -95,6 +96,12 @@ async def test_manual_099e_entities_archive_failure_and_reload(hass, fake_runtim
     assert hass.states.get(ids["battery_soc"]).attributes["device_class"] == "battery"
     assert hass.states.get(ids["temperature"]).attributes["unit_of_measurement"] == "°C"
     inverter_device = registry.async_get(ids["battery_voltage"]).device_id
+    running_time = ids["system_running_time"]
+    assert registry.async_get(running_time).device_id == inverter_device
+    attributes = hass.states.get(running_time).attributes
+    assert attributes["unit_of_measurement"] == "h"
+    assert attributes["device_class"] == "duration"
+    assert attributes["state_class"] == "total_increasing"
     assert hass.states.get(entity_id("operating_mode")).state == "Inverter"
     def flag_id(key):
         return registry.async_get_entity_id("binary_sensor", DOMAIN, f"{entry.entry_id}_binary_sensor_{key}")
@@ -122,6 +129,16 @@ async def test_manual_099e_entities_archive_failure_and_reload(hass, fake_runtim
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert {key: entity_id(key) for key in expected} == ids
+    valid_response = response
+    invalid_fraction = bytearray(response)
+    invalid_fraction[32] = 10
+    invalid_fraction[-1] = sum(invalid_fraction[5:-1]) & 0xff
+    response = bytes(invalid_fraction)
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get(running_time).state == "unknown"
+    assert float(hass.states.get(ids["battery_voltage"]).state) == 53.4
+    response = valid_response
     transport.fail = True
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
@@ -130,6 +147,7 @@ async def test_manual_099e_entities_archive_failure_and_reload(hass, fake_runtim
     transport.fail = False
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
+    assert float(hass.states.get(running_time).state) == expected["system_running_time"]
     assert float(hass.states.get(ids["battery_voltage"]).state) == 53.4
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()

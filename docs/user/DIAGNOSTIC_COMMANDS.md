@@ -548,6 +548,10 @@ The model is displayed as a protocol family, not an automatically identified
 Manyi model. Values need comparison with the device display or corresponding
 cloud sample; zero PV in the initial capture does not validate daytime PV.
 
+**System Running Time** shows the inverter's own counter in hours, not the
+time since Home Assistant started. On the MANYI 8 kW it advances by 0.1 h
+every six minutes. Whether it survives a power cycle is not yet confirmed.
+
 Support Archives retain the raw status reply and unknown extension for further
 analysis. As with other opaque captures, review the archive before sharing it.
 This is experimental read support, not a complete or hardware-certified map.

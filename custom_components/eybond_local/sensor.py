@@ -42,6 +42,7 @@ _DEVICE_CLASS_MAP: dict[str, SensorDeviceClass] = {
     "apparent_power": getattr(SensorDeviceClass, "APPARENT_POWER", "apparent_power"),
     "battery": SensorDeviceClass.BATTERY,
     "current": SensorDeviceClass.CURRENT,
+    "duration": getattr(SensorDeviceClass, "DURATION", "duration"),
     "energy": SensorDeviceClass.ENERGY,
     "enum": getattr(SensorDeviceClass, "ENUM", "enum"),
     "frequency": SensorDeviceClass.FREQUENCY,
