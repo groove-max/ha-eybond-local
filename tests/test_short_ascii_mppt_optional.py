@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
@@ -15,6 +16,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 from test_eybond_short_ascii import _Transport, _responses
 from test_short_ascii_mppt import runtime_frame
 from test_short_ascii_optional import _rb, _rh
+from custom_components.eybond_local.drivers import eybond_short_ascii
 from custom_components.eybond_local.drivers.eybond_short_ascii import EybondShortAsciiDriver
 from custom_components.eybond_local.drivers.short_ascii_mppt_optional import (
     ADMIT_OPTION_KEY, HEALTH_KEY, HEALTH_HEALTHY, HEALTH_POISONED, RUNTIME_QUERY_0200,
@@ -431,10 +433,16 @@ class MpptOptionalReadTests(unittest.IsolatedAsyncioTestCase):
         self.inverter = replace(self.inverter)
 
     async def test_repeated_mp_disconnects_yield_first_eligible_slot_to_settings(self):
+        # self.read(now) sets the poll start. Give the simulated replies zero
+        # latency so real elapsed time cannot move a 30 s deadline past a tick.
+        # Replace only the driver's clock, not the asyncio event loop's.
+        clock = SimpleNamespace(monotonic=lambda: 0.0)
+        self.enterContext(patch.object(eybond_short_ascii, "time", clock))
         self.transport.responses["MP"] = ConnectionError("collector_disconnected")
         self.transport.aux_responses[SETTINGS_QUERY_0202] = _settings_frame()
         failures, settings, recovered = [], [], []
         for now in range(0, 1200, 10):
+            self.transport.requests.clear()
             self.transport.aux_requests.clear()
             try:
                 result = await self.read(now)
@@ -450,10 +458,18 @@ class MpptOptionalReadTests(unittest.IsolatedAsyncioTestCase):
             if SETTINGS_QUERY_0202 in self.transport.aux_requests:
                 self.assertEqual(result.values["mppt_settings_constant_voltage"], 56.0)
                 settings.append(now)
+            # After 0202 wins the first idle slot, live reads take priority
+            # at their exact deadlines. MP can only retry on the next idle tick.
+            if now == 140:
+                self.assertEqual(self.transport.requests, [b"Q1\x01\r", b"RB\x01\r"])
+                self.assertEqual(self.transport.aux_requests, [])
+            elif now == 150:
+                self.assertEqual(self.transport.requests, [b"Q1\x01\r"])
+                self.assertEqual(self.transport.aux_requests, [RUNTIME_QUERY_0200])
         self.assertGreaterEqual(len(settings), 3)
         self.assertEqual(settings[0], 130)
-        self.assertEqual(failures, [60, 140])
-        self.assertEqual(recovered, [70, 150])
+        self.assertEqual(failures, [60, 160])
+        self.assertEqual(recovered, [70, 170])
         self.assertFalse(mppt_health_for(self.state).is_poisoned())
         self.assertTrue(result.values["pv_power"])
 
